@@ -1,0 +1,29 @@
+const fs = require('fs');
+const path = require('path');
+
+const dir = 'C:\\Users\\baiju\\.gemini\\antigravity\\brain\\4ebe491e-911b-497f-9ecb-cac7ed834112\\.system_generated\\logs\\chunks\\transcript_full';
+const files = fs.readdirSync(dir);
+
+for (const f of files) {
+    const filePath = path.join(dir, f);
+    const content = fs.readFileSync(filePath, 'utf8');
+    const lines = content.split('\n');
+    for (const l of lines) {
+        if (!l.trim()) continue;
+        try {
+            const obj = JSON.parse(l);
+            if (obj.tool_calls) {
+                for (const tc of obj.tool_calls) {
+                    if (tc.args && tc.args.CodeContent && tc.args.CodeContent.includes('<!DOCTYPE html>')) {
+                        console.log('FOUND UNTRUNCATED CODECONTENT IN 4ebe491e:', f, 'Size:', tc.args.CodeContent.length);
+                        if (tc.args.CodeContent.length > 50000) {
+                            fs.writeFileSync('c:\\Users\\baiju\\Downloads\\ultron_project\\ultron_hud.html', tc.args.CodeContent);
+                            process.exit(0);
+                        }
+                    }
+                }
+            }
+        } catch(e) {}
+    }
+}
+console.log('Finished 4ebe491e chunk scanning');

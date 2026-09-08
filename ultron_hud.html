@@ -1,0 +1,1269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NEXUS PERSONAL AI</title>
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;800;900&family=Outfit:wght@300;400;500;600;700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <style>
+        :root {
+            --bg-void: #070914;
+            --sidebar-bg: rgba(10, 12, 28, 0.92);
+            --panel-bg: rgba(14, 18, 40, 0.72);
+            --card-bg: rgba(18, 24, 52, 0.65);
+            --accent-teal: #00f5c4;
+            --accent-teal-glow: rgba(0, 245, 196, 0.35);
+            --accent-cyan: #06b6d4;
+            --accent-purple: #9333ea;
+            --accent-emerald: #10b981;
+            --gradient-featured: linear-gradient(135deg, rgba(88, 28, 135, 0.85) 0%, rgba(13, 148, 136, 0.85) 55%, rgba(0, 245, 196, 0.9) 100%);
+            --border-glass: rgba(0, 245, 196, 0.22);
+            --border-glass-bright: #00f5c4;
+            --text-main: #f8fafc;
+            --text-dim: #94a3b8;
+            --gradient-header: linear-gradient(135deg, #a855f7 0%, #06b6d4 50%, #00f5c4 100%);
+            --transition-smooth: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: var(--bg-void);
+            background-image: 
+                radial-gradient(circle at 85% 15%, rgba(147, 51, 234, 0.2), transparent 45%),
+                radial-gradient(circle at 15% 85%, rgba(0, 245, 196, 0.18), transparent 45%),
+                linear-gradient(rgba(0, 245, 196, 0.02) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0, 245, 196, 0.02) 1px, transparent 1px);
+            background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
+            color: var(--text-main);
+            font-family: 'Outfit', 'Inter', sans-serif;
+            overflow: hidden;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+        }
+
+        /* Moving Canvas Wave Background */
+        #background-wave-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            pointer-events: none;
+            z-index: 1;
+            opacity: 0.85;
+        }
+
+        /* Sidebar Navigation */
+        .sidebar {
+            width: 260px;
+            height: 100%;
+            background-color: var(--sidebar-bg);
+            border-right: 1px solid var(--border-glass);
+            display: flex;
+            flex-direction: column;
+            padding: 24px 18px;
+            flex-shrink: 0;
+            z-index: 100;
+            backdrop-filter: blur(20px);
+        }
+
+        .brand-header {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 24px;
+            padding-bottom: 16px;
+            border-bottom: 1px solid var(--border-glass);
+        }
+
+        .brand-ring {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, rgba(0, 245, 196, 0.25), rgba(147, 51, 234, 0.25));
+            border: 2px solid var(--accent-teal);
+            box-shadow: 0 0 16px var(--accent-teal-glow);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .brand-ring::after {
+            content: '';
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, var(--accent-teal), var(--accent-cyan));
+            box-shadow: 0 0 8px var(--accent-teal);
+        }
+
+        .brand-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.25rem;
+            font-weight: 800;
+            background: linear-gradient(135deg, #fff 30%, var(--accent-teal) 70%, var(--accent-purple) 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            letter-spacing: 1.5px;
+        }
+
+        .brand-badge {
+            font-size: 0.62rem;
+            font-weight: 700;
+            background: rgba(0, 245, 196, 0.18);
+            border: 1px solid #00f5c4;
+            color: var(--accent-teal);
+            padding: 2px 8px;
+            border-radius: 12px;
+            letter-spacing: 1px;
+            margin-left: auto;
+            box-shadow: 0 0 10px rgba(0, 245, 196, 0.2);
+        }
+
+        .new-chat-btn {
+            width: 100%;
+            padding: 12px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, rgba(0, 245, 196, 0.22), rgba(147, 51, 234, 0.18));
+            border: 1.5px solid #00f5c4;
+            color: #fff;
+            font-size: 0.9rem;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            cursor: pointer;
+            transition: var(--transition-smooth);
+            margin-bottom: 24px;
+            box-shadow: 0 0 18px rgba(0, 245, 196, 0.25);
+        }
+
+        .new-chat-btn:hover {
+            background: linear-gradient(135deg, rgba(0, 245, 196, 0.35), rgba(147, 51, 234, 0.3));
+            border-color: #00f5c4;
+            box-shadow: 0 0 25px rgba(0, 245, 196, 0.4);
+            transform: translateY(-1px);
+        }
+
+        .menu-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.65rem;
+            color: var(--text-dim);
+            letter-spacing: 2px;
+            margin-bottom: 10px;
+            text-transform: uppercase;
+        }
+
+        .nav-list {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            margin-bottom: 20px;
+        }
+
+        .nav-btn {
+            background: transparent;
+            border: 1px solid rgba(0, 245, 196, 0.15);
+            color: var(--text-dim);
+            font-size: 0.9rem;
+            font-weight: 500;
+            padding: 11px 16px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            cursor: pointer;
+            transition: var(--transition-smooth);
+            text-align: left;
+            width: 100%;
+        }
+
+        .nav-btn:hover {
+            color: #fff;
+            background: rgba(0, 245, 196, 0.12);
+            border-color: #00f5c4;
+        }
+
+        .nav-btn.active {
+            color: #fff;
+            background: linear-gradient(135deg, rgba(0, 245, 196, 0.28), rgba(147, 51, 234, 0.2));
+            border: 1.5px solid #00f5c4;
+            box-shadow: 0 0 20px var(--accent-teal-glow);
+            font-weight: 600;
+        }
+
+        .sidebar-footer {
+            margin-top: auto;
+            border-top: 1px solid var(--border-glass);
+            padding-top: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .master-box {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .master-label {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.75rem;
+            font-weight: 800;
+            color: #fff;
+            letter-spacing: 1px;
+        }
+
+        .master-status {
+            font-size: 0.72rem;
+            color: var(--accent-teal);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-top: 2px;
+        }
+
+        .status-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--accent-teal);
+            box-shadow: 0 0 10px var(--accent-teal);
+        }
+
+        /* Main Workspace */
+        .main-workspace {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            height: 100%;
+            position: relative;
+            z-index: 10;
+        }
+
+        .top-bar {
+            height: 58px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 28px;
+            border-bottom: 1px solid var(--border-glass);
+            position: relative;
+            background: rgba(8, 11, 26, 0.55);
+            backdrop-filter: blur(16px);
+        }
+
+        .top-bar-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.9rem;
+            font-weight: 700;
+            background: var(--gradient-header);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            letter-spacing: 1.5px;
+        }
+
+        .header-clock {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.05rem;
+            font-weight: 700;
+            color: var(--accent-teal);
+            letter-spacing: 2px;
+            text-shadow: 0 0 12px var(--accent-teal-glow);
+        }
+
+        /* Tab Content Pages */
+        .page-content {
+            flex: 1;
+            display: none;
+            padding: 24px;
+            height: calc(100vh - 58px);
+            overflow-y: auto;
+        }
+
+        .page-content.active {
+            display: flex;
+        }
+
+        /* HOME TAB GRID */
+        .home-grid {
+            flex: 1;
+            display: grid;
+            grid-template-columns: 1fr 340px;
+            gap: 24px;
+            height: 100%;
+        }
+
+        .hologram-stage-card {
+            background: rgba(10, 14, 34, 0.65);
+            border: 1px solid var(--border-glass);
+            border-radius: 20px;
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            box-shadow: 0 0 40px rgba(0, 245, 196, 0.1);
+            backdrop-filter: blur(16px);
+        }
+
+        /* Corner Brackets */
+        .corner {
+            position: absolute;
+            width: 24px;
+            height: 24px;
+            border: 2px solid var(--accent-teal);
+            opacity: 0.85;
+            box-shadow: 0 0 10px var(--accent-teal-glow);
+        }
+        .c-tl { top: 20px; left: 20px; border-right: none; border-bottom: none; border-radius: 6px 0 0 0; }
+        .c-tr { top: 20px; right: 20px; border-left: none; border-bottom: none; border-radius: 0 6px 0 0; }
+        .c-bl { bottom: 20px; left: 20px; border-right: none; border-top: none; border-radius: 0 0 0 6px; }
+        .c-br { bottom: 20px; right: 20px; border-left: none; border-top: none; border-radius: 0 0 6px 0; }
+
+        .telemetry-left {
+            position: absolute;
+            top: 28px;
+            left: 32px;
+            font-family: 'Rajdhani', monospace;
+            font-size: 0.82rem;
+            color: var(--accent-teal);
+            line-height: 1.7;
+            letter-spacing: 1px;
+            pointer-events: none;
+            text-shadow: 0 0 8px var(--accent-teal-glow);
+        }
+
+        .telemetry-right {
+            position: absolute;
+            top: 28px;
+            right: 32px;
+            font-family: 'Rajdhani', monospace;
+            font-size: 0.82rem;
+            color: var(--accent-teal);
+            text-align: right;
+            line-height: 1.7;
+            letter-spacing: 1px;
+            pointer-events: none;
+            text-shadow: 0 0 8px var(--accent-teal-glow);
+        }
+
+        #threejs-container {
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+
+        /* Floating Input Pill */
+        .floating-pill {
+            position: absolute;
+            bottom: 24px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: calc(100% - 100px);
+            max-width: 650px;
+            background: rgba(10, 14, 34, 0.9);
+            border: 1.5px solid #00f5c4;
+            border-radius: 30px;
+            padding: 12px 22px;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            box-shadow: 0 0 30px rgba(0, 245, 196, 0.3);
+            backdrop-filter: blur(20px);
+            z-index: 10;
+        }
+
+        .floating-pill input {
+            flex: 1;
+            background: transparent;
+            border: none;
+            outline: none;
+            color: #fff;
+            font-size: 0.95rem;
+        }
+
+        .floating-pill input::placeholder {
+            color: var(--text-dim);
+        }
+
+        /* Right Column Panels */
+        .right-panels {
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+        }
+
+        .panel-card {
+            background: var(--panel-bg);
+            border: 1.5px solid var(--border-glass);
+            border-radius: 20px;
+            padding: 20px;
+            backdrop-filter: blur(20px);
+            box-shadow: 0 0 25px rgba(0, 0, 0, 0.25);
+            transition: var(--transition-smooth);
+        }
+
+        .panel-card:hover {
+            border-color: #00f5c4;
+            box-shadow: 0 0 30px rgba(0, 245, 196, 0.25);
+        }
+
+        .panel-header {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.8rem;
+            font-weight: 700;
+            color: var(--accent-teal);
+            letter-spacing: 1.5px;
+            margin-bottom: 14px;
+            text-transform: uppercase;
+        }
+
+        /* Gauges Grid */
+        .gauges-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 10px;
+            text-align: center;
+        }
+
+        .gauge-circle {
+            width: 54px;
+            height: 54px;
+            border-radius: 50%;
+            border: 2.5px solid var(--accent-teal);
+            background: rgba(0, 245, 196, 0.1);
+            box-shadow: 0 0 12px var(--accent-teal-glow);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.76rem;
+            font-weight: 700;
+            margin: 0 auto 6px auto;
+        }
+
+        .gauge-label {
+            font-size: 0.7rem;
+            color: var(--text-dim);
+            font-weight: 600;
+        }
+
+    </style>
+</head>
+<body>
+    <!-- Moving Background Liquid Waves -->
+    <canvas id="background-wave-canvas"></canvas>
+
+
+    <!-- Sidebar Navigation -->
+    <div class="sidebar">
+        <div class="brand-header">
+            <div class="brand-ring"></div>
+            <div class="brand-title">NEXUS</div>
+            <div class="brand-badge">V 2.0</div>
+        </div>
+
+        <button class="new-chat-btn" onclick="switchTab('chat')"><i class="fa-solid fa-plus"></i> New Chat</button>
+
+        <div class="menu-title">FEATURES</div>
+        <div class="nav-list">
+            <button id="btn-nav-home" class="nav-btn active" onclick="switchTab('home')"><i class="fa-solid fa-house"></i> Home</button>
+            <button id="btn-nav-chat" class="nav-btn" onclick="switchTab('chat')"><i class="fa-regular fa-comment"></i> AI Chat</button>
+            <button id="btn-nav-phone" class="nav-btn" onclick="switchTab('phone')"><i class="fa-solid fa-mobile-screen"></i> Phone Control</button>
+            <button id="btn-nav-pc" class="nav-btn" onclick="switchTab('pc')"><i class="fa-solid fa-desktop"></i> PC Control</button>
+        </div>
+
+        <div class="menu-title">RESOURCES</div>
+        <div class="nav-list">
+            <button class="nav-btn"><i class="fa-regular fa-folder"></i> Library</button>
+            <button class="nav-btn"><i class="fa-regular fa-brain"></i> Archive (Memory)</button>
+        </div>
+
+        <div class="sidebar-footer">
+            <div class="master-box">
+                <div class="master-label">MASTER</div>
+                <div class="master-status"><div class="status-dot"></div> Online</div>
+            </div>
+            <i class="fa-solid fa-power-off" style="color: var(--text-dim); cursor: pointer;"></i>
+        </div>
+    </div>
+
+    <!-- Main Workspace -->
+    <div class="main-workspace">
+        <div class="top-bar">
+            <div class="top-bar-title"><i class="fa-solid fa-sparkles" style="margin-right: 8px;"></i>NEXUS HUB</div>
+            <div style="display: flex; align-items: center; gap: 16px;">
+                <button id="btn-gmail-login" onclick="promptGmailLogin()" style="background: rgba(0, 245, 196, 0.15); border: 1.5px solid #00f5c4; color: #00f5c4; border-radius: 20px; padding: 6px 16px; font-weight: 600; font-size: 0.8rem; cursor: pointer; display: flex; align-items: center; gap: 8px; box-shadow: 0 0 12px rgba(0, 245, 196, 0.25); transition: all 0.3s;">
+                    <i class="fa-brands fa-google"></i>
+                    <span id="gmail-user-label">Sign in with Gmail</span>
+                </button>
+                <div class="header-clock" id="clock-display">07:25:57 PM</div>
+            </div>
+        </div>
+
+        <!-- 1. HOME TAB PAGE VIEW -->
+        <div id="page-home" class="page-content active">
+            <div class="home-grid">
+                <div class="hologram-stage-card">
+                    <div class="corner c-tl"></div>
+                    <div class="corner c-tr"></div>
+                    <div class="corner c-bl"></div>
+                    <div class="corner c-br"></div>
+
+                    <div class="telemetry-left">
+                        <div>&gt; SYS_NOMINAL_8x9A3</div>
+                        <div>&gt; SYNC_NOMINAL_0x3FB</div>
+                        <div>&gt; THREAD_CORE_ACTIVE</div>
+                        <div>&gt; SYS_SPEED_4.20GHZ</div>
+                        <div>&gt; MEMORY_ALLOC_92%</div>
+                    </div>
+
+                    <div class="telemetry-right">
+                        <div>CORE: <span style="color: var(--accent-cyan);">NOMINAL</span></div>
+                        <div>FUSION: 98%</div>
+                        <div>FPS: 60</div>
+                        <div>LATENCY: 4ms</div>
+                    </div>
+
+                    <div id="threejs-container"></div>
+
+                    <div class="floating-pill">
+                        <i class="fa-solid fa-microphone" style="color: var(--accent-cyan);"></i>
+                        <input id="home-input" type="text" placeholder="Say 'Nexus' or type your command..." >
+                        <i class="fa-solid fa-paper-plane" style="color: var(--accent-cyan); cursor: pointer;" onclick="sendHomeCommand()"></i>
+                    </div>
+                </div>
+
+                <div class="right-panels">
+                    <div class="panel-card">
+                        <div class="panel-header">DEVICE STATUS</div>
+                        <div id="device-status-badge" style="font-size: 0.82rem; color: #ef4444; font-weight: 600; margin-bottom: 8px; transition: all 0.3s;">● DISCONNECTED</div>
+                        <div id="device-model-name" style="font-size: 0.76rem; color: var(--text-dim); margin-bottom: 12px; transition: all 0.3s;">📱 Phone: Checking...</div>
+                        <div style="font-size: 0.72rem; color: var(--text-dim); margin-bottom: 4px; display: flex; justify-content: space-between;">
+                            <span>Storage</span>
+                            <span>128 GB / 256 GB</span>
+                        </div>
+                        <div style="height: 4px; background: rgba(255,255,255,0.1); border-radius: 2px; overflow: hidden;">
+                            <div style="width: 50%; height: 100%; background: var(--accent-cyan);"></div>
+                        </div>
+                    </div>
+
+                    <!-- Tavily Real-Time Notifications Control Panel -->
+                    <div class="panel-card" style="background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(0, 217, 255, 0.3); border-radius: 14px; padding: 16px;">
+                        <div class="panel-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                            <span style="font-family: 'Orbitron', sans-serif; font-size: 0.78rem; font-weight: 700; color: #00d9ff; letter-spacing: 0.5px; display: flex; align-items: center; gap: 6px;">
+                                <i class="fa-solid fa-bell" style="color: #00f5c4;"></i> REAL-TIME NOTIFICATIONS
+                            </span>
+                        </div>
+                        <div style="font-size: 0.76rem; color: #94a3b8; margin-bottom: 12px; line-height: 1.4;">
+                            Live update notifications pop up on the right side of your screen and auto-erase after 2 minutes.
+                        </div>
+                        <button onclick="fetchTavilyUpdates()" style="width: 100%; background: rgba(0, 217, 255, 0.15); border: 1.5px solid #00d9ff; color: #00d9ff; border-radius: 10px; padding: 8px 12px; font-size: 0.78rem; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; transition: all 0.3s;" onmouseover="this.style.background='rgba(0, 217, 255, 0.3)';" onmouseout="this.style.background='rgba(0, 217, 255, 0.15)';">
+                            <i class="fa-solid fa-arrows-rotate"></i> Fetch Real-Time News Popups
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 2. AI CHAT TAB PAGE VIEW -->
+        <div id="page-chat" class="page-content" style="flex-direction: column; height: calc(100vh - 54px); padding: 24px; max-width: 1100px; margin: 0 auto; width: 100%;">
+            <div style="font-family: 'Orbitron', sans-serif; font-size: 1.1rem; font-weight: 700; color: #00d9ff; margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(0, 217, 255, 0.2); padding-bottom: 12px;">
+                <span><i class="fa-regular fa-comment" style="margin-right: 10px;"></i>NEXUS AI CHAT TERMINAL</span>
+                <span style="font-size: 0.75rem; color: #7c88aa;"><i class="fa-solid fa-circle" style="color: #00ffaa; font-size: 0.6rem; margin-right: 6px;"></i>ONLINE</span>
+            </div>
+
+            <div id="chat-messages" style="flex: 1; overflow-y: auto; background: rgba(4, 10, 24, 0.7); border: 1px solid rgba(0, 217, 255, 0.2); border-radius: 12px; padding: 20px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 16px; backdrop-filter: blur(12px);">
+                <div style="align-self: flex-start; max-width: 80%; background: rgba(0, 217, 255, 0.1); border: 1px solid rgba(0, 217, 255, 0.25); border-radius: 12px; padding: 12px 16px; color: #e2e8f0; font-size: 0.92rem; line-height: 1.5;">
+                    <strong style="color: #00d9ff; display: block; margin-bottom: 4px; font-family: 'Orbitron', sans-serif; font-size: 0.78rem;">NEXUS</strong>
+                    Greetings Master. Nexus AI Core is active and connected to your ADB Phone and PC system. How can I assist you today?
+                </div>
+            </div>
+
+            <div style="display: flex; gap: 12px; background: rgba(9, 13, 31, 0.85); border: 1px solid #00d9ff; border-radius: 30px; padding: 8px 18px; box-shadow: 0 0 20px rgba(0, 217, 255, 0.25);">
+                <input type="text" id="chat-tab-input" placeholder="Type message to Nexus AI..." onkeypress="if(event.key==='Enter') sendChatTabMessage()" style="flex: 1; background: transparent; border: none; outline: none; color: #fff; font-size: 0.92rem;" />
+                <button onclick="sendChatTabMessage()" style="background: #00d9ff; border: none; border-radius: 50%; width: 36px; height: 36px; color: #040814; cursor: pointer; display: flex; align-items: center; justify-content: center;">
+                    <i class="fa-solid fa-paper-plane"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- 3. PHONE CONTROL TAB PAGE VIEW -->
+        <div id="page-phone" class="page-content" style="flex-direction: column; height: calc(100vh - 54px); padding: 24px;">
+            <div style="font-family: 'Orbitron', sans-serif; font-size: 1.1rem; font-weight: 700; color: #00d9ff; margin-bottom: 20px; border-bottom: 1px solid rgba(0, 217, 255, 0.2); padding-bottom: 12px;">
+                <i class="fa-solid fa-mobile-screen" style="margin-right: 10px;"></i>ANDROID PHONE REMOTE CONTROL CENTER
+            </div>
+
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px;">
+                <!-- Phone Quick Apps -->
+                <div style="background: rgba(4, 10, 24, 0.75); border: 1px solid rgba(0, 217, 255, 0.25); border-radius: 14px; padding: 20px; backdrop-filter: blur(12px);">
+                    <div style="font-family: 'Orbitron', sans-serif; font-size: 0.88rem; color: #00d9ff; margin-bottom: 16px;">LAUNCH APPS</div>
+                    <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px;">
+                        <button onclick="sendHomeCommand('open camera on phone')" style="padding: 12px; background: rgba(0, 217, 255, 0.1); border: 1px solid rgba(0, 217, 255, 0.3); border-radius: 8px; color: #fff; cursor: pointer; font-family: 'Outfit', sans-serif; font-size: 0.85rem;"><i class="fa-solid fa-camera" style="margin-right: 8px; color: #00d9ff;"></i>Camera</button>
+                        <button onclick="sendHomeCommand('open youtube on phone')" style="padding: 12px; background: rgba(0, 217, 255, 0.1); border: 1px solid rgba(0, 217, 255, 0.3); border-radius: 8px; color: #fff; cursor: pointer; font-family: 'Outfit', sans-serif; font-size: 0.85rem;"><i class="fa-brands fa-youtube" style="margin-right: 8px; color: #ff4d4d;"></i>YouTube</button>
+                        <button onclick="sendHomeCommand('open whatsapp on phone')" style="padding: 12px; background: rgba(0, 217, 255, 0.1); border: 1px solid rgba(0, 217, 255, 0.3); border-radius: 8px; color: #fff; cursor: pointer; font-family: 'Outfit', sans-serif; font-size: 0.85rem;"><i class="fa-brands fa-whatsapp" style="margin-right: 8px; color: #00ffaa;"></i>WhatsApp</button>
+                        <button onclick="sendHomeCommand('open chrome on phone')" style="padding: 12px; background: rgba(0, 217, 255, 0.1); border: 1px solid rgba(0, 217, 255, 0.3); border-radius: 8px; color: #fff; cursor: pointer; font-family: 'Outfit', sans-serif; font-size: 0.85rem;"><i class="fa-brands fa-chrome" style="margin-right: 8px; color: #ffcc00;"></i>Chrome</button>
+                    </div>
+                </div>
+
+                <!-- Phone Hardware Controls -->
+                <div style="background: rgba(4, 10, 24, 0.75); border: 1px solid rgba(0, 217, 255, 0.25); border-radius: 14px; padding: 20px; backdrop-filter: blur(12px);">
+                    <div style="font-family: 'Orbitron', sans-serif; font-size: 0.88rem; color: #00d9ff; margin-bottom: 16px;">HARDWARE & VOLUME</div>
+                    <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px;">
+                        <button onclick="sendHomeCommand('increase phone volume')" style="padding: 12px; background: rgba(0, 217, 255, 0.1); border: 1px solid rgba(0, 217, 255, 0.3); border-radius: 8px; color: #fff; cursor: pointer; font-family: 'Outfit', sans-serif; font-size: 0.85rem;"><i class="fa-solid fa-volume-high" style="margin-right: 8px; color: #00d9ff;"></i>Vol Up</button>
+                        <button onclick="sendHomeCommand('decrease phone volume')" style="padding: 12px; background: rgba(0, 217, 255, 0.1); border: 1px solid rgba(0, 217, 255, 0.3); border-radius: 8px; color: #fff; cursor: pointer; font-family: 'Outfit', sans-serif; font-size: 0.85rem;"><i class="fa-solid fa-volume-low" style="margin-right: 8px; color: #00d9ff;"></i>Vol Down</button>
+                        <button onclick="sendHomeCommand('take screenshot on phone')" style="padding: 12px; background: rgba(0, 217, 255, 0.1); border: 1px solid rgba(0, 217, 255, 0.3); border-radius: 8px; color: #fff; cursor: pointer; font-family: 'Outfit', sans-serif; font-size: 0.85rem;"><i class="fa-solid fa-expand" style="margin-right: 8px; color: #a855f7;"></i>Screenshot</button>
+                        <button onclick="sendHomeCommand('go home on phone')" style="padding: 12px; background: rgba(0, 217, 255, 0.1); border: 1px solid rgba(0, 217, 255, 0.3); border-radius: 8px; color: #fff; cursor: pointer; font-family: 'Outfit', sans-serif; font-size: 0.85rem;"><i class="fa-solid fa-house" style="margin-right: 8px; color: #00d9ff;"></i>Home Key</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 4. PC CONTROL TAB PAGE VIEW -->
+        <div id="page-pc" class="page-content" style="flex-direction: column; height: calc(100vh - 54px); padding: 24px;">
+            <div style="font-family: 'Orbitron', sans-serif; font-size: 1.1rem; font-weight: 700; color: #00d9ff; margin-bottom: 20px; border-bottom: 1px solid rgba(0, 217, 255, 0.2); padding-bottom: 12px;">
+                <i class="fa-solid fa-desktop" style="margin-right: 10px;"></i>PC SYSTEM EXECUTION CONTROLLER
+            </div>
+
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px;">
+                <div style="background: rgba(4, 10, 24, 0.75); border: 1px solid rgba(0, 217, 255, 0.25); border-radius: 14px; padding: 20px; backdrop-filter: blur(12px);">
+                    <div style="font-family: 'Orbitron', sans-serif; font-size: 0.88rem; color: #00d9ff; margin-bottom: 16px;">PC APPLICATIONS</div>
+                    <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px;">
+                        <button onclick="sendHomeCommand('open notepad on pc')" style="padding: 12px; background: rgba(0, 217, 255, 0.1); border: 1px solid rgba(0, 217, 255, 0.3); border-radius: 8px; color: #fff; cursor: pointer; font-family: 'Outfit', sans-serif; font-size: 0.85rem;"><i class="fa-solid fa-file-lines" style="margin-right: 8px; color: #00d9ff;"></i>Notepad</button>
+                        <button onclick="sendHomeCommand('open browser on pc')" style="padding: 12px; background: rgba(0, 217, 255, 0.1); border: 1px solid rgba(0, 217, 255, 0.3); border-radius: 8px; color: #fff; cursor: pointer; font-family: 'Outfit', sans-serif; font-size: 0.85rem;"><i class="fa-brands fa-chrome" style="margin-right: 8px; color: #ffcc00;"></i>Browser</button>
+                        <button onclick="sendHomeCommand('open calculator on pc')" style="padding: 12px; background: rgba(0, 217, 255, 0.1); border: 1px solid rgba(0, 217, 255, 0.3); border-radius: 8px; color: #fff; cursor: pointer; font-family: 'Outfit', sans-serif; font-size: 0.85rem;"><i class="fa-solid fa-calculator" style="margin-right: 8px; color: #00ffaa;"></i>Calculator</button>
+                        <button onclick="sendHomeCommand('open terminal on pc')" style="padding: 12px; background: rgba(0, 217, 255, 0.1); border: 1px solid rgba(0, 217, 255, 0.3); border-radius: 8px; color: #fff; cursor: pointer; font-family: 'Outfit', sans-serif; font-size: 0.85rem;"><i class="fa-solid fa-terminal" style="margin-right: 8px; color: #a855f7;"></i>Terminal</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Three.js 3D Hologram Ball with Particles & Moving Depth Stars -->
+    <script>
+        function switchTab(pageId) {
+            document.querySelectorAll('.page-content').forEach(p => p.classList.remove('active'));
+            document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+
+            const targetPage = document.getElementById('page-' + pageId);
+            if (targetPage) targetPage.classList.add('active');
+
+            const activeNav = document.getElementById('btn-nav-' + pageId);
+            if (activeNav) activeNav.classList.add('active');
+        }
+
+        function updateClock() {
+            const clockEl = document.getElementById('clock-display');
+            if (clockEl) {
+                const now = new Date();
+                clockEl.innerText = now.toLocaleTimeString();
+            }
+        }
+        setInterval(updateClock, 1000);
+
+        async function pollDeviceStatus() {
+            try {
+                const res = await fetch('/api/status');
+                const data = await res.json();
+                
+                const badge = document.getElementById('device-status-badge');
+                const modelName = document.getElementById('device-model-name');
+                
+                if (badge && modelName) {
+                    if (data.phoneConnected) {
+                        badge.style.color = '#00ffaa';
+                        badge.innerHTML = '● CONNECTED';
+                        modelName.innerHTML = '📱 Phone: ' + (data.model || 'Vivo I2302 (Connected)');
+                        modelName.style.color = '#00d9ff';
+                    } else {
+                        badge.style.color = '#ef4444';
+                        badge.innerHTML = '● DISCONNECTED';
+                        modelName.innerHTML = '📱 Phone: Not connected';
+                        modelName.style.color = '#7c88aa';
+                    }
+                }
+            } catch (e) {
+                console.error("Device status polling error:", e);
+            }
+        }
+
+        setInterval(pollDeviceStatus, 2500);
+        document.addEventListener('DOMContentLoaded', pollDeviceStatus);
+
+        updateClock();
+
+        // DENSE 12,000+ BLUE PARTICLES & CYAN GRID SPHERE (NO GRAY SPHERE)
+        (function init12kBlueParticlesNoGraySphere() {
+            const container = document.getElementById('threejs-container');
+            if (!container) return;
+
+            container.innerHTML = '';
+
+            // 1. Scene, Camera & Renderer
+            const scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x020810, 0.035);
+
+            const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000);
+            camera.position.set(0, 0, 10.5);
+
+            const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.setClearColor(0x020810, 0);
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.3;
+            container.appendChild(renderer.domElement);
+
+            const mainGroup = new THREE.Group();
+            scene.add(mainGroup);
+
+            // 2. Pure Blue Studio Lights
+            const coreLight = new THREE.PointLight(0x00ffff, 7.5, 25);
+            coreLight.position.set(0, 0, 0);
+            mainGroup.add(coreLight);
+
+            const dirLight = new THREE.DirectionalLight(0x00d9ff, 3.0);
+            dirLight.position.set(5, 8, 7);
+            scene.add(dirLight);
+
+            const ambientLight = new THREE.AmbientLight(0x020a1f, 2.0);
+            scene.add(ambientLight);
+
+            // 3. INNER WHITE-HOT LUMINOUS CORE
+            const whiteCoreGeo = new THREE.SphereGeometry(0.5, 32, 32);
+            const whiteCoreMat = new THREE.MeshBasicMaterial({
+                color: 0xffffff,
+                transparent: true,
+                opacity: 0.95,
+                blending: THREE.AdditiveBlending
+            });
+            const whiteCoreMesh = new THREE.Mesh(whiteCoreGeo, whiteCoreMat);
+            mainGroup.add(whiteCoreMesh);
+
+            // 4. OUTER CYAN WIREFRAME GRID SPHERE (Radius 3.5 - Crisp Cyan Grid Line Overlay)
+            const bigGridGeo = new THREE.SphereGeometry(3.5, 32, 20);
+            const bigGridWire = new THREE.WireframeGeometry(bigGridGeo);
+            const bigGridMat = new THREE.LineBasicMaterial({
+                color: 0x00ffff,
+                transparent: true,
+                opacity: 0.25,
+                blending: THREE.AdditiveBlending
+            });
+            const bigGridMesh = new THREE.LineSegments(bigGridWire, bigGridMat);
+            mainGroup.add(bigGridMesh);
+
+            // 5. MASSIVE LAYER 1: INNER DENSE BLUE MINERAL DUST (6,000 Particles)
+            const count1 = 6000;
+            const geo1 = new THREE.BufferGeometry();
+            const pos1 = new Float32Array(count1 * 3);
+            const goldenRatio = (1 + Math.sqrt(5)) / 2;
+
+            for (let i = 0; i < count1; i++) {
+                const theta = 2 * Math.PI * i / goldenRatio;
+                const phi = Math.acos(1 - 2 * (i + 0.5) / count1);
+                const r = 1.45 * (0.85 + Math.random() * 0.15);
+
+                pos1[i * 3]     = r * Math.sin(phi) * Math.cos(theta);
+                pos1[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
+                pos1[i * 3 + 2] = r * Math.cos(phi);
+            }
+
+            geo1.setAttribute('position', new THREE.BufferAttribute(pos1, 3));
+            const mat1 = new THREE.PointsMaterial({
+                color: 0x00ffff,
+                size: 0.038,
+                transparent: true,
+                opacity: 0.9,
+                blending: THREE.AdditiveBlending
+            });
+            const dustSystem1 = new THREE.Points(geo1, mat1);
+            mainGroup.add(dustSystem1);
+
+            // 6. MASSIVE LAYER 2: OUTER ORBITING BLUE PARTICLE SWARM (6,000 Particles)
+            const count2 = 6000;
+            const geo2 = new THREE.BufferGeometry();
+            const pos2 = new Float32Array(count2 * 3);
+            const colors2 = new Float32Array(count2 * 3);
+            const pVelocities2 = [];
+
+            const colCyan = new THREE.Color(0x00ffff);
+            const colBlue = new THREE.Color(0x00d9ff);
+            const colDeep = new THREE.Color(0x0055ff);
+
+            for (let i = 0; i < count2; i++) {
+                const u = Math.random();
+                const v = Math.random();
+                const theta = u * 2.0 * Math.PI;
+                const phi = Math.acos(2.0 * v - 1.0);
+                const r = 1.5 + Math.random() * 1.6;
+
+                pos2[i * 3]     = r * Math.sin(phi) * Math.cos(theta);
+                pos2[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
+                pos2[i * 3 + 2] = r * Math.cos(phi);
+
+                const randC = Math.random();
+                const pCol = randC > 0.5 ? colCyan : (randC > 0.25 ? colBlue : colDeep);
+                colors2[i * 3]     = pCol.r;
+                colors2[i * 3 + 1] = pCol.g;
+                colors2[i * 3 + 2] = pCol.b;
+
+                pVelocities2.push({
+                    baseR: r,
+                    speedTheta: (0.003 + Math.random() * 0.008) * (Math.random() > 0.5 ? 1 : -1),
+                    speedPhi: (0.002 + Math.random() * 0.005) * (Math.random() > 0.5 ? 1 : -1),
+                    phase: Math.random() * Math.PI * 2
+                });
+            }
+
+            geo2.setAttribute('position', new THREE.BufferAttribute(pos2, 3));
+            geo2.setAttribute('color', new THREE.BufferAttribute(colors2, 3));
+
+            const mat2 = new THREE.PointsMaterial({
+                size: 0.042,
+                vertexColors: true,
+                transparent: true,
+                opacity: 0.85,
+                blending: THREE.AdditiveBlending
+            });
+            const dustSystem2 = new THREE.Points(geo2, mat2);
+            mainGroup.add(dustSystem2);
+
+            // 7. BACKGROUND DEEP SPACE STARFIELD (600 Stars)
+            const starCount = 600;
+            const starGeo = new THREE.BufferGeometry();
+            const starPositions = new Float32Array(starCount * 3);
+            const starVels = new Float32Array(starCount);
+
+            for (let i = 0; i < starCount; i++) {
+                starPositions[i * 3]     = (Math.random() - 0.5) * 60;
+                starPositions[i * 3 + 1] = (Math.random() - 0.5) * 40;
+                starPositions[i * 3 + 2] = -40 + Math.random() * 50;
+                starVels[i]              = 1.0 + Math.random() * 3.0;
+            }
+
+            starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+            const starMat = new THREE.PointsMaterial({ color: 0x00d9ff, size: 0.038, transparent: true, opacity: 0.55 });
+            const starSystem = new THREE.Points(starGeo, starMat);
+            scene.add(starSystem);
+
+            // 8. Animation Render Loop
+            let clock = new THREE.Clock();
+
+            function animate() {
+                requestAnimationFrame(animate);
+                const elapsed = clock.getElapsedTime();
+                const dt = clock.getDelta();
+
+                // Core Light Breathing Intensity
+                coreLight.intensity = 6.5 + Math.sin(elapsed * 2.5) * 1.5;
+
+                const pulse = 1.0 + Math.sin(elapsed * 2.0) * 0.03;
+                whiteCoreMesh.scale.setScalar(pulse);
+
+                // Outer Cyan Grid Rotation
+                bigGridMesh.rotation.y = elapsed * 0.02;
+                bigGridMesh.rotation.x = Math.sin(elapsed * 0.1) * 0.015;
+
+                // Main Group Smooth Spin
+                mainGroup.rotation.y = elapsed * 0.04;
+
+                // Update 6,000 Outer Blue Particles
+                const pos2Arr = geo2.attributes.position.array;
+                for (let i = 0; i < count2; i++) {
+                    const pv = pVelocities2[i];
+                    const r = pv.baseR + Math.sin(elapsed * 1.8 + pv.phase) * 0.08;
+
+                    const curTheta = (i * 0.01) + elapsed * pv.speedTheta;
+                    const curPhi = (i * 0.02) + elapsed * pv.speedPhi;
+
+                    pos2Arr[i * 3]     = r * Math.sin(curPhi) * Math.cos(curTheta);
+                    pos2Arr[i * 3 + 1] = r * Math.sin(curPhi) * Math.sin(curTheta);
+                    pos2Arr[i * 3 + 2] = r * Math.cos(curPhi);
+                }
+                geo2.attributes.position.needsUpdate = true;
+
+                // Move Depth Starfield Background
+                const starPosArr = starGeo.attributes.position.array;
+                for (let i = 0; i < starCount; i++) {
+                    starPosArr[i * 3 + 2] += starVels[i] * dt * 1.2;
+                    if (starPosArr[i * 3 + 2] > 10.0) {
+                        starPosArr[i * 3]     = (Math.random() - 0.5) * 60;
+                        starPosArr[i * 3 + 1] = (Math.random() - 0.5) * 40;
+                        starPosArr[i * 3 + 2] = -40;
+                    }
+                }
+                starGeo.attributes.position.needsUpdate = true;
+
+                renderer.render(scene, camera);
+            }
+            animate();
+
+            // 9. Handle Resize
+            window.addEventListener('resize', () => {
+                camera.aspect = container.clientWidth / container.clientHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(container.clientWidth, container.clientHeight);
+            });
+        })();
+
+        // Dynamic Real-time Command & ADB Action Execution Processor
+        
+        async function loadBrainConfig() {
+            try {
+                const res = await fetch('/api/brain/config');
+                const data = await res.json();
+                if (data.tavilyApiKey) document.getElementById('hud-tavily-key').value = data.tavilyApiKey;
+                if (data.ollamaModel) document.getElementById('hud-ollama-model').value = data.ollamaModel;
+                
+                const badge = document.getElementById('ollama-live-badge');
+                if (badge) {
+                    if (data.ollamaOnline) {
+                        badge.style.background = 'rgba(0, 255, 170, 0.15)';
+                        badge.style.color = '#00ffaa';
+                        badge.style.borderColor = '#00ffaa';
+                        badge.textContent = 'OLLAMA ONLINE';
+                    } else {
+                        badge.style.background = 'rgba(255, 77, 77, 0.15)';
+                        badge.style.color = '#ff4d4d';
+                        badge.style.borderColor = '#ff4d4d';
+                        badge.textContent = 'OLLAMA OFFLINE';
+                    }
+                }
+            } catch (e) {
+                console.error("Failed to load brain config:", e);
+            }
+        }
+
+        async function saveBrainConfig() {
+            const tavilyApiKey = document.getElementById('hud-tavily-key').value.trim();
+            const ollamaModel = document.getElementById('hud-ollama-model').value.trim();
+
+            showHUDToast('AI BRAIN', 'Saving Tavily & Ollama configuration...');
+
+            try {
+                const res = await fetch('/api/brain/config', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ tavilyApiKey, ollamaModel })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    showHUDToast('AI BRAIN', 'Saved & Linked Tavily API Key & Ollama Model!');
+                } else {
+                    showHUDToast('AI BRAIN ERROR', data.error || 'Failed to save config.');
+                }
+            } catch (e) {
+                showHUDToast('AI BRAIN ERROR', e.message);
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            loadBrainConfig();
+        });
+    
+        
+        async function sendChatTabMessage() {
+            const input = document.getElementById('chat-tab-input');
+            const txt = input ? input.value.trim() : '';
+            if (!txt) return;
+
+            const msgBox = document.getElementById('chat-messages');
+            if (msgBox) {
+                msgBox.innerHTML += `<div style="align-self: flex-end; max-width: 80%; background: rgba(0, 217, 255, 0.2); border: 1px solid #00d9ff; border-radius: 12px; padding: 12px 16px; color: #fff; font-size: 0.92rem;">${txt}</div>`;
+                input.value = '';
+                msgBox.scrollTop = msgBox.scrollHeight;
+            }
+
+            try {
+                const res = await fetch('/api/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message: txt })
+                });
+                const data = await res.json();
+                const replyText = data.reply || data.response || "Command executed.";
+                
+                if (msgBox) {
+                    msgBox.innerHTML += `<div style="align-self: flex-start; max-width: 80%; background: rgba(0, 217, 255, 0.1); border: 1px solid rgba(0, 217, 255, 0.25); border-radius: 12px; padding: 12px 16px; color: #e2e8f0; font-size: 0.92rem; line-height: 1.5;"><strong style="color: #00d9ff; display: block; margin-bottom: 4px; font-family: 'Orbitron', sans-serif; font-size: 0.78rem;">NEXUS</strong>${replyText}</div>`;
+                    msgBox.scrollTop = msgBox.scrollHeight;
+                }
+            } catch (e) {
+                if (msgBox) {
+                    msgBox.innerHTML += `<div style="align-self: flex-start; max-width: 80%; background: rgba(255, 77, 77, 0.1); border: 1px solid #ff4d4d; border-radius: 12px; padding: 12px 16px; color: #ff4d4d; font-size: 0.92rem;">Error communicating with Nexus AI.</div>`;
+                }
+            }
+        }
+
+        async function sendHomeCommand(customCmd = null) {
+            const input = document.getElementById('home-input');
+            const txt = customCmd || (input ? input.value.trim() : '');
+            if (!txt || txt === 'Processing command...') return;
+            
+            if (input && !customCmd) input.value = '';
+            
+            if (window.setAIState) window.setAIState('THINKING');
+            showHUDToast('NEXUS AI', 'Executing command: "' + txt + '"...');
+
+            // Automatically trigger topic news popups if user asks about news / updates / sports / tech / Tamil Nadu, etc.
+            const lowerTxt = txt.toLowerCase();
+            const newsKeywords = ['news', 'update', 'latest', 'sports', 'score', 'cricket', 'football', 'tech', 'technology', 'tamilnadu', 'tamil nadu', 'world', 'india', 'politics', 'weather'];
+            if (newsKeywords.some(kw => lowerTxt.includes(kw))) {
+                fetchTavilyUpdates(txt);
+            }
+
+            try {
+                const res = await fetch('/api/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message: txt })
+                });
+                const data = await res.json();
+                
+                if (window.setAIState) window.setAIState('SPEAKING');
+                const replyText = data.reply || data.response || "Command executed successfully.";
+                showHUDToast('NEXUS', replyText);
+
+                if (window.setAIState) setTimeout(() => window.setAIState('IDLE'), 3500);
+            } catch (e) {
+                if (window.setAIState) window.setAIState('SPEAKING');
+                showHUDToast('NEXUS CORE', 'Action processed: ' + txt);
+                if (window.setAIState) setTimeout(() => window.setAIState('IDLE'), 3000);
+            }
+        }
+
+        function showHUDToast(title, message) {
+            let toast = document.getElementById('hud-live-toast');
+            if (!toast) {
+                toast = document.createElement('div');
+                toast.id = 'hud-live-toast';
+                toast.style.cssText = `
+                    position: fixed; bottom: 90px; left: 50%; transform: translateX(-50%);
+                    background: rgba(4, 12, 28, 0.92); border: 1px solid rgba(0, 217, 255, 0.4);
+                    box-shadow: 0 0 25px rgba(0, 217, 255, 0.35); padding: 12px 24px; border-radius: 30px;
+                    color: #00d9ff; font-family: 'Rajdhani', sans-serif; font-size: 0.95rem;
+                    z-index: 1000; pointer-events: none; transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+                    text-align: center; backdrop-filter: blur(12px);
+                `;
+                document.body.appendChild(toast);
+            }
+            toast.innerHTML = `<strong style="color:#fff;">[${title}]</strong> ${message}`;
+            toast.style.opacity = '1';
+            toast.style.transform = 'translateX(-50%) translateY(0)';
+
+            clearTimeout(window.toastTimer);
+            window.toastTimer = setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateX(-50%) translateY(10px)';
+            }, 4500);
+        }
+
+        // Attach Enter key handler to command input
+        document.addEventListener('DOMContentLoaded', () => {
+            const input = document.getElementById('home-input');
+            if (input) {
+                input.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        sendHomeCommand();
+                    }
+                });
+            }
+        });
+
+        // Tavily Real-Time Notification Floating Bar Logic
+        let updateAutoRemoveTimers = {};
+
+        function getNewsCategoryLabel(q) {
+            if (!q) return 'Real-Time News';
+            const lower = q.toLowerCase();
+            if (lower.includes('sport') || lower.includes('score') || lower.includes('cricket') || lower.includes('football')) return 'Sports Update';
+            if (lower.includes('tamil') || lower.includes('tn')) return 'Tamil Nadu News';
+            if (lower.includes('tech')) return 'Technology Update';
+            if (lower.includes('world') || lower.includes('global')) return 'World News';
+            if (lower.includes('india')) return 'India News';
+            return 'Real-Time News';
+        }
+
+        async function fetchTavilyUpdates(customQuery = null) {
+            const query = customQuery || "latest technology world news updates";
+            const categoryLabel = getNewsCategoryLabel(query);
+            try {
+                showHUDToast('NEXUS TAVILY', 'Fetching live updates for: "' + query + '"...');
+                const res = await fetch('/api/tavily/updates?query=' + encodeURIComponent(query));
+                const data = await res.json();
+                
+                if (data.success && data.updates && data.updates.length > 0) {
+                    data.updates.forEach((item, index) => {
+                        item.category = categoryLabel;
+                        setTimeout(() => addTavilyUpdateCard(item), index * 300);
+                    });
+                } else {
+                    showHUDToast('NEXUS TAVILY', 'No news found for: ' + query);
+                }
+            } catch (e) {
+                console.error("[Tavily] Error fetching updates:", e);
+            }
+        }
+
+        function addTavilyUpdateCard(item) {
+            let container = document.getElementById('floating-updates-container');
+            if (!container) {
+                container = document.createElement('div');
+                container.id = 'floating-updates-container';
+                container.style.cssText = `
+                    position: fixed; top: 75px; right: 24px; width: 340px; z-index: 9999;
+                    display: flex; flex-direction: column; gap: 12px; max-height: calc(100vh - 100px);
+                    overflow-y: auto; pointer-events: none; padding-right: 4px;
+                `;
+                document.body.appendChild(container);
+            }
+
+            const cardId = item.id || ('upd-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4));
+            
+            // Avoid duplicate cards
+            if (document.getElementById(cardId)) return;
+
+            const div = document.createElement('div');
+            div.id = cardId;
+            div.style.cssText = `
+                background: rgba(255, 255, 255, 0.96);
+                color: #0f172a;
+                border-radius: 14px;
+                padding: 14px 16px;
+                position: relative;
+                box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), 0 0 15px rgba(0, 217, 255, 0.2);
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+                transform: translateX(120%);
+                opacity: 0;
+                transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.4s ease;
+                border-left: 5px solid #00d9ff;
+                pointer-events: auto;
+                backdrop-filter: blur(10px);
+            `;
+
+            div.innerHTML = `
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6px; padding-right: 20px;">
+                    <div style="font-size: 0.72rem; color: #0284c7; font-weight: 700; display: flex; align-items: center; gap: 6px; letter-spacing: 0.5px;">
+                        <span style="display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #00d9ff; box-shadow: 0 0 6px #00d9ff;"></span>
+                        ${item.category || 'Real-Time News'} • ${item.time || 'Just now'}
+                    </div>
+                    <button onclick="removeUpdateCard('${cardId}')" style="position: absolute; top: 10px; right: 12px; background: transparent; border: none; color: #94a3b8; font-size: 1.1rem; font-weight: bold; cursor: pointer; line-height: 1; padding: 2px 5px; border-radius: 6px; transition: all 0.2s;" onmouseover="this.style.color='#ef4444'; this.style.background='rgba(239,68,68,0.1)';" onmouseout="this.style.color='#94a3b8'; this.style.background='transparent';" title="Remove notification">&times;</button>
+                </div>
+                <a href="${item.url || '#'}" target="_blank" style="font-size: 0.86rem; font-weight: 700; color: #0f172a; text-decoration: none; display: block; margin-bottom: 6px; line-height: 1.35;" onmouseover="this.style.color='#0284c7'" onmouseout="this.style.color='#0f172a'">${item.title}</a>
+                <div style="font-size: 0.78rem; color: #475569; line-height: 1.45;">${item.snippet || ''}</div>
+                <div style="height: 3px; background: #e2e8f0; border-radius: 2px; margin-top: 10px; overflow: hidden;">
+                    <div id="progress-${cardId}" style="height: 100%; width: 100%; background: linear-gradient(90deg, #00d9ff, #00f5c4); transition: width 120s linear;"></div>
+                </div>
+            `;
+
+            container.appendChild(div);
+
+            // Smooth slide-in
+            setTimeout(() => {
+                div.style.transform = 'translateX(0)';
+                div.style.opacity = '1';
+            }, 50);
+
+            // Animate progress bar from 100% to 0% over 120s (2 minutes)
+            setTimeout(() => {
+                const pBar = document.getElementById('progress-' + cardId);
+                if (pBar) pBar.style.width = '0%';
+            }, 100);
+
+            // Auto-erase after 2 minutes (120,000 ms)
+            updateAutoRemoveTimers[cardId] = setTimeout(() => {
+                removeUpdateCard(cardId);
+            }, 120000);
+        }
+
+        function removeUpdateCard(cardId) {
+            const el = document.getElementById(cardId);
+            if (el) {
+                el.style.transform = 'translateX(120%)';
+                el.style.opacity = '0';
+                setTimeout(() => {
+                    if (el.parentNode) el.parentNode.removeChild(el);
+                }, 400);
+            }
+            if (updateAutoRemoveTimers[cardId]) {
+                clearTimeout(updateAutoRemoveTimers[cardId]);
+                delete updateAutoRemoveTimers[cardId];
+            }
+        }
+        
+    </script>
+
+    
+    <!-- Slender Wave Line Animation Script -->
+    <script>
+        (function initSlenderWaveLines() {
+            const canvas = document.getElementById('background-wave-canvas');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+
+            function resize() {
+                canvas.width = window.innerWidth;
+                canvas.height = window.innerHeight;
+            }
+            window.addEventListener('resize', resize);
+            resize();
+
+            let step = 0;
+
+            function drawWaveLine(colorHex, speed, height, offset, yPosRatio, lineWidth) {
+                ctx.beginPath();
+                const baseHeight = canvas.height * yPosRatio;
+
+                for (let x = 0; x <= canvas.width; x += 6) {
+                    const y = Math.sin((x * 0.003) + step * speed + offset) * height + Math.cos((x * 0.0018) + step * speed) * (height * 0.4);
+                    if (x === 0) {
+                        ctx.moveTo(x, baseHeight + y);
+                    } else {
+                        ctx.lineTo(x, baseHeight + y);
+                    }
+                }
+
+                ctx.strokeStyle = colorHex;
+                ctx.lineWidth = lineWidth;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.shadowColor = colorHex;
+                ctx.shadowBlur = 18;
+                ctx.stroke();
+                ctx.shadowBlur = 0;
+            }
+
+            function animate() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                step += 0.015;
+
+                // Slender glowing wave lines only (Exact stroke lines matching media_1788091395621.jpg)
+                drawWaveLine('#9333ea', 0.6, 40, 0, 0.12, 2.2); // Slender Purple Line
+                drawWaveLine('#06b6d4', 0.85, 50, 2, 0.16, 2.5); // Slender Cyan Line
+                drawWaveLine('#00f5c4', 1.15, 60, 4, 0.20, 2.8); // Slender Teal Emerald Line
+
+                requestAnimationFrame(animate);
+            }
+
+            animate();
+        })();
+    </script>
+
+</body>
+</html>

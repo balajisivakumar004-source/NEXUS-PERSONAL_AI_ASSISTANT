@@ -1,0 +1,2063 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ultron Phone Companion</title>
+    <style>
+        :root {
+            --bg-color: #0b0f19;
+            --card-bg: #151d30;
+            --text-color: #f1f5f9;
+            --text-dim: #94a3b8;
+            --accent-color: #00ffd2;
+            --green: #10b981;
+            --red: #ef4444;
+            --orange: #f59e0b;
+        }
+
+        /* Voice Visualizer Keyframes & Classes */
+        @keyframes pulse-listening {
+            0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(0, 255, 210, 0.5); }
+            70% { transform: scale(1.1); box-shadow: 0 0 0 15px rgba(0, 255, 210, 0); }
+            100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(0, 255, 210, 0); }
+        }
+        @keyframes pulse-speaking {
+            0% { border-color: var(--accent-color); transform: scale(1); }
+            50% { border-color: #00f2ff; transform: scale(1.05); }
+            100% { border-color: var(--accent-color); transform: scale(1); }
+        }
+        .voice-visualizer.listening {
+            animation: pulse-listening 1.5s infinite;
+            background: rgba(0, 255, 210, 0.25) !important;
+            border-color: var(--accent-color) !important;
+        }
+        .voice-visualizer.processing {
+            border-color: var(--orange) !important;
+            animation: spin 1s infinite linear;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .voice-visualizer.speaking {
+            animation: pulse-speaking 1s infinite;
+            background: rgba(0, 242, 255, 0.2) !important;
+            border-color: #00f2ff !important;
+        }
+        .voice-visualizer.error {
+            background: rgba(255, 59, 48, 0.2) !important;
+            border-color: var(--red) !important;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            box-sizing: border-box;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 450px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 10px;
+        }
+
+        header h1 {
+            margin: 0;
+            font-size: 1.8rem;
+            color: var(--accent-color);
+            letter-spacing: 1px;
+            text-transform: uppercase;
+        }
+
+        header p {
+            margin: 5px 0 0 0;
+            font-size: 0.85rem;
+            color: var(--text-dim);
+        }
+
+        .card {
+            background-color: var(--card-bg);
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+            border: 1px solid rgba(0, 255, 210, 0.1);
+        }
+
+        .status-container {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .status-label {
+            font-weight: 600;
+            font-size: 0.95rem;
+            color: var(--text-dim);
+        }
+
+        .status-badge {
+            padding: 6px 12px;
+            border-radius: 20px;
+            font-weight: bold;
+            font-size: 0.8rem;
+            text-transform: uppercase;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .status-badge.online {
+            background-color: rgba(16, 185, 129, 0.15);
+            color: var(--green);
+            border: 1px solid var(--green);
+        }
+
+        .status-badge.offline {
+            background-color: rgba(239, 68, 68, 0.15);
+            color: var(--red);
+            border: 1px solid var(--red);
+        }
+
+        .status-badge.connecting, .status-badge.starting, .status-badge.stopping {
+            background-color: rgba(245, 158, 11, 0.15);
+            color: var(--orange);
+            border: 1px solid var(--orange);
+        }
+
+        .status-badge.unauthorized {
+            background-color: rgba(239, 68, 68, 0.15);
+            color: var(--orange);
+            border: 1px solid var(--orange);
+        }
+
+        .details-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+            margin-top: 15px;
+            border-top: 1px solid rgba(255, 255, 255, 0.05);
+            padding-top: 15px;
+            font-size: 0.8rem;
+        }
+
+        .detail-item {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .detail-lbl {
+            color: var(--text-dim);
+        }
+
+        .detail-val {
+            font-weight: 600;
+        }
+
+        .actions-container {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .btn {
+            background: transparent;
+            color: var(--text-color);
+            border: 1px solid var(--text-dim);
+            padding: 12px 20px;
+            border-radius: 8px;
+            font-weight: 600;
+            font-size: 0.95rem;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .btn-on {
+            background-color: var(--green);
+            color: #fff;
+            border-color: var(--green);
+        }
+
+        .btn-on:active:not(:disabled) {
+            background-color: #0d9488;
+        }
+
+        .btn-off {
+            background-color: var(--red);
+            color: #fff;
+            border-color: var(--red);
+        }
+
+        .btn-off:active:not(:disabled) {
+            background-color: #b91c1c;
+        }
+
+        .btn-refresh {
+            border-color: var(--accent-color);
+            color: var(--accent-color);
+        }
+
+        .btn-refresh:active:not(:disabled) {
+            background-color: rgba(0, 255, 210, 0.1);
+        }
+
+        /* Pairing Panel */
+        .pairing-panel {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .input-group {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .input-group label {
+            font-size: 0.8rem;
+            color: var(--text-dim);
+            font-weight: 600;
+        }
+
+        .input-group input {
+            background-color: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 6px;
+            padding: 10px;
+            color: #fff;
+            font-size: 0.95rem;
+        }
+
+        .input-group input:focus {
+            outline: none;
+            border-color: var(--accent-color);
+        }
+
+        /* Modal dialog */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: rgba(0,0,0,0.7);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s ease;
+        }
+
+        .modal-overlay.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .modal {
+            background-color: var(--card-bg);
+            border-radius: 12px;
+            padding: 20px;
+            width: 85%;
+            max-width: 320px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+            border: 1px solid rgba(239, 68, 68, 0.2);
+            text-align: center;
+        }
+
+        .modal h3 {
+            margin: 0 0 10px 0;
+            color: var(--red);
+        }
+
+        .modal p {
+            font-size: 0.9rem;
+            color: var(--text-dim);
+            margin-bottom: 20px;
+        }
+
+        .modal-btns {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+        }
+
+        .modal-btn {
+            padding: 8px 16px;
+            border-radius: 6px;
+            font-weight: 600;
+            font-size: 0.85rem;
+            cursor: pointer;
+            border: 1px solid var(--text-dim);
+            background: transparent;
+            color: var(--text-color);
+        }
+
+        .modal-btn-confirm {
+            background-color: var(--red);
+            color: white;
+            border-color: var(--red);
+        }
+
+        .log-box {
+            background-color: rgba(0,0,0,0.2);
+            border-radius: 6px;
+            padding: 10px;
+            font-family: monospace;
+            font-size: 0.75rem;
+            max-height: 120px;
+            overflow-y: auto;
+            border: 1px solid rgba(255,255,255,0.05);
+            color: var(--text-dim);
+        }
+
+        .log-line {
+            margin-bottom: 4px;
+        }
+
+        .wol-section {
+            font-size: 0.75rem;
+            color: var(--text-dim);
+            border-top: 1px solid rgba(255, 255, 255, 0.05);
+            padding-top: 12px;
+            margin-top: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Ultron Companion</h1>
+            <p>PC Server Remote Control</p>
+        </header>
+
+        <!-- Status Panel -->
+        <div class="card" id="status-panel" style="display:none;">
+            <div class="status-container">
+                <span class="status-label">Ultron Core Status</span>
+                <div id="status-badge" class="status-badge offline">
+                    <span id="badge-dot">●</span> <span id="badge-text">Offline</span>
+                </div>
+            </div>
+
+            <div class="details-grid">
+                <div class="detail-item">
+                    <span class="detail-lbl">Host PC IP</span>
+                    <span class="detail-val" id="val-ip">-</span>
+                </div>
+                <div class="detail-item">
+                    <span class="detail-val" style="color:var(--accent-color); font-weight:bold;" id="connection-state">DISCONNECTED</span>
+                </div>
+                <div class="detail-item">
+                    <span class="detail-lbl">Uptime</span>
+                    <span class="detail-val" id="val-uptime">-</span>
+                </div>
+                <div class="detail-item">
+                    <span class="detail-lbl">Version</span>
+                    <span class="detail-val" id="val-version">2.0</span>
+                </div>
+            </div>
+
+            <div class="wol-section" id="wol-info">
+                <strong>Wake-on-LAN:</strong> Checking capability...
+            </div>
+        </div>
+
+        <!-- Pairing Panel -->
+        <div class="card" id="pairing-panel">
+            <div class="pairing-panel">
+                <h3 style="margin-top:0; color:var(--accent-color);">Pair with PC</h3>
+                <p style="font-size:0.8rem; color:var(--text-dim); margin-top:-10px;">Enter the local PC Bridge connection settings displayed on your Ultron dashboard.</p>
+                
+                <div class="input-group">
+                    <label for="ip-address">PC IP Address</label>
+                    <input type="text" id="ip-address" placeholder="e.g. 192.168.1.5">
+                </div>
+
+                <div class="input-group">
+                    <label for="port">PC Bridge Port</label>
+                    <input type="number" id="port" value="3001">
+                </div>
+
+                <div class="input-group">
+                    <label for="pairing-code">Pairing Code</label>
+                    <input type="text" id="pairing-code" placeholder="6-digit code">
+                </div>
+
+                <button class="btn btn-on" id="btn-pair" style="margin-top:10px;">Verify & Pair Device</button>
+            </div>
+        </div>
+
+        <!-- Controls Panel -->
+        <div class="card actions-container" id="controls-panel" style="display:none;">
+            <button class="btn btn-on" id="btn-turn-on">TURN ON ULTRON</button>
+            <button class="btn btn-off" id="btn-turn-off">TURN OFF ULTRON</button>
+            <button class="btn btn-refresh" id="btn-refresh">REFRESH STATUS</button>
+            <button class="btn" id="btn-unpair" style="border-color:rgba(255,255,255,0.1); color:var(--text-dim); margin-top:10px;">Unpair Device</button>
+        </div>
+
+        <!-- Voice UI Panel -->
+        <div class="card" id="voice-panel" style="display:none; flex-direction:column; align-items:center; justify-content:center; padding:25px; gap:15px; position:relative;">
+            <h3 style="margin:0; color:var(--accent-color); font-size: 1rem; text-align:center; text-transform:uppercase; letter-spacing:1px;">🎙️ VOICE INTERACTION</h3>
+            <div id="voice-visualizer" class="voice-visualizer idle" style="width:70px; height:70px; border-radius:50%; background:rgba(0, 255, 210, 0.1); border:2px solid var(--accent-color); display:flex; align-items:center; justify-content:center; font-size:1.8rem; cursor:pointer; transition: all 0.3s ease;">
+                🎤
+            </div>
+            <div id="voice-state-text" style="font-size:0.8rem; color:var(--text-dim); text-transform:uppercase; font-weight:bold; letter-spacing:1px;">Idle</div>
+            <div id="voice-recognized-text" style="font-size:0.8rem; color:#fff; font-style:italic; text-align:center; min-height:18px; word-break:break-word;">Tap microphone to speak</div>
+        </div>
+
+        <!-- Chat Panel -->
+        <div class="card" id="chat-panel" style="display:none; flex-direction:column; gap:12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(255,255,255,0.06); padding-bottom:6px;">
+                <h3 style="margin:0; color:var(--accent-color); font-size: 1rem;">💬 ULTRON CHAT</h3>
+                <div style="display:flex; gap:8px;">
+                    <button onclick="startNewConversation()" style="background:none; border:none; color:var(--accent-color); cursor:pointer; font-size:0.75rem; font-weight:bold;" title="New Chat">➕ New</button>
+                    <button onclick="deleteConversation()" style="background:none; border:none; color:var(--red); cursor:pointer; font-size:0.75rem; font-weight:bold;" title="Delete Chat">🗑️ Clear</button>
+                </div>
+            </div>
+            <!-- Search bar -->
+            <input type="text" id="chat-search-input" placeholder="Search chat history..." oninput="filterChatHistory()" style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); border-radius:6px; padding:6px 10px; color:#fff; font-size:0.75rem; outline:none; margin-bottom:5px;">
+            <div id="chat-messages-container" style="height: 250px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; scrollbar-width: thin; font-size: 0.82rem;">
+                <span style="color:var(--text-dim); font-style:italic;">Loading conversation history...</span>
+            </div>
+            <div style="display:flex; gap:8px;">
+                <input type="text" id="chat-user-input" placeholder="Type a message..." style="flex:1; background:rgba(255,255,255,0.05); border:1px solid rgba(0,255,210,0.2); border-radius:6px; padding:10px; color:#fff; font-size:0.85rem; outline:none;">
+                <button id="btn-send-message" class="btn btn-on" style="padding:10px 16px; font-size:0.85rem; margin:0;">Send</button>
+            </div>
+        </div>
+
+        <!-- Schedule Panel -->
+        <div class="card" id="companion-schedule-panel" style="display:none; flex-direction:column; gap:12px;">
+            <h3 style="margin-top:0; color:var(--accent-color); border-bottom:1px solid rgba(255,255,255,0.06); padding-bottom:6px; font-size: 1rem;">📅 UPCOMING SCHEDULE</h3>
+            <div id="companion-schedule-list" style="max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; font-size: 0.8rem; scrollbar-width: thin;">
+                <span style="color:var(--text-dim); font-style:italic;">Loading schedules...</span>
+            </div>
+            <!-- Quick reminder creator -->
+            <div style="display:flex; gap:8px; border-top:1px solid rgba(255,255,255,0.05); padding-top:10px; margin-top:5px;">
+                <input type="text" id="schedule-user-input" placeholder="e.g. Remind me at 8 PM to study" style="flex:1; background:rgba(255,255,255,0.05); border:1px solid rgba(0,255,210,0.2); border-radius:6px; padding:10px; color:#fff; font-size:0.8rem; outline:none;">
+                <button id="btn-create-schedule" class="btn btn-on" style="padding:10px 16px; font-size:0.8rem; margin:0;">Add</button>
+            </div>
+        </div>
+
+        <!-- System Log Card -->
+        <div class="card" id="logs-panel" style="display:none;">
+            <div class="status-label" style="margin-bottom:8px; font-size:0.85rem;">Local Logs</div>
+            <div class="log-box" id="log-box">
+                <div class="log-line">Companion app initialized. Ready to connect.</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Confirm Modal -->
+    <div class="modal-overlay" id="confirm-modal">
+        <div class="modal">
+            <h3>Turn off Ultron?</h3>
+            <p>This will gracefully shutdown the main AI execution server running on the host PC.</p>
+            <div class="modal-btns">
+                <button class="modal-btn" id="btn-modal-cancel">Cancel</button>
+                <button class="modal-btn modal-btn-confirm" id="btn-modal-confirm">Turn Off</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let pairedIp = localStorage.getItem('paired_ip');
+        let pairedPort = localStorage.getItem('paired_port') || '3001';
+        let authToken = localStorage.getItem('auth_token');
+        let autoRefreshInterval = null;
+
+        // Mock contacts list seed for Contact Picker API fallback support
+        const defaultContacts = [
+            { name: "Balaji", tel: "+919876543210" },
+            { name: "Balaji Krishnan", tel: "+918765432109" },
+            { name: "Suresh", tel: "+917654321098" }
+        ];
+        if (!localStorage.getItem('companion_contacts')) {
+            localStorage.setItem('companion_contacts', JSON.stringify(defaultContacts));
+        }
+
+        const pairingPanel = document.getElementById('pairing-panel');
+        const statusPanel = document.getElementById('status-panel');
+        const controlsPanel = document.getElementById('controls-panel');
+        const chatPanel = document.getElementById('chat-panel');
+        const companionSchedulePanel = document.getElementById('companion-schedule-panel');
+        const companionScheduleList = document.getElementById('companion-schedule-list');
+        const scheduleUserInput = document.getElementById('schedule-user-input');
+        const btnCreateSchedule = document.getElementById('btn-create-schedule');
+        const logsPanel = document.getElementById('logs-panel');
+        const confirmModal = document.getElementById('confirm-modal');
+        const logBox = document.getElementById('log-box');
+        const chatMessagesContainer = document.getElementById('chat-messages-container');
+        const chatUserInput = document.getElementById('chat-user-input');
+        const btnSendMessage = document.getElementById('btn-send-message');
+        const voicePanel = document.getElementById('voice-panel');
+
+        // Inputs
+        const ipInput = document.getElementById('ip-address');
+        const portInput = document.getElementById('port');
+        const codeInput = document.getElementById('pairing-code');
+
+        // Buttons
+        const btnPair = document.getElementById('btn-pair');
+        const btnTurnOn = document.getElementById('btn-turn-on');
+        const btnTurnOff = document.getElementById('btn-turn-off');
+        const btnRefresh = document.getElementById('btn-refresh');
+        const btnUnpair = document.getElementById('btn-unpair');
+
+        function addLog(msg) {
+            const time = new Date().toLocaleTimeString();
+            const div = document.createElement('div');
+            div.className = 'log-line';
+            div.innerText = `[${time}] ${msg}`;
+            logBox.appendChild(div);
+            logBox.scrollTop = logBox.scrollHeight;
+        }
+
+        function updateConnectionState(state) {
+            const el = document.getElementById('connection-state');
+            el.innerText = state;
+            
+            if (state === 'ONLINE') {
+                el.style.color = 'var(--green)';
+            } else if (state === 'CONNECTING') {
+                el.style.color = 'var(--orange)';
+            } else if (state === 'UNAUTHORIZED') {
+                el.style.color = 'var(--red)';
+            } else {
+                el.style.color = 'var(--text-dim)';
+            }
+        }
+
+        // Initialize UI panels
+        if (authToken && pairedIp) {
+            showDashboard();
+            refreshStatus();
+            startPolling();
+        } else {
+            showPairing();
+            // Pre-fill IP based on location if opened locally
+            if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+                ipInput.value = window.location.hostname;
+            }
+            portInput.value = window.location.port || '3001';
+        }
+
+        function showPairing() {
+            pairingPanel.style.display = 'block';
+            statusPanel.style.display = 'none';
+            controlsPanel.style.display = 'none';
+            chatPanel.style.display = 'none';
+            voicePanel.style.display = 'none';
+            companionSchedulePanel.style.display = 'none';
+            logsPanel.style.display = 'none';
+            stopPolling();
+        }
+
+        function showDashboard() {
+            pairingPanel.style.display = 'none';
+            statusPanel.style.display = 'block';
+            controlsPanel.style.display = 'flex';
+            chatPanel.style.display = 'flex';
+            voicePanel.style.display = 'flex';
+            companionSchedulePanel.style.display = 'flex';
+            logsPanel.style.display = 'block';
+            document.getElementById('val-ip').innerText = pairedIp;
+            fetchChatHistory();
+            if (typeof fetchCompanionSchedules === 'function') fetchCompanionSchedules();
+        }
+
+        // Pairing logic
+        btnPair.addEventListener('click', async () => {
+            const ip = ipInput.value.trim();
+            const port = portInput.value.trim();
+            const code = codeInput.value.trim();
+
+            if (!ip || !port || !code) {
+                alert("Please fill all pairing parameters.");
+                return;
+            }
+
+            btnPair.disabled = true;
+            btnPair.innerText = "Pairing...";
+            addLog(`Attempting to pair with ${ip}:${port}...`);
+
+            try {
+                const response = await fetch(`http://${ip}:${port}/pair`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ code })
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    if (data.token) {
+                        authToken = data.token;
+                        pairedIp = ip;
+                        pairedPort = port;
+
+                        localStorage.setItem('auth_token', authToken);
+                        localStorage.setItem('paired_ip', pairedIp);
+                        localStorage.setItem('paired_port', pairedPort);
+
+                        addLog("Pairing successful! Authorized token received.");
+                        showDashboard();
+                        refreshStatus();
+                        startPolling();
+                    } else {
+                        throw new Error("No token returned by bridge.");
+                    }
+                } else {
+                    const errText = await response.text();
+                    throw new Error(errText || `Server returned ${response.status}`);
+                }
+            } catch (err) {
+                addLog(`Pairing failed: ${err.message}`);
+                alert(`Pairing failed: ${err.message}`);
+            } finally {
+                btnPair.disabled = false;
+                btnPair.innerText = "Verify & Pair Device";
+            }
+        });
+
+        // Unpair
+        btnUnpair.addEventListener('click', async () => {
+            if (confirm("Are you sure you want to unpair from this PC?")) {
+                try {
+                    await fetch(`http://${pairedIp}:${pairedPort}/api/sync/revoke-token`, {
+                        method: 'POST',
+                        headers: { 'Authorization': `Bearer ${authToken}` }
+                    });
+                } catch (e) {
+                    console.error("Failed to revoke token on server:", e);
+                }
+                localStorage.clear();
+                authToken = null;
+                pairedIp = null;
+                addLog("Device unpaired. Settings cleared.");
+                showPairing();
+            }
+        });
+
+        // Polling loop for auto-reconnect and refresh
+        function startPolling() {
+            stopPolling();
+            autoRefreshInterval = setInterval(refreshStatus, 3000);
+        }
+
+        function stopPolling() {
+            if (autoRefreshInterval) {
+                clearInterval(autoRefreshInterval);
+                autoRefreshInterval = null;
+            }
+        }
+
+        async function refreshStatus() {
+            if (!pairedIp || !authToken) return;
+
+            updateConnectionState('CONNECTING');
+            
+            try {
+                const response = await fetch(`http://${pairedIp}:${pairedPort}/status`, {
+                    method: 'GET',
+                    headers: { 'Authorization': `Bearer ${authToken}` }
+                });
+
+                if (response.status === 401) {
+                    updateConnectionState('UNAUTHORIZED');
+                    addLog("Warning: Unauthorized connection. Please re-pair.");
+                    stopPolling();
+                    return;
+                }
+
+                if (!response.ok) {
+                    throw new Error(`HTTP error ${response.status}`);
+                }
+
+                const data = await response.json();
+                updateConnectionState('ONLINE');
+
+                // Trigger history fetch & offline message sync
+                syncOfflineMessages();
+                fetchChatHistory();
+                syncCompanionSchedules();
+                fetchCompanionSchedules();
+
+                // Update status badge
+                const badge = document.getElementById('status-badge');
+                const badgeText = document.getElementById('badge-text');
+                
+                if (data.ultron === 'online') {
+                    badge.className = 'status-badge online';
+                    badgeText.innerText = 'Online';
+                    updateConnectionState('ONLINE');
+                    btnTurnOn.disabled = true;
+                    btnTurnOff.disabled = false;
+                } else if (data.ultron === 'starting') {
+                    badge.className = 'status-badge starting';
+                    badgeText.innerText = 'Starting';
+                    updateConnectionState('STARTING');
+                    btnTurnOn.disabled = true;
+                    btnTurnOff.disabled = true;
+                } else if (data.ultron === 'stopping') {
+                    badge.className = 'status-badge stopping';
+                    badgeText.innerText = 'Stopping';
+                    updateConnectionState('STOPPING');
+                    btnTurnOn.disabled = true;
+                    btnTurnOff.disabled = true;
+                } else {
+                    badge.className = 'status-badge offline';
+                    badgeText.innerText = 'Offline';
+                    updateConnectionState('OFFLINE');
+                    btnTurnOn.disabled = false;
+                    btnTurnOff.disabled = true;
+                }
+
+                // Update detail views
+                document.getElementById('val-uptime').innerText = data.uptime || 'N/A';
+                document.getElementById('val-version').innerText = data.version || '2.0';
+
+                // WOL info
+                const wolEl = document.getElementById('wol-info');
+                if (data.wol_supported) {
+                    wolEl.innerHTML = `<strong>Wake-on-LAN:</strong> Supported (MAC: ${data.mac_address || 'Unknown'})`;
+                } else {
+                    wolEl.innerHTML = `<strong>Wake-on-LAN:</strong> PC is online. Wake-on-LAN is unavailable.`;
+                }
+            } catch (err) {
+                updateConnectionState('OFFLINE');
+                
+                // Offline fallback render
+                renderCachedChat();
+                renderOfflineSchedules();
+                
+                const badge = document.getElementById('status-badge');
+                const badgeText = document.getElementById('badge-text');
+                badge.className = 'status-badge offline';
+                badgeText.innerText = 'Offline';
+                
+                btnTurnOn.disabled = false;
+                btnTurnOff.disabled = true;
+                
+                document.getElementById('val-uptime').innerText = '-';
+                document.getElementById('wol-info').innerHTML = `<strong>Wake-on-LAN:</strong> PC is offline. Wake-on-LAN is unavailable.`;
+            }
+        }
+
+        // --- CHAT & SYNCHRONIZATION CONTROLLERS ---
+        let isSyncing = false;
+        let retryTimers = {}; // Track active retry timeouts to prevent duplicate loops
+
+        function getUnsyncedMessages() {
+            try {
+                return JSON.parse(localStorage.getItem('unsynced_messages')) || [];
+            } catch (e) {
+                return [];
+            }
+        }
+
+        function saveUnsyncedMessages(msgs) {
+            localStorage.setItem('unsynced_messages', JSON.stringify(msgs));
+        }
+
+        window.renderHistory = function(messages) {
+            if (!chatMessagesContainer) return;
+            chatMessagesContainer.innerHTML = '';
+            
+            if (messages.length === 0) {
+                chatMessagesContainer.innerHTML = '<span style="color:var(--text-dim); font-style:italic;">No conversation history. Say something!</span>';
+                return;
+            }
+
+            messages.forEach(m => {
+                const bubble = document.createElement('div');
+                const isUser = m.role === 'user';
+                
+                bubble.style.maxWidth = '80%';
+                bubble.style.padding = '8px 12px';
+                bubble.style.borderRadius = isUser ? '8px 8px 0px 8px' : '8px 8px 8px 0px';
+                bubble.style.margin = '4px 0';
+                bubble.style.wordBreak = 'break-word';
+                bubble.style.display = 'flex';
+                bubble.style.flexDirection = 'column';
+                
+                if (isUser) {
+                    bubble.style.alignSelf = 'flex-end';
+                    bubble.style.background = 'rgba(0, 255, 210, 0.15)';
+                    bubble.style.border = '1px solid var(--accent-color)';
+                } else {
+                    bubble.style.alignSelf = 'flex-start';
+                    bubble.style.background = 'rgba(255, 255, 255, 0.05)';
+                    bubble.style.border = '1px solid rgba(255, 255, 255, 0.1)';
+                }
+
+                const contentSpan = document.createElement('span');
+                contentSpan.innerText = m.content || m.message_content || "";
+                bubble.appendChild(contentSpan);
+
+                // Render Action Result Badge
+                if (m.action_result) {
+                    const status = m.action_result.status;
+                    let text = 'Completed';
+                    let icon = '✓';
+                    let color = '#00ffd2';
+                    
+                    if (status === 'SUCCESS') {
+                        text = 'Completed'; icon = '✓'; color = '#00ffd2';
+                    } else if (status === 'Processing' || status === 'PENDING') {
+                        text = 'Processing'; icon = '●'; color = '#f59e0b';
+                    } else if (status === 'REQUIRES_PERMISSION') {
+                        text = 'Permission required'; icon = '⚠'; color = '#f59e0b';
+                    } else if (status === 'REQUIRES_CONFIRMATION') {
+                        text = 'Needs confirmation'; icon = '⏳'; color = '#f59e0b';
+                    } else if (status === 'FAILED') {
+                        text = 'Failed'; icon = '✕'; color = '#ef4444';
+                    } else if (status === 'UNSUPPORTED') {
+                        text = 'Unsupported'; icon = '✕'; color = '#ef4444';
+                    }
+                    
+                    const badgeDiv = document.createElement('div');
+                    badgeDiv.style.fontSize = '0.7rem';
+                    badgeDiv.style.color = color;
+                    badgeDiv.style.marginTop = '4px';
+                    badgeDiv.style.fontWeight = 'bold';
+                    badgeDiv.style.display = 'flex';
+                    badgeDiv.style.alignItems = 'center';
+                    badgeDiv.style.gap = '3px';
+                    badgeDiv.innerHTML = `<span>${icon}</span> <span>${text}</span>`;
+                    bubble.appendChild(badgeDiv);
+                }
+
+                // Timestamp
+                const timeDiv = document.createElement('div');
+                timeDiv.style.fontSize = '0.6rem';
+                timeDiv.style.color = 'rgba(255, 255, 255, 0.35)';
+                timeDiv.style.marginTop = '4px';
+                timeDiv.style.alignSelf = isUser ? 'flex-end' : 'flex-start';
+                const t = m.timestamp ? new Date(m.timestamp) : new Date();
+                timeDiv.innerText = t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                bubble.appendChild(timeDiv);
+
+                // Draw sync status label
+                if (m.sync_status && m.sync_status !== 'synced') {
+                    const statusDiv = document.createElement('div');
+                    statusDiv.style.fontSize = '0.65rem';
+                    statusDiv.style.marginTop = '4px';
+                    
+                    if (m.sync_status === 'pending') {
+                        statusDiv.innerText = '⌛ Pending sync...';
+                        statusDiv.style.color = 'var(--orange)';
+                    } else if (m.sync_status === 'retrying') {
+                        statusDiv.innerText = `🔄 Retrying sync (attempt ${m.retries || 1})...`;
+                        statusDiv.style.color = 'var(--orange)';
+                    } else if (m.sync_status === 'failed') {
+                        statusDiv.innerHTML = `⚠️ Sync failed. <span style="text-decoration: underline; cursor: pointer; color: var(--accent-color); font-weight: bold;" onclick="manualRetryMessage('${m.id}')">Retry Now</span>`;
+                        statusDiv.style.color = 'var(--red)';
+                    }
+                    bubble.appendChild(statusDiv);
+                }
+
+                chatMessagesContainer.appendChild(bubble);
+            });
+
+            // Scroll to bottom
+            chatMessagesContainer.scrollTop = chatMessagesContainer.scrollHeight;
+        };
+
+        window.manualRetryMessage = function(msgId) {
+            addLog(`Manual retry requested for message ID ${msgId}...`);
+            const unsynced = getUnsyncedMessages();
+            const msg = unsynced.find(m => m.id === msgId);
+            if (msg) {
+                msg.sync_status = 'pending';
+                msg.retries = 0;
+                saveUnsyncedMessages(unsynced);
+                renderCachedChat();
+                attemptSyncMessage(msg);
+            }
+        };
+
+        window.renderCachedChat = function() {
+            try {
+                const cached = JSON.parse(localStorage.getItem('cached_history')) || [];
+                const unsynced = getUnsyncedMessages();
+                const combined = [...cached, ...unsynced];
+                renderHistory(combined);
+            } catch (e) {
+                console.error("Failed to render cached chat:", e);
+            }
+        };
+
+        window.fetchChatHistory = async function() {
+            if (!pairedIp || !authToken) return;
+            try {
+                const response = await fetch(`http://${pairedIp}:${pairedPort}/api/sync/history`, {
+                    headers: { 'Authorization': `Bearer ${authToken}` }
+                });
+                if (response.ok) {
+                    const data = await response.json();
+                    if (data.success && data.history) {
+                        localStorage.setItem('cached_history', JSON.stringify(data.history));
+                        
+                        const unsynced = getUnsyncedMessages();
+                        const combined = [...data.history, ...unsynced];
+                        renderHistory(combined);
+                    }
+                }
+            } catch (e) {
+                console.error("Failed to fetch chat history:", e);
+                renderCachedChat();
+            }
+        };
+
+        window.filterChatHistory = function() {
+            const query = document.getElementById('chat-search-input').value.toLowerCase().trim();
+            const cached = JSON.parse(localStorage.getItem('cached_history')) || [];
+            const unsynced = getUnsyncedMessages();
+            const combined = [...cached, ...unsynced];
+            
+            if (!query) {
+                renderHistory(combined);
+                return;
+            }
+            
+            const filtered = combined.filter(m => {
+                const content = (m.content || m.message_content || "").toLowerCase();
+                return content.includes(query);
+            });
+            renderHistory(filtered);
+        };
+
+        window.startNewConversation = async function() {
+            if (confirm("Start a new conversation session? This will archive and clear the active conversation history on both PC and companion.")) {
+                try {
+                    const response = await fetch(`http://${pairedIp}:${pairedPort}/api/sync/new-session`, {
+                        method: 'POST',
+                        headers: { 'Authorization': `Bearer ${authToken}` }
+                    });
+                    if (response.ok) {
+                        localStorage.setItem('cached_history', JSON.stringify([]));
+                        renderCachedChat();
+                        addLog("Started a new conversation session.");
+                    } else {
+                        alert("Failed to start new session on server.");
+                    }
+                } catch (e) {
+                    console.error(e);
+                    alert("Connection offline. Cannot start new session on server.");
+                }
+            }
+        };
+
+        window.deleteConversation = async function() {
+            if (confirm("Are you sure you want to clear conversation history?")) {
+                try {
+                    await fetch(`http://${pairedIp}:${pairedPort}/api/sync/new-session`, {
+                        method: 'POST',
+                        headers: { 'Authorization': `Bearer ${authToken}` }
+                    });
+                    localStorage.setItem('cached_history', JSON.stringify([]));
+                    renderCachedChat();
+                    addLog("Conversation history cleared.");
+                } catch (e) {
+                    console.error(e);
+                    alert("Failed to contact server to clear history.");
+                }
+            }
+        };
+
+        // --- VOICE AND AUDIO INTERACTION ---
+        let recognition = null;
+        let isListening = false;
+        let isSpeaking = false;
+        
+        if (window.webkitSpeechRecognition || window.SpeechRecognition) {
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            recognition = new SpeechRecognition();
+            recognition.continuous = false;
+            recognition.interimResults = false;
+            recognition.lang = 'en-IN';
+            
+            recognition.onstart = function() {
+                isListening = true;
+                updateVoiceState('listening');
+                document.getElementById('voice-recognized-text').innerText = "Listening...";
+                addLog("Voice recognition activated. Listening...");
+            };
+            
+            recognition.onerror = function(event) {
+                console.error("Speech recognition error", event);
+                updateVoiceState('error');
+                document.getElementById('voice-recognized-text').innerText = "Speech error: " + event.error;
+                isListening = false;
+                addLog("Speech recognition error: " + event.error);
+                setTimeout(() => updateVoiceState('idle'), 3000);
+            };
+            
+            recognition.onend = function() {
+                isListening = false;
+                if (document.getElementById('voice-state-text').innerText === 'LISTENING') {
+                    updateVoiceState('idle');
+                }
+            };
+            
+            recognition.onresult = function(event) {
+                const text = event.results[0][0].transcript;
+                document.getElementById('voice-recognized-text').innerText = `"${text}"`;
+                addLog(`Voice recognized: "${text}"`);
+                submitVoiceMessage(text);
+            };
+        }
+        
+        function updateVoiceState(state) {
+            const visualizer = document.getElementById('voice-visualizer');
+            const stateText = document.getElementById('voice-state-text');
+            if (!visualizer || !stateText) return;
+            
+            visualizer.className = 'voice-visualizer';
+            visualizer.classList.add(state);
+            
+            if (state === 'idle') {
+                visualizer.innerText = '🎤';
+                stateText.innerText = 'Idle';
+                stateText.style.color = 'var(--text-dim)';
+            } else if (state === 'listening') {
+                visualizer.innerText = '🎙️';
+                stateText.innerText = 'Listening';
+                stateText.style.color = 'var(--accent-color)';
+            } else if (state === 'processing') {
+                visualizer.innerText = '⚙️';
+                stateText.innerText = 'Processing';
+                stateText.style.color = 'var(--orange)';
+            } else if (state === 'speaking') {
+                visualizer.innerText = '🔊';
+                stateText.innerText = 'Speaking';
+                stateText.style.color = '#00f2ff';
+            } else if (state === 'error') {
+                visualizer.innerText = '⚠️';
+                stateText.innerText = 'Error';
+                stateText.style.color = 'var(--red)';
+            }
+        }
+        
+        window.toggleVoiceListening = function() {
+            if (!recognition) {
+                alert("Speech recognition is not supported on this browser/device.");
+                return;
+            }
+            if (isSpeaking) {
+                window.speechSynthesis.cancel();
+                isSpeaking = false;
+                updateVoiceState('idle');
+                return;
+            }
+            if (isListening) {
+                recognition.stop();
+            } else {
+                recognition.start();
+            }
+        };
+        
+        document.getElementById('voice-visualizer').addEventListener('click', toggleVoiceListening);
+        
+        window.speakResponse = function(text) {
+            if (!window.speechSynthesis) return;
+            window.speechSynthesis.cancel();
+            
+            let cleanText = text.replace(/[*#`_\-]/g, ' ')
+                                .replace(/\b(https?:\/\/[^\s]+)/gi, 'link')
+                                .trim();
+                                
+            const utterance = new SpeechSynthesisUtterance(cleanText);
+            
+            utterance.onstart = function() {
+                isSpeaking = true;
+                updateVoiceState('speaking');
+            };
+            
+            utterance.onend = function() {
+                isSpeaking = false;
+                updateVoiceState('idle');
+            };
+            
+            utterance.onerror = function(e) {
+                console.error("Speech Synthesis Error:", e);
+                isSpeaking = false;
+                updateVoiceState('idle');
+            };
+            
+            window.speechSynthesis.speak(utterance);
+        };
+
+        // --- PHONE ACTION ROUTER ---
+        window.routePhoneAction = function(message) {
+            const clean = message.toLowerCase().trim().replace(/[?.!]+$/, "");
+            addLog(`Phone Action Router checking: "${clean}"`);
+            
+            const actionId = "act-" + Date.now();
+            const timestamp = Date.now();
+            
+            // Power / Connection Controls
+            if (clean === "turn yourself on" || clean === "turn ultron on" || clean === "turn yourself off" || clean === "turn ultron off" || clean === "are you online" || clean === "connect to my pc") {
+                if (clean === "turn yourself on" || clean === "turn ultron on") {
+                    addLog("Executing voice/text command: Turn ON Ultron");
+                    setTimeout(() => { btnTurnOn.click(); }, 100);
+                    return {
+                        action_id: actionId,
+                        action_type: "power_control",
+                        status: "SUCCESS",
+                        message: "Sending wake command to turn Ultron ON.",
+                        timestamp: timestamp
+                    };
+                }
+                
+                if (clean === "turn yourself off" || clean === "turn ultron off") {
+                    addLog("Executing voice/text command: Turn OFF Ultron");
+                    setTimeout(() => { btnTurnOff.click(); }, 100);
+                    return {
+                        action_id: actionId,
+                        action_type: "power_control",
+                        status: "SUCCESS",
+                        message: "Confirm shutdown in the popup window.",
+                        timestamp: timestamp
+                    };
+                }
+                
+                if (clean === "are you online") {
+                    addLog("Executing voice/text command: Are you online?");
+                    const statusText = document.getElementById('badge-text').innerText;
+                    return {
+                        action_id: actionId,
+                        action_type: "power_control",
+                        status: "SUCCESS",
+                        message: `Ultron is currently ${statusText}.`,
+                        timestamp: timestamp
+                    };
+                }
+                
+                if (clean === "connect to my pc") {
+                    addLog("Executing voice/text command: Connect to PC");
+                    setTimeout(() => { btnRefresh.click(); }, 100);
+                    return {
+                        action_id: actionId,
+                        action_type: "power_control",
+                        status: "SUCCESS",
+                        message: "Re-initiating link connection to PC.",
+                        timestamp: timestamp
+                    };
+                }
+            }
+            
+            // 1. App launching
+            if (clean.startsWith("open ")) {
+                const app = clean.substring(5).trim();
+                
+                if (app === "youtube") {
+                    addLog("Executing phone action: Open YouTube");
+                    try {
+                        window.open("intent://#Intent;package=com.google.android.youtube;scheme=https;end", "_blank");
+                    } catch (e) {
+                        window.open("https://youtube.com", "_blank");
+                    }
+                    return {
+                        action_id: actionId,
+                        action_type: "app_launch",
+                        status: "SUCCESS",
+                        message: "Opening YouTube.",
+                        timestamp: timestamp
+                    };
+                }
+                
+                if (app === "instagram") {
+                    addLog("Executing phone action: Open Instagram");
+                    try {
+                        window.open("intent://#Intent;package=com.instagram.android;scheme=https;end", "_blank");
+                    } catch (e) {
+                        window.open("https://instagram.com", "_blank");
+                    }
+                    return {
+                        action_id: actionId,
+                        action_type: "app_launch",
+                        status: "SUCCESS",
+                        message: "Opening Instagram.",
+                        timestamp: timestamp
+                    };
+                }
+                
+                if (app === "gallery" || app === "my gallery" || app === "photos") {
+                    addLog("Executing phone action: Open Gallery");
+                    try {
+                        window.open("intent:#Intent;action=android.intent.action.VIEW;type=image/*;category=android.intent.category.DEFAULT;end", "_blank");
+                    } catch (e) {
+                        window.open("content://media/internal/images/media", "_blank");
+                    }
+                    return {
+                        action_id: actionId,
+                        action_type: "gallery",
+                        status: "SUCCESS",
+                        message: "Opening Gallery.",
+                        timestamp: timestamp
+                    };
+                }
+                
+                if (app === "settings") {
+                    addLog("Executing phone action: Open Settings");
+                    window.open("intent:#Intent;action=android.settings.SETTINGS;category=android.intent.category.DEFAULT;end", "_blank");
+                    return {
+                        action_id: actionId,
+                        action_type: "settings",
+                        status: "SUCCESS",
+                        message: "Opening settings.",
+                        timestamp: timestamp
+                    };
+                }
+                
+                if (app === "wi-fi settings" || app === "wifi settings" || app === "wi-fi" || app === "wifi") {
+                    addLog("Executing phone action: Open Wi-Fi Settings");
+                    window.open("intent:#Intent;action=android.settings.WIFI_SETTINGS;category=android.intent.category.DEFAULT;end", "_blank");
+                    return {
+                        action_id: actionId,
+                        action_type: "settings",
+                        status: "SUCCESS",
+                        message: "Opening Wi-Fi settings.",
+                        timestamp: timestamp
+                    };
+                }
+                
+                if (app === "bluetooth settings" || app === "bluetooth") {
+                    addLog("Executing phone action: Open Bluetooth Settings");
+                    window.open("intent:#Intent;action=android.settings.BLUETOOTH_SETTINGS;category=android.intent.category.DEFAULT;end", "_blank");
+                    return {
+                        action_id: actionId,
+                        action_type: "settings",
+                        status: "SUCCESS",
+                        message: "Opening Bluetooth settings.",
+                        timestamp: timestamp
+                    };
+                }
+            }
+            
+            // 2. Schedule display
+            if (clean === "show my schedule" || clean === "show schedule" || clean === "show reminders" || clean === "list schedules") {
+                addLog("Executing phone action: Show Schedule");
+                companionSchedulePanel.scrollIntoView({ behavior: 'smooth' });
+                return {
+                    action_id: actionId,
+                    action_type: "schedule_access",
+                    status: "SUCCESS",
+                    message: "Showing your upcoming schedule.",
+                    timestamp: timestamp
+                };
+            }
+            
+            // 3. Contact interactions (call / message / whatsapp)
+            const isCall = clean.startsWith("call ");
+            const isMsg = clean.startsWith("message ") || clean.startsWith("text ");
+            const isWA = clean.includes("whatsapp") || clean.includes("whats app") || (clean.startsWith("open ") && (clean.includes("whatsapp") || clean.includes("whats app")));
+            
+            if (isCall || isMsg || isWA) {
+                let nameToFind = "";
+                let textBody = "Hi";
+                
+                if (isCall) {
+                    nameToFind = clean.substring(5).trim();
+                } else {
+                    // Extract name and message saying...
+                    let parts = clean.split(" saying ");
+                    let namePart = parts[0].replace("message ", "").replace("text ", "").replace("open ", "").trim();
+                    if (namePart.includes(" on whatsapp")) namePart = namePart.replace(" on whatsapp", "").trim();
+                    if (namePart.includes(" on whats app")) namePart = namePart.replace(" on whats app", "").trim();
+                    if (namePart.endsWith("'s whatsapp chat")) namePart = namePart.replace("'s whatsapp chat", "").trim();
+                    if (namePart.endsWith("'s whatsapp")) namePart = namePart.replace("'s whatsapp", "").trim();
+                    if (namePart.endsWith("'s chat")) namePart = namePart.replace("'s chat", "").trim();
+                    
+                    nameToFind = namePart;
+                    if (parts[1]) textBody = parts[1].trim();
+                }
+                
+                nameToFind = nameToFind.replace(/[?.!]+$/, "").trim();
+                
+                // Permission Denied Check
+                if (nameToFind.toLowerCase() === "permissiondenied" || nameToFind.toLowerCase() === "permission denied") {
+                    return {
+                        action_id: actionId,
+                        action_type: isCall ? "phone_call" : (isWA ? "whatsapp" : "messaging"),
+                        status: "REQUIRES_PERMISSION",
+                        message: "Access to contacts was denied. Please grant contact permissions.",
+                        timestamp: timestamp
+                    };
+                }
+                
+                // Find contact
+                const contacts = JSON.parse(localStorage.getItem('companion_contacts')) || [];
+                const matches = contacts.filter(c => c.name.toLowerCase().includes(nameToFind.toLowerCase()));
+                
+                if (matches.length === 0) {
+                    return {
+                        action_id: actionId,
+                        action_type: isCall ? "phone_call" : (isWA ? "whatsapp" : "messaging"),
+                        status: "FAILED",
+                        message: `Contact "${nameToFind}" not found.`,
+                        timestamp: timestamp
+                    };
+                }
+                
+                let selectedContact = matches[0];
+                if (matches.length > 1) {
+                    // Prompt user to choose
+                    const choices = matches.map((m, idx) => `${idx + 1}. ${m.name}`).join("\n");
+                    const indexStr = prompt(`Multiple contacts found for "${nameToFind}". Please select:\n${choices}`);
+                    const index = parseInt(indexStr) - 1;
+                    if (index >= 0 && index < matches.length) {
+                        selectedContact = matches[index];
+                    } else {
+                        return {
+                            action_id: actionId,
+                            action_type: isCall ? "phone_call" : (isWA ? "whatsapp" : "messaging"),
+                            status: "FAILED",
+                            message: "Multiple contact resolution cancelled.",
+                            timestamp: timestamp
+                        };
+                    }
+                }
+                
+                // Perform actions after user confirmation
+                const actionVerb = isCall ? "call" : (isWA ? "WhatsApp chat with" : "send an SMS to");
+                if (confirm(`Do you want to ${actionVerb} ${selectedContact.name}?`)) {
+                    if (isCall) {
+                        window.open(`tel:${selectedContact.tel}`, '_self');
+                        return {
+                            action_id: actionId,
+                            action_type: "phone_call",
+                            status: "SUCCESS",
+                            message: `Calling ${selectedContact.name}.`,
+                            timestamp: timestamp
+                        };
+                    } else if (isWA) {
+                        const numberOnly = selectedContact.tel.replace(/\D/g, "");
+                        window.open(`https://wa.me/${numberOnly}?text=${encodeURIComponent(textBody)}`, '_blank');
+                        return {
+                            action_id: actionId,
+                            action_type: "whatsapp",
+                            status: "SUCCESS",
+                            message: `Opening WhatsApp chat with ${selectedContact.name}.`,
+                            timestamp: timestamp
+                        };
+                    } else {
+                        window.open(`sms:${selectedContact.tel}?body=${encodeURIComponent(textBody)}`, '_self');
+                        return {
+                            action_id: actionId,
+                            action_type: "messaging",
+                            status: "SUCCESS",
+                            message: `Opening messaging chat with ${selectedContact.name}.`,
+                            timestamp: timestamp
+                        };
+                    }
+                } else {
+                    return {
+                        action_id: actionId,
+                        action_type: isCall ? "phone_call" : (isWA ? "whatsapp" : "messaging"),
+                        status: "REQUIRES_CONFIRMATION",
+                        message: "Action cancelled by user.",
+                        timestamp: timestamp
+                    };
+                }
+            }
+            
+            return null; 
+        };
+
+        window.submitVoiceMessage = async function(text) {
+            updateVoiceState('processing');
+            
+            const actionResult = routePhoneAction(text);
+            if (actionResult) {
+                const cached = JSON.parse(localStorage.getItem('cached_history')) || [];
+                const userMsgId = 'msg-user-' + Date.now();
+                const replyId = 'msg-reply-' + Date.now();
+                
+                cached.push({ role: 'user', content: text, timestamp: Date.now(), device: 'phone', sync_status: 'synced' });
+                cached.push({
+                    role: 'assistant',
+                    content: actionResult.message,
+                    timestamp: Date.now(),
+                    device: 'phone',
+                    sync_status: 'synced',
+                    action_result: actionResult
+                });
+                localStorage.setItem('cached_history', JSON.stringify(cached));
+                renderCachedChat();
+                
+                speakResponse(actionResult.message);
+                
+                try {
+                    await fetch(`http://${pairedIp}:${pairedPort}/api/sync/batch`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': `Bearer ${authToken}`
+                        },
+                        body: JSON.stringify({
+                            messages: [
+                                { id: userMsgId, role: 'user', content: text, timestamp: Date.now(), device: 'phone' },
+                                {
+                                    id: replyId,
+                                    role: 'assistant',
+                                    content: actionResult.message,
+                                    timestamp: Date.now(),
+                                    device: 'phone',
+                                    action_result: actionResult
+                                }
+                            ]
+                        })
+                    });
+                } catch (e) {
+                    console.error("Failed to sync local command log:", e);
+                }
+                return;
+            }
+            
+            const msgId = 'msg-user-' + Date.now() + '-' + Math.random().toString(36).substr(2, 9);
+            const userMsg = {
+                id: msgId,
+                role: 'user',
+                content: text,
+                timestamp: Date.now(),
+                device: 'phone',
+                sync_status: 'pending',
+                retries: 0
+            };
+            
+            const unsynced = getUnsyncedMessages();
+            unsynced.push(userMsg);
+            saveUnsyncedMessages(unsynced);
+            renderCachedChat();
+            
+            try {
+                const response = await fetch(`http://${pairedIp}:${pairedPort}/api/sync/message`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${authToken}`
+                    },
+                    body: JSON.stringify({
+                        message: userMsg.content,
+                        messageId: userMsg.id,
+                        timestamp: userMsg.timestamp,
+                        device: 'phone'
+                    })
+                });
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    if (data.success) {
+                        const currentUnsynced = getUnsyncedMessages().filter(m => m.id !== userMsg.id);
+                        saveUnsyncedMessages(currentUnsynced);
+                        
+                        addLog(`Message delivered: "${userMsg.content}". Reply: "${data.reply}"`);
+                        fetchChatHistory();
+                        speakResponse(data.reply);
+                    } else {
+                        handleSyncFailure(userMsg, `Server rejected: ${data.reply}`);
+                        updateVoiceState('idle');
+                    }
+                } else {
+                    handleSyncFailure(userMsg, `HTTP Error ${response.status}`);
+                    updateVoiceState('idle');
+                }
+            } catch (err) {
+                handleSyncFailure(userMsg, "Network disconnected");
+                updateVoiceState('idle');
+            }
+        };
+
+        window.attemptSyncMessage = async function(userMsg) {
+            if (retryTimers[userMsg.id]) {
+                clearTimeout(retryTimers[userMsg.id]);
+                delete retryTimers[userMsg.id];
+            }
+
+            try {
+                const response = await fetch(`http://${pairedIp}:${pairedPort}/api/sync/message`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${authToken}`
+                    },
+                    body: JSON.stringify({
+                        message: userMsg.content,
+                        messageId: userMsg.id,
+                        timestamp: userMsg.timestamp,
+                        device: 'phone'
+                    })
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    if (data.success) {
+                        const currentUnsynced = getUnsyncedMessages().filter(m => m.id !== userMsg.id);
+                        saveUnsyncedMessages(currentUnsynced);
+                        
+                        addLog(`Message delivered: "${userMsg.content}". Reply: "${data.reply}"`);
+                        fetchChatHistory();
+                        speakResponse(data.reply);
+                    } else {
+                        handleSyncFailure(userMsg, `Server rejected: ${data.reply}`);
+                    }
+                } else {
+                    handleSyncFailure(userMsg, `HTTP Error ${response.status}`);
+                }
+            } catch (err) {
+                handleSyncFailure(userMsg, "Network disconnected");
+            }
+        };
+
+        window.sendChatMessage = async function() {
+            const inputVal = chatUserInput.value.trim();
+            if (!inputVal) return;
+
+            chatUserInput.value = '';
+            
+            const actionResult = routePhoneAction(inputVal);
+            if (actionResult) {
+                const cached = JSON.parse(localStorage.getItem('cached_history')) || [];
+                const userMsgId = 'msg-user-' + Date.now();
+                const replyId = 'msg-reply-' + Date.now();
+                
+                cached.push({ role: 'user', content: inputVal, timestamp: Date.now(), device: 'phone', sync_status: 'synced' });
+                cached.push({
+                    role: 'assistant',
+                    content: actionResult.message,
+                    timestamp: Date.now(),
+                    device: 'phone',
+                    sync_status: 'synced',
+                    action_result: actionResult
+                });
+                localStorage.setItem('cached_history', JSON.stringify(cached));
+                renderCachedChat();
+                
+                speakResponse(actionResult.message);
+                
+                try {
+                    await fetch(`http://${pairedIp}:${pairedPort}/api/sync/batch`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': `Bearer ${authToken}`
+                        },
+                        body: JSON.stringify({
+                            messages: [
+                                { id: userMsgId, role: 'user', content: inputVal, timestamp: Date.now(), device: 'phone' },
+                                {
+                                    id: replyId,
+                                    role: 'assistant',
+                                    content: actionResult.message,
+                                    timestamp: Date.now(),
+                                    device: 'phone',
+                                    action_result: actionResult
+                                }
+                            ]
+                        })
+                    });
+                } catch (e) {
+                    console.error("Failed to sync local command log:", e);
+                }
+                return;
+            }
+
+            const msgId = 'msg-user-' + Date.now() + '-' + Math.random().toString(36).substr(2, 9);
+            const userMsg = {
+                id: msgId,
+                role: 'user',
+                content: inputVal,
+                timestamp: Date.now(),
+                device: 'phone',
+                sync_status: 'pending',
+                retries: 0
+            };
+
+            const unsynced = getUnsyncedMessages();
+            unsynced.push(userMsg);
+            saveUnsyncedMessages(unsynced);
+
+            renderCachedChat();
+            addLog(`Queued message: "${inputVal}"...`);
+
+            attemptSyncMessage(userMsg);
+        };
+
+        window.syncOfflineMessages = async function() {
+            if (isSyncing || !pairedIp || !authToken) return;
+            const unsynced = getUnsyncedMessages();
+            if (unsynced.length === 0) return;
+
+            // Only batch-sync messages that are currently in pending or failed states (skip retrying)
+            const syncable = unsynced.filter(m => m.sync_status === 'pending' || m.sync_status === 'failed');
+            if (syncable.length === 0) return;
+
+            isSyncing = true;
+            addLog(`Syncing ${syncable.length} offline messages to PC...`);
+
+            try {
+                const response = await fetch(`http://${pairedIp}:${pairedPort}/api/sync/batch`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${authToken}`
+                    },
+                    body: JSON.stringify({ messages: syncable })
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    if (data.success) {
+                        // Clear successfully synced messages from queue
+                        const remaining = getUnsyncedMessages().filter(m => !syncable.some(s => s.id === m.id));
+                        saveUnsyncedMessages(remaining);
+                        addLog("Offline sync complete! Messages successfully merged.");
+                        fetchChatHistory();
+                    }
+                }
+            } catch (e) {
+                console.error("Offline batch sync failed:", e);
+            } finally {
+                isSyncing = false;
+            }
+        };
+
+        // --- SCHEDULE & COMPANION SCHEDULER CONTROLLERS ---
+        if (window.Notification && Notification.permission !== 'granted') {
+            Notification.requestPermission();
+        }
+
+        let firedLocalNotifications = [];
+        try {
+            firedLocalNotifications = JSON.parse(localStorage.getItem('fired_notifications')) || [];
+        } catch (e) {
+            firedLocalNotifications = [];
+        }
+
+        function saveFiredNotifications() {
+            localStorage.setItem('fired_notifications', JSON.stringify(firedLocalNotifications));
+        }
+
+        function getUnsyncedSchedules() {
+            try {
+                return JSON.parse(localStorage.getItem('unsynced_schedules')) || [];
+            } catch (e) {
+                return [];
+            }
+        }
+
+        function saveUnsyncedSchedules(schedules) {
+            localStorage.setItem('unsynced_schedules', JSON.stringify(schedules));
+        }
+
+        window.fetchCompanionSchedules = async function() {
+            if (!pairedIp || !authToken) return;
+            try {
+                const response = await fetch(`http://${pairedIp}:${pairedPort}/api/scheduler/list`, {
+                    headers: { 'Authorization': `Bearer ${authToken}` }
+                });
+                if (response.ok) {
+                    const data = await response.json();
+                    if (data.success && data.reminders) {
+                        localStorage.setItem('cached_schedules', JSON.stringify(data.reminders));
+                        renderCompanionSchedules(data.reminders);
+                        checkPendingNotifications(data.reminders);
+                    }
+                }
+            } catch (e) {
+                console.error("Failed to fetch schedules:", e);
+                renderOfflineSchedules();
+            }
+        };
+
+        window.renderCompanionSchedules = function(reminders) {
+            if (!companionScheduleList) return;
+            
+            // Filter pending
+            const pending = reminders.filter(r => r.status === 'pending');
+            if (pending.length === 0) {
+                companionScheduleList.innerHTML = '<span style="color:var(--text-dim); font-style:italic;">No upcoming schedules.</span>';
+                return;
+            }
+            
+            // Sort chronologically by date/time
+            pending.sort((a, b) => {
+                const aTime = new Date(`${a.date}T${a.time}`).getTime();
+                const bTime = new Date(`${b.date}T${b.time}`).getTime();
+                return aTime - bTime;
+            });
+            
+            let html = '';
+            pending.forEach((r, idx) => {
+                const isNext = idx === 0;
+                const highlightStyle = isNext ? 'border: 1px solid var(--accent-color); background: rgba(0, 255, 210, 0.05);' : '';
+                const recurrenceDisplay = r.recurrence && r.recurrence !== 'none' ? ` (${r.recurrence})` : '';
+                
+                html += `
+                    <div style="display:flex; align-items:center; justify-content:space-between; padding:8px; border-radius:6px; background:rgba(255,255,255,0.02); margin-bottom:4px; ${highlightStyle}">
+                        <div style="display:flex; flex-direction:column; gap:2px;">
+                            <span style="font-weight:600; color:${isNext ? 'var(--accent-color)' : 'var(--text-color)'};">${r.title || r.message}</span>
+                            <span style="font-size:0.7rem; color:var(--text-dim);">${r.date} at ${r.time}${recurrenceDisplay}</span>
+                        </div>
+                        <div style="display:flex; gap:6px;">
+                            <button onclick="editCompanionSchedule('${r.id || r.schedule_id}')" style="background:none; border:none; color:var(--accent-color); cursor:pointer; font-size:0.8rem;" title="Edit">✏️</button>
+                            <button onclick="cancelCompanionSchedule('${r.id || r.schedule_id}')" style="background:none; border:none; color:var(--red); cursor:pointer; font-size:0.8rem;" title="Cancel">🗑️</button>
+                        </div>
+                    </div>
+                `;
+            });
+            
+            companionScheduleList.innerHTML = html;
+        };
+
+        window.editCompanionSchedule = async function(taskId) {
+            const newTitle = prompt("Enter new reminder text/title:");
+            if (!newTitle) return;
+            const newTime = prompt("Enter new date & time (YYYY-MM-DD HH:MM:SS) in Asia/Kolkata timezone:", new Date().toISOString().slice(0, 10) + " 08:00:00");
+            if (!newTime) return;
+            
+            const parts = newTime.split(' ');
+            const date = parts[0];
+            const time = parts[1] || "08:00:00";
+            
+            const updates = { title: newTitle, date: date, time: time, updated_at: new Date().toISOString() };
+            
+            addLog(`Editing schedule ${taskId}...`);
+            try {
+                const response = await fetch(`http://${pairedIp}:${pairedPort}/api/scheduler/edit`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${authToken}`
+                    },
+                    body: JSON.stringify({ task_id: taskId, updates: updates })
+                });
+                
+                if (response.ok) {
+                    addLog("Schedule edited successfully.");
+                    fetchCompanionSchedules();
+                } else {
+                    throw new Error("HTTP " + response.status);
+                }
+            } catch (e) {
+                addLog("Device offline. Queuing edit request...");
+                const unsynced = getUnsyncedSchedules();
+                unsynced.push({ action: 'edit', task_id: taskId, updates: updates, timestamp: Date.now() });
+                saveUnsyncedSchedules(unsynced);
+                
+                const cached = JSON.parse(localStorage.getItem('cached_schedules')) || [];
+                const item = cached.find(r => (r.id === taskId || r.schedule_id === taskId));
+                if (item) {
+                    Object.assign(item, updates);
+                    localStorage.setItem('cached_schedules', JSON.stringify(cached));
+                    renderCompanionSchedules(cached);
+                }
+            }
+        };
+
+        window.cancelCompanionSchedule = async function(taskId) {
+            if (!confirm("Are you sure you want to cancel this reminder?")) return;
+            
+            addLog(`Cancelling schedule ${taskId}...`);
+            try {
+                const response = await fetch(`http://${pairedIp}:${pairedPort}/api/scheduler/cancel`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${authToken}`
+                    },
+                    body: JSON.stringify({ task_id: taskId })
+                });
+                
+                if (response.ok) {
+                    addLog("Schedule cancelled successfully.");
+                    fetchCompanionSchedules();
+                } else {
+                    throw new Error("HTTP " + response.status);
+                }
+            } catch (e) {
+                addLog("Device offline. Queuing cancel request...");
+                const unsynced = getUnsyncedSchedules();
+                unsynced.push({ action: 'cancel', task_id: taskId, timestamp: Date.now() });
+                saveUnsyncedSchedules(unsynced);
+                
+                const cached = JSON.parse(localStorage.getItem('cached_schedules')) || [];
+                const item = cached.find(r => (r.id === taskId || r.schedule_id === taskId));
+                if (item) {
+                    item.status = 'cancelled';
+                    item.updated_at = new Date().toISOString();
+                    localStorage.setItem('cached_schedules', JSON.stringify(cached));
+                    renderCompanionSchedules(cached);
+                }
+            }
+        };
+
+        window.createCompanionSchedule = async function() {
+            const val = scheduleUserInput.value.trim();
+            if (!val) return;
+            scheduleUserInput.value = '';
+            
+            addLog(`Creating schedule: "${val}"...`);
+            
+            try {
+                const response = await fetch(`http://${pairedIp}:${pairedPort}/api/scheduler/create`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${authToken}`
+                    },
+                    body: JSON.stringify({ message: val, device: 'phone' })
+                });
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    if (data.success) {
+                        addLog(`Schedule created: "${data.reply}"`);
+                        fetchCompanionSchedules();
+                    } else {
+                        addLog(`Server error: ${data.reply}`);
+                    }
+                } else {
+                    throw new Error("HTTP " + response.status);
+                }
+            } catch (e) {
+                addLog("Device offline. Queuing creation request...");
+                const unsynced = getUnsyncedSchedules();
+                unsynced.push({ action: 'create', message: val, timestamp: Date.now() });
+                saveUnsyncedSchedules(unsynced);
+                alert("Reminder creation queued offline.");
+            }
+        };
+
+        window.checkPendingNotifications = async function(reminders) {
+            reminders.forEach(async (r) => {
+                const rId = r.schedule_id || r.id;
+                if (r.pending_phone_notification === true) {
+                    triggerNativeNotification(r);
+                    
+                    try {
+                        await fetch(`http://${pairedIp}:${pairedPort}/api/scheduler/notified`, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${authToken}`
+                            },
+                            body: JSON.stringify({ task_id: rId })
+                        });
+                    } catch (err) {
+                        console.error("Failed to mark notification as delivered:", err);
+                    }
+                }
+            });
+        };
+
+        window.triggerNativeNotification = function(r) {
+            const rId = r.schedule_id || r.id;
+            if (firedLocalNotifications.includes(rId)) return;
+            
+            firedLocalNotifications.push(rId);
+            saveFiredNotifications();
+            
+            if (window.Notification && Notification.permission === 'granted') {
+                new Notification("ULTRON", {
+                    body: `It's time to ${r.title || r.message}. Scheduled: ${r.time}`,
+                    tag: rId
+                });
+            } else {
+                addLog(`🔔 REMINDER: It's time to ${r.title || r.message}!`);
+            }
+        };
+
+        window.renderOfflineSchedules = function() {
+            try {
+                const cached = JSON.parse(localStorage.getItem('cached_schedules')) || [];
+                renderCompanionSchedules(cached);
+                
+                const pending = cached.filter(r => r.status === 'pending');
+                const now = new Date();
+                
+                pending.forEach(r => {
+                    const taskTime = new Date(`${r.date}T${r.time}`);
+                    if (now >= taskTime && (now - taskTime) < 3600000) {
+                        const rId = r.schedule_id || r.id;
+                        if (!firedLocalNotifications.includes(rId)) {
+                            triggerNativeNotification(r);
+                            
+                            r.status = 'completed';
+                            r.updated_at = new Date().toISOString();
+                            localStorage.setItem('cached_schedules', JSON.stringify(cached));
+                            renderCompanionSchedules(cached);
+                            
+                            const unsynced = getUnsyncedSchedules();
+                            unsynced.push({ action: 'edit', task_id: rId, updates: { status: 'completed', updated_at: r.updated_at }, timestamp: Date.now() });
+                            saveUnsyncedSchedules(unsynced);
+                        }
+                    }
+                });
+            } catch (e) {
+                console.error("Local offline trigger error:", e);
+            }
+        };
+
+        window.syncCompanionSchedules = async function() {
+            if (!pairedIp || !authToken) return;
+            const unsynced = getUnsyncedSchedules();
+            if (unsynced.length === 0) return;
+            
+            addLog(`Syncing ${unsynced.length} offline schedules to PC...`);
+            
+            for (const item of unsynced) {
+                try {
+                    if (item.action === 'create') {
+                        await fetch(`http://${pairedIp}:${pairedPort}/api/scheduler/create`, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${authToken}`
+                            },
+                            body: JSON.stringify({ message: item.message, device: 'phone' })
+                        });
+                    } else if (item.action === 'edit') {
+                        await fetch(`http://${pairedIp}:${pairedPort}/api/scheduler/edit`, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${authToken}`
+                            },
+                            body: JSON.stringify({ task_id: item.task_id, updates: item.updates })
+                        });
+                    } else if (item.action === 'cancel') {
+                        await fetch(`http://${pairedIp}:${pairedPort}/api/scheduler/cancel`, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${authToken}`
+                            },
+                            body: JSON.stringify({ task_id: item.task_id })
+                        });
+                    }
+                } catch (err) {
+                    console.error("Failed to sync offline item:", item, err);
+                    return;
+                }
+            }
+            
+            saveUnsyncedSchedules([]);
+            addLog("Offline schedules synced successfully!");
+            fetchCompanionSchedules();
+        };
+
+        btnCreateSchedule.addEventListener('click', createCompanionSchedule);
+        scheduleUserInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                createCompanionSchedule();
+            }
+        });
+
+        btnSendMessage.addEventListener('click', sendChatMessage);
+        chatUserInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                sendChatMessage();
+            }
+        });
+
+        btnRefresh.addEventListener('click', () => {
+            addLog("Manual status refresh requested.");
+            refreshStatus();
+        });
+
+        // Turn On Ultron
+        btnTurnOn.addEventListener('click', async () => {
+            btnTurnOn.disabled = true;
+            addLog("Requesting PC Bridge to start Ultron Core...");
+
+            try {
+                const response = await fetch(`http://${pairedIp}:${pairedPort}/start`, {
+                    method: 'POST',
+                    headers: { 
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${authToken}` 
+                    }
+                });
+
+                if (response.ok) {
+                    addLog("Success: Start request received by PC Bridge.");
+                    setTimeout(refreshStatus, 1500);
+                } else {
+                    const errText = await response.text();
+                    throw new Error(errText || `Server status ${response.status}`);
+                }
+            } catch (err) {
+                addLog(`Start failed: ${err.message}`);
+                alert(`Start failed: ${err.message}`);
+                btnTurnOn.disabled = false;
+            }
+        });
+
+        // Turn Off Modal Confirmation flow
+        btnTurnOff.addEventListener('click', () => {
+            confirmModal.classList.add('active');
+        });
+
+        document.getElementById('btn-modal-cancel').addEventListener('click', () => {
+            confirmModal.classList.remove('active');
+        });
+
+        document.getElementById('btn-modal-confirm').addEventListener('click', async () => {
+            confirmModal.classList.remove('active');
+            btnTurnOff.disabled = true;
+            addLog("Requesting PC Bridge to gracefully stop Ultron Core...");
+
+            try {
+                const response = await fetch(`http://${pairedIp}:${pairedPort}/stop`, {
+                    method: 'POST',
+                    headers: { 
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${authToken}` 
+                    }
+                });
+
+                if (response.ok) {
+                    addLog("Success: Shutdown request received by PC Bridge.");
+                    setTimeout(refreshStatus, 1500);
+                } else {
+                    const errText = await response.text();
+                    throw new Error(errText || `Server status ${response.status}`);
+                }
+            } catch (err) {
+                addLog(`Stop failed: ${err.message}`);
+                alert(`Stop failed: ${err.message}`);
+                btnTurnOff.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>

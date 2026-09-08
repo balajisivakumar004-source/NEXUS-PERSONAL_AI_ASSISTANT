@@ -1,0 +1,51 @@
+# Environment / secrets
+.env
+.env.local
+
+# Dependencies
+node_modules/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Logs
+logs/
+*.log
+
+# IDE
+.vscode/
+
+# Android / Gradle
+.gradle/
+**/.gradle/
+local.properties
+
+# Build outputs
+build/
+dist/
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# APK files
+*.apk
+
+# Runtime / generated data
+data/conversations.json
+data/memories/
+data/news_feed.json
+data/news_history.json
+data/news_settings.json
+data/phone_connection.json
+data/reminders.json
+data/research_cache.json
+data/research_history.json
+data/research_results.json
+data/research_usage.json
+data/trusted_phones.json
+
+# Temporary files
+scratch/

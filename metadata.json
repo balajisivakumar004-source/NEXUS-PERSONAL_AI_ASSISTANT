@@ -1,0 +1,11 @@
+{
+  "name": "ULTRON AI Core HUD",
+  "description": "Modular AI HUD interface with 3D Hologram, Voice Controller, Hand Tracking, and ADB Automation Engine.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
