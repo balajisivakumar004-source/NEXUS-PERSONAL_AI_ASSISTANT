@@ -107,7 +107,11 @@ def force_kill_ultron():
                         pids.add(parts[-1])
             for pid in pids:
                 log_event("STOP", f"Terminating process PID {pid} bound to port {ULTRON_PORT}")
-                subprocess.run(f'taskkill /F /PID {pid}', shell=True)
+                try:
+                    clean_pid = int(pid)
+                    subprocess.run(['taskkill', '/F', '/PID', str(clean_pid)], shell=False)
+                except Exception as e:
+                    log_event("ERROR", f"Safe taskkill failed for PID {pid}: {e}")
         except Exception as e:
             pass
     else:
@@ -118,7 +122,10 @@ def force_kill_ultron():
 
 class BridgeHTTPHandler(BaseHTTPRequestHandler):
     def end_headers(self):
-        self.send_header('Access-Control-Allow-Origin', '*')
+        origin = self.headers.get('Origin', '')
+        if origin in ('http://localhost:3000', 'http://127.0.0.1:3000'):
+            self.send_header('Access-Control-Allow-Origin', origin)
+            self.send_header('Access-Control-Allow-Credentials', 'true')
         self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
         self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization')
         super().end_headers()
@@ -291,6 +298,18 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
         self.wfile.write(b"Not Found")
 
     def do_POST(self):
+        # Sub-Phase 1.3: Bridge Containment - Fail closed for unauthenticated privileged commands
+        if not self.check_auth():
+            self.send_response(403)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(json.dumps({
+                "success": False,
+                "error": "Privileged bridge command requires authentication. Unauthenticated access denied.",
+                "contained": True
+            }).encode('utf-8'))
+            return
+
         global ultron_process, start_time, current_power_state
         
         if self.path.startswith('/api/sync/'):
@@ -574,7 +593,7 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
             pass
 
 def run_bridge_server():
-    server_address = ('', BRIDGE_PORT)
+    server_address = ('127.0.0.1', BRIDGE_PORT)
     httpd = HTTPServer(server_address, BridgeHTTPHandler)
     log_event("INIT", f"Ultron Phone-PC Control Bridge successfully started on port {BRIDGE_PORT}")
     try:
