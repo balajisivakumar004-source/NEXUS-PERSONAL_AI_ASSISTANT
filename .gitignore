@@ -1,41 +1,56 @@
-# Environment / secrets
+# ==============================================================================
+# NEXUS Git Ignore Configuration
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 1. Environment & Secret Credentials
+# ------------------------------------------------------------------------------
 .env
-.env.local
-
-# Dependencies
-node_modules/
-
-# Python
-__pycache__/
-*.pyc
-.venv/
-venv/
-
-# Logs
-logs/
-*.log
-
-# IDE
-.vscode/
-
-# Android / Gradle
-.gradle/
-**/.gradle/
+.env.*
+!.env.example
+*.env
 local.properties
 
-# Build outputs
-build/
-dist/
-.dart_tool/
-.flutter-plugins
-.flutter-plugins-dependencies
+# ------------------------------------------------------------------------------
+# 2. Cryptographic Keys, Certificates & Tokens
+# ------------------------------------------------------------------------------
+*.pem
+*.key
+*.cert
+*.pfx
+*.keystore
+*.jks
+id_rsa*
+token.json
+credentials.json
+secrets.json
+client_secret*.json
 
-# APK files
-*.apk
+# ------------------------------------------------------------------------------
+# 3. Databases & WAL Files (Shield, Vault, Memory, Schedule)
+# ------------------------------------------------------------------------------
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+data/*.db
+data/*.db-shm
+data/*.db-wal
+data/*.lock*
 
-# Runtime / generated data
-data/conversations.json
+# ------------------------------------------------------------------------------
+# 4. User Runtime Data, Vault & Personal Artifacts
+# ------------------------------------------------------------------------------
+data/vault/
+data/generated_images/
 data/memories/
+data/conversations.json
+data/health_history.json
+data/incidents_history.json
+data/location_state.json
+data/nexus_memory.json
+data/calendar_events.json
 data/news_feed.json
 data/news_history.json
 data/news_settings.json
@@ -46,6 +61,58 @@ data/research_history.json
 data/research_results.json
 data/research_usage.json
 data/trusted_phones.json
+data/tasks.json
+data/diagnostic_baseline.json
 
-# Temporary files
+# ------------------------------------------------------------------------------
+# 5. Distributable Archives & Build Artifacts
+# ------------------------------------------------------------------------------
+*.zip
+*.tar.gz
+*.7z
+*.rar
+*.apk
+dist/
+build/
+
+# ------------------------------------------------------------------------------
+# 6. Python & Node Dependencies & Bytecode
+# ------------------------------------------------------------------------------
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+venv/
+node_modules/
+
+# ------------------------------------------------------------------------------
+# 7. Flutter / Dart Tooling
+# ------------------------------------------------------------------------------
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# ------------------------------------------------------------------------------
+# 8. Gradle & Android
+# ------------------------------------------------------------------------------
+.gradle/
+**/.gradle/
+
+# ------------------------------------------------------------------------------
+# 9. Logs & Temporary Scratch Files
+# ------------------------------------------------------------------------------
+logs/
+*.log
 scratch/
+*.tmp
+*.bak
+*.backup
+
+# ------------------------------------------------------------------------------
+# 10. IDE & Editor Metadata
+# ------------------------------------------------------------------------------
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

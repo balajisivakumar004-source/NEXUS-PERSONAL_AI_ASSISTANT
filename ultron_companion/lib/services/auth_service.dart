@@ -19,7 +19,7 @@ class AuthService {
 
   Future<String?> getPairedIp() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_keyIp) ?? '10.54.237.1';
+    return prefs.getString(_keyIp);
   }
 
   Future<String> getPairedPort() async {
@@ -29,7 +29,7 @@ class AuthService {
 
   Future<String?> getAuthToken() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_keyToken) ?? 'def219ed-553c-4622-b671-d144f46241d5';
+    return prefs.getString(_keyToken);
   }
 
   Future<void> savePairingData(String ip, String port, String token) async {
