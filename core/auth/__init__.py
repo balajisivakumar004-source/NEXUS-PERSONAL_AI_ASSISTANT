@@ -1,0 +1,53 @@
+"""
+NEXUS Authentication & Session Management Package.
+"""
+
+from .crypto_utils import (
+    hash_password,
+    verify_password,
+    generate_secure_token,
+    constant_time_compare,
+)
+from .credential_store import CredentialStore
+from .session_manager import SessionManager
+from .csrf_validator import (
+    validate_csrf_token,
+    validate_origin,
+    validate_host_header,
+)
+from .rate_limiter import RateLimiter
+from .auth_audit import AuthAuditLogger
+from .decorators import (
+    require_auth,
+    require_admin,
+    get_request_session,
+    set_session_cookie,
+    clear_session_cookie,
+    credential_store,
+    session_manager,
+    rate_limiter,
+    auth_audit,
+)
+
+__all__ = [
+    "CredentialStore",
+    "SessionManager",
+    "RateLimiter",
+    "AuthAuditLogger",
+    "require_auth",
+    "require_admin",
+    "get_request_session",
+    "set_session_cookie",
+    "clear_session_cookie",
+    "credential_store",
+    "session_manager",
+    "rate_limiter",
+    "auth_audit",
+    "hash_password",
+    "verify_password",
+    "generate_secure_token",
+    "constant_time_compare",
+    "validate_csrf_token",
+    "validate_origin",
+    "validate_host_header",
+]

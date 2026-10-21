@@ -138,9 +138,25 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
         auth_header = self.headers.get('Authorization')
         if not auth_header or not auth_header.startswith('Bearer '):
             return False
-        token = auth_header.split('Bearer ')[1].strip()
+        token = auth_header.split('Bearer ', 1)[1].strip()
+        if not token:
+            return False
+
+        import hmac
+
+        # Priority 1: Check environment-configured NEXUS_BRIDGE_SECRET
+        bridge_secret = os.environ.get('NEXUS_BRIDGE_SECRET', '').strip()
+        if bridge_secret:
+            if hmac.compare_digest(token.encode('utf-8'), bridge_secret.encode('utf-8')):
+                return True
+
+        # Priority 2: Check trusted tokens store with constant-time comparison
         trusted = read_trusted_tokens()
-        return token in trusted
+        for t in trusted:
+            if isinstance(t, str) and hmac.compare_digest(token.encode('utf-8'), t.encode('utf-8')):
+                return True
+
+        return False
 
     def proxy_request(self, target_port):
         content_length = int(self.headers.get('Content-Length', 0))

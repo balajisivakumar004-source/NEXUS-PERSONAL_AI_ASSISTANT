@@ -42,6 +42,7 @@ data/*.lock*
 # ------------------------------------------------------------------------------
 # 4. User Runtime Data, Vault & Personal Artifacts
 # ------------------------------------------------------------------------------
+data/auth/
 data/vault/
 data/generated_images/
 data/memories/

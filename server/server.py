@@ -90,6 +90,8 @@ from flask import (
 
     jsonify,
 
+    make_response,
+
     send_from_directory,
 
     Response,
@@ -195,7 +197,7 @@ CORS(
     app,
     resources={r"/*": {"origins": ALLOWED_ORIGINS}},
     supports_credentials=True,
-    allow_headers=["Content-Type", "Authorization", "x-goog-api-key", "X-Requested-With", "Accept"],
+    allow_headers=["Content-Type", "Authorization", "x-goog-api-key", "X-Requested-With", "Accept", "X-CSRF-Token"],
     methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"]
 )
 
@@ -234,6 +236,278 @@ def handle_server_error(e):
         "error": "An internal server error occurred.",
         "code": 500
     }), 500
+
+# ==============================================================================
+# SECURE AUTHENTICATION, AUTHORIZATION & CSRF FILTER (Sub-Phase 1.4)
+# ==============================================================================
+from core.auth import (
+    credential_store,
+    session_manager,
+    rate_limiter,
+    auth_audit,
+    get_request_session,
+    set_session_cookie,
+    clear_session_cookie,
+    validate_csrf_token,
+    validate_origin,
+    validate_host_header,
+)
+
+@app.before_request
+def enforce_security_and_auth():
+    # 1. Host header validation (DNS Rebinding protection)
+    if not validate_host_header(request.host):
+        auth_audit.log_event("DNS_REBIND_ATTEMPT", "unknown", request.remote_addr or "127.0.0.1", False, {"host": request.host})
+        return jsonify({
+            "success": False,
+            "error": "Bad Request: Invalid Host header",
+            "code": 400
+        }), 400
+
+    # 2. CORS Preflight OPTIONS requests pass through
+    if request.method == "OPTIONS":
+        return None
+
+    # 3. Explicit Public Routes Allowlist
+    PUBLIC_PATHS = {
+        "/",
+        "/health",
+        "/api/health",
+        "/api/status",
+        "/api/auth/status",
+        "/api/auth/setup",
+        "/api/auth/login",
+    }
+    if request.path in PUBLIC_PATHS:
+        return None
+
+    # 4. Static Asset Requests
+    if not request.path.startswith("/api/"):
+        return None
+
+    # 5. Contained Legacy Routes Fail-Closed
+    if (request.path.startswith("/api/pc/action") or 
+        request.path.startswith("/api/pc/open-app") or 
+        request.path.startswith("/api/phone/")):
+        return jsonify({
+            "success": False,
+            "error": "Forbidden: Generic PC control and phone actions are permanently contained.",
+            "contained": True,
+            "code": 403
+        }), 403
+
+    # 6. Session Extraction & Verification
+    session, auth_method = get_request_session()
+    if not session:
+        auth_audit.log_event(
+            "UNAUTHORIZED_ACCESS",
+            "anonymous",
+            request.remote_addr or "127.0.0.1",
+            False,
+            {"path": request.path, "method": request.method}
+        )
+        return jsonify({
+            "success": False,
+            "error": "Authentication required. Please log in.",
+            "code": 401,
+            "setup_required": not credential_store.is_configured()
+        }), 401
+
+    # 7. CSRF Protection for Cookie-Authenticated Mutating Requests
+    if request.method in ["POST", "PUT", "DELETE", "PATCH"] and auth_method == "cookie":
+        origin = request.headers.get("Origin")
+        referer = request.headers.get("Referer")
+        if not validate_origin(origin, referer):
+            auth_audit.log_event(
+                "CSRF_ORIGIN_REJECTED",
+                session.get("username", "unknown"),
+                request.remote_addr or "127.0.0.1",
+                False,
+                {"origin": origin, "referer": referer}
+            )
+            return jsonify({
+                "success": False,
+                "error": "Forbidden: Untrusted cross-origin request rejected.",
+                "code": 403
+            }), 403
+
+        csrf_token = request.headers.get("X-CSRF-Token")
+        expected_csrf = session.get("csrf_token")
+        if not validate_csrf_token(csrf_token, expected_csrf):
+            auth_audit.log_event(
+                "CSRF_VIOLATION",
+                session.get("username", "unknown"),
+                request.remote_addr or "127.0.0.1",
+                False,
+                {"path": request.path}
+            )
+            return jsonify({
+                "success": False,
+                "error": "Forbidden: CSRF verification failed. Missing or invalid X-CSRF-Token header.",
+                "code": 403
+            }), 403
+
+    # 8. Elevated Authorization Check for Security Administration Endpoints
+    ADMIN_PREFIXES = [
+        "/api/shield/policies/",
+        "/api/shield/actions/",
+        "/api/shield/trust/",
+        "/api/shield/mode",
+        "/api/auth/revoke-all",
+    ]
+    if any(request.path.startswith(prefix) for prefix in ADMIN_PREFIXES):
+        if session.get("role") != "ADMIN":
+            auth_audit.log_event(
+                "PERMISSION_DENIED",
+                session.get("username", "unknown"),
+                request.remote_addr or "127.0.0.1",
+                False,
+                {"path": request.path}
+            )
+            return jsonify({
+                "success": False,
+                "error": "Forbidden: Administrative privileges required.",
+                "code": 403
+            }), 403
+
+    # 9. Attach session to request context
+    request.current_session = session
+    request.current_user = session.get("username")
+    return None
+
+
+# ------------------------------------------------------------------------------
+# AUTHENTICATION API ROUTES
+# ------------------------------------------------------------------------------
+
+@app.route('/api/auth/status', methods=['GET'])
+def auth_status():
+    """Returns current authentication configuration and session state."""
+    configured = credential_store.is_configured()
+    session, auth_method = get_request_session()
+    if session:
+        return jsonify({
+            "success": True,
+            "configured": configured,
+            "authenticated": True,
+            "user": {
+                "username": session.get("username"),
+                "role": session.get("role")
+            },
+            "csrf_token": session.get("csrf_token")
+        }), 200
+    else:
+        return jsonify({
+            "success": True,
+            "configured": configured,
+            "authenticated": False,
+            "bootstrap_pending": not configured,
+            "user": None,
+            "csrf_token": None
+        }), 200
+
+
+@app.route('/api/auth/setup', methods=['POST'])
+def auth_setup():
+    """Initializes the first-time owner account using the one-time bootstrap token."""
+    client_ip = request.remote_addr or "127.0.0.1"
+    if rate_limiter.is_rate_limited(client_ip):
+        auth_audit.log_event("AUTH_RATE_LIMITED", "setup", client_ip, False)
+        return jsonify({"success": False, "error": "Too many failed attempts. Please wait.", "code": 429}), 429
+
+    data = request.get_json(silent=True) or {}
+    bootstrap_token = data.get("bootstrap_token", "")
+    username = data.get("username", "nexus_admin")
+    password = data.get("password", "")
+
+    result = credential_store.complete_setup(bootstrap_token, username, password)
+    if not result.get("success"):
+        rate_limiter.record_failure(client_ip)
+        auth_audit.log_event("AUTH_SETUP_FAILURE", username, client_ip, False, {"error": result.get("error")})
+        return jsonify(result), result.get("code", 400)
+
+    rate_limiter.record_success(client_ip)
+    auth_audit.log_event("AUTH_SETUP_SUCCESS", username, client_ip, True)
+
+    session_id, csrf_token = session_manager.create_session(username, role="ADMIN")
+    resp = make_response(jsonify({
+        "success": True,
+        "message": "First-time setup completed successfully.",
+        "user": {"username": username, "role": "ADMIN"},
+        "csrf_token": csrf_token
+    }), 200)
+    set_session_cookie(resp, session_id)
+    return resp
+
+
+@app.route('/api/auth/login', methods=['POST'])
+def auth_login():
+    """Authenticates the owner and issues a session cookie and CSRF token."""
+    client_ip = request.remote_addr or "127.0.0.1"
+    if rate_limiter.is_rate_limited(client_ip):
+        auth_audit.log_event("AUTH_RATE_LIMITED", "login", client_ip, False)
+        return jsonify({"success": False, "error": "Too many failed attempts. Please wait 5 minutes.", "code": 429}), 429
+
+    data = request.get_json(silent=True) or {}
+    username = data.get("username", "")
+    password = data.get("password", "")
+
+    user = credential_store.authenticate(username, password)
+    if not user:
+        rate_limiter.record_failure(client_ip)
+        auth_audit.log_event("AUTH_LOGIN_FAILURE", username, client_ip, False)
+        return jsonify({"success": False, "error": "Invalid username or password.", "code": 401}), 401
+
+    rate_limiter.record_success(client_ip)
+    session_id, csrf_token = session_manager.create_session(user["username"], role=user.get("role", "ADMIN"))
+    auth_audit.log_event("AUTH_LOGIN_SUCCESS", user["username"], client_ip, True)
+
+    resp = make_response(jsonify({
+        "success": True,
+        "message": "Login successful.",
+        "user": user,
+        "csrf_token": csrf_token
+    }), 200)
+    set_session_cookie(resp, session_id)
+    return resp
+
+
+@app.route('/api/auth/logout', methods=['POST'])
+def auth_logout():
+    """Revokes the current session and clears the session cookie."""
+    raw_token = None
+    auth_header = request.headers.get("Authorization", "")
+    if auth_header.startswith("Bearer "):
+        raw_token = auth_header.split("Bearer ", 1)[1].strip()
+    if not raw_token:
+        raw_token = request.cookies.get("nexus_session")
+
+    if raw_token:
+        session_manager.revoke_session(raw_token)
+        auth_audit.log_event("AUTH_LOGOUT", getattr(request, "current_user", "unknown"), request.remote_addr or "127.0.0.1", True)
+
+    resp = make_response(jsonify({
+        "success": True,
+        "message": "Logged out successfully."
+    }), 200)
+    clear_session_cookie(resp)
+    return resp
+
+
+@app.route('/api/auth/revoke-all', methods=['POST'])
+def auth_revoke_all():
+    """Revokes all active sessions for the user."""
+    username = getattr(request, "current_user", None)
+    count = session_manager.revoke_all_user_sessions(username)
+    auth_audit.log_event("AUTH_REVOKED_ALL", username or "unknown", request.remote_addr or "127.0.0.1", True, {"count": count})
+    resp = make_response(jsonify({
+        "success": True,
+        "message": f"All {count} active sessions revoked.",
+        "revoked_count": count
+    }), 200)
+    clear_session_cookie(resp)
+    return resp
+
 
 
 
