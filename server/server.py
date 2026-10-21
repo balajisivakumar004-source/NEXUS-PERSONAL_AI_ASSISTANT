@@ -285,13 +285,14 @@ def enforce_security_and_auth():
     if not request.path.startswith("/api/"):
         return None
 
-    # 5. Contained Legacy Routes Fail-Closed
+    # 5. Contained Legacy Routes Fail-Closed (Decommissioned Sub-Phase 1.5)
     if (request.path.startswith("/api/pc/action") or 
         request.path.startswith("/api/pc/open-app") or 
         request.path.startswith("/api/phone/")):
         return jsonify({
             "success": False,
-            "error": "Forbidden: Generic PC control and phone actions are permanently contained.",
+            "status": "decommissioned",
+            "error": "Forbidden: Generic PC control and phone actions are permanently contained and decommissioned.",
             "contained": True,
             "code": 403
         }), 403
@@ -1089,6 +1090,10 @@ def get_phone_apps():
 
             "success": True,
 
+            "status": "decommissioned",
+
+            "message": "Generic PC application launching is decommissioned in favor of NEXUS Shield.",
+
             "count": len(apps),
 
             "apps": apps
@@ -1326,13 +1331,11 @@ def get_pc_apps():
         apps = laptop_controller.get_allowlisted_apps()
 
         return jsonify({
-
-            "success": True,
-
-            "count": len(apps),
-
-            "apps": apps
-
+            'success': True,
+            'status': 'decommissioned',
+            'message': 'Generic PC application launching is decommissioned in favor of NEXUS Shield.',
+            'count': len(apps),
+            'apps': apps
         }), 200
 
     except Exception as e:
@@ -1391,28 +1394,32 @@ def get_pc_processes():
 
 @app.route('/api/pc/action', methods=['POST'])
 def execute_pc_action():
-    # Sub-Phase 1.3: Privileged Endpoint Containment
-    # Unauthenticated remote surveillance & OS manipulation endpoints fail closed.
+    # Sub-Phase 1.5: Generic PC Control Decommissioning
+    # Remote surveillance & OS manipulation endpoints fail closed and are decommissioned.
     data = request.get_json(silent=True) or {}
     action = data.get("action", "unknown")
     return jsonify({
         "success": False,
-        "error": f"Privileged PC Control action '{action}' is disabled for security hardening. Unauthenticated remote surveillance and OS manipulation endpoints have been contained. Defensive responses must route through /api/shield/actions.",
+        "status": "decommissioned",
+        "error": f"Privileged PC Control action '{action}' has been permanently decommissioned and contained for security hardening. Defensive responses must route through /api/shield/actions.",
         "action": action,
-        "contained": True
+        "contained": True,
+        "code": 403
     }), 403
 
 @app.route('/api/pc/open-app', methods=['POST'])
 def open_pc_app():
-    # Sub-Phase 1.3: Privileged Endpoint Containment
-    # Unauthenticated remote application launching endpoints fail closed.
+    # Sub-Phase 1.5: Generic PC Control Decommissioning
+    # Remote application launching endpoints fail closed and are decommissioned.
     data = request.get_json(silent=True) or {}
     app_name = data.get("app") or data.get("app_name") or data.get("name") or "unknown"
     return jsonify({
         "success": False,
-        "error": f"Privileged application launching for '{app_name}' is disabled for security hardening. Network launch endpoints have been contained pending Sub-Phase 1.4/1.5.",
+        "status": "decommissioned",
+        "error": f"Privileged application launching for '{app_name}' has been permanently decommissioned and contained for security hardening.",
         "app": app_name,
-        "contained": True
+        "contained": True,
+        "code": 403
     }), 403
 
 @app.route('/api/tasks', methods=['GET'])
@@ -6707,25 +6714,9 @@ def _execute_local_scheduler_fallback(path: str, post_data: dict):
 
 def forward_to_scheduler_bridge(path, post_data):
 
-    try:
+    """Sub-Phase 1.5: Port 3001 legacy bridge is decommissioned. Routes directly to local ScheduleService."""
 
-        resp = requests.post(
-
-            f"http://127.0.0.1:3001{path}",
-
-            json=post_data,
-
-            timeout=2
-
-        )
-
-        return (jsonify(resp.json()), resp.status_code)
-
-    except Exception:
-
-        # Fallback to local ScheduleService
-
-        return _execute_local_scheduler_fallback(path, post_data)
+    return _execute_local_scheduler_fallback(path, post_data)
 
 
 

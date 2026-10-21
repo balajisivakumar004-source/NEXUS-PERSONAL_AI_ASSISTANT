@@ -28,22 +28,13 @@ class TaskManager:
         device = parameters.get("device", "laptop")
 
         if device == "phone":
-            from adb_controller.adb_manager import adb_manager
-            if target == "open_app":
-                return adb_manager.open_app(parameters.get("app_name", ""))
-            elif target == "place_call":
-                return adb_manager.place_call(parameters.get("phone_number", ""))
-            return "Executed command on Android via ADB."
+            return "Android phone companion integration is currently deferred and inactive."
 
-        if intent == "automation":
-            from laptop_controller.laptop_controller import laptop_controller
-            return laptop_controller.open_app(parameters.get("app_name", ""))
+        if intent in ("automation", "device_control"):
+            return "Generic PC control actions have been permanently decommissioned as part of NEXUS defensive security hardening."
         elif intent == "web_searches":
             from browser_controller.browser_controller import browser_controller
             return browser_controller.search_web(parameters.get("query", ""))
-        elif intent == "device_control":
-            from laptop_controller.laptop_controller import laptop_controller
-            return laptop_controller.toggle_media()
 
         return f"Executed task: {intent}.{target}"
 

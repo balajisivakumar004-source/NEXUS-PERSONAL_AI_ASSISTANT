@@ -13,18 +13,18 @@ class IntentRouter:
         if any(kw in lower for kw in planning_keywords):
             return False
 
-        if intent in ["general_conversation", "question"]:
+        if intent in ["general_conversation", "question", "current_information", "web_search", "web_searches"]:
             return False
 
-        if intent in ["device_control", "media_control", "automation", "phone_call", "scheduling", "visualization"]:
+        if intent in ["pc_control", "device_control", "media_control", "automation", "phone_call", "phone_messaging", "messaging", "phone_control", "scheduling", "visualization", "show_prototype", "maps_places", "ocr", "image_generation", "weather", "news"]:
             return True
 
         return False
 
-    def route(self, message, history=None):
+    def route(self, message, history=None, workspace=None):
         if history is None:
             history = []
-        intent_obj = self.recognizer.recognize(message, history)
+        intent_obj = self.recognizer.recognize(message, history, workspace=workspace)
         deterministic = self.is_deterministic(intent_obj, message)
         return {
             "intentObj": intent_obj,

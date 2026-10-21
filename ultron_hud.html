@@ -7213,10 +7213,7 @@
                 pcPanelUptimeEl.textContent = data.uptime.display || '--';
             }
 
-            // Populate allowlisted apps if not already done
-            if (isOnline && !lastKnownPCOnline) {
-                fetchPCApps();
-            }
+            // Telemetry updated; generic PC application enumeration is retired
             lastKnownPCOnline = isOnline;
         }
 
@@ -7249,129 +7246,29 @@
             }
         }
 
+        // Sub-Phase 1.5: Generic PC Control actions decommissioned in favor of NEXUS Shield
         async function triggerPCAction(actionName) {
-            const buttonEl = window.event ? (window.event.currentTarget || window.event.target) : null;
-            if (buttonEl && buttonEl.tagName === 'BUTTON') buttonEl.disabled = true;
-            const opId = ++_activeOrbOperationId;
-            setNexusOrbState('THINKING', opId);
-            showHUDToast('PC CONTROL', `Executing action '${actionName}' on host PC...`);
-            try {
-                const res = await fetch('/api/pc/action', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ action: actionName })
-                });
-                const data = await res.json();
-                if (res.ok && data.success === true && data.verified !== false) {
-                    if (actionName === 'screenshot' && data.image_data) {
-                        showHUDToast('SCREENSHOT CAPTURED', `${data.message} (${data.resolution})`);
-                        displayScreenshotPreview(data.image_data, data.resolution);
-                    } else {
-                        showHUDToast('ACTION SUCCESS', data.message || `Executed ${actionName}`);
-                    }
-                    setNexusOrbState('IDLE', opId);
-                } else {
-                    showHUDToast('PC ERROR', data.error || 'Action failed or could not be verified');
-                    setNexusOrbState('ERROR', opId, 2500);
-                }
-            } catch (e) {
-                showHUDToast('NETWORK ERROR', `PC command failed: ${e.message}`);
-                setNexusOrbState('ERROR', opId, 2500);
-            } finally {
-                if (buttonEl && buttonEl.tagName === 'BUTTON') buttonEl.disabled = false;
-            }
+            showHUDToast('ACTION DECOMMISSIONED', 'Generic PC control actions have been retired in favor of NEXUS Shield defensive protection.');
         }
 
         async function triggerPCSleep() {
-            if (!confirm('Put Host PC to sleep now?')) return;
-            await triggerPCAction('sleep');
+            showHUDToast('ACTION DECOMMISSIONED', 'Workstation power controls have been retired for security hardening.');
         }
 
         function displayScreenshotPreview(imgDataUrl, resolution) {
-            const modal = document.createElement('div');
-            modal.style.position = 'fixed';
-            modal.style.top = '0';
-            modal.style.left = '0';
-            modal.style.width = '100vw';
-            modal.style.height = '100vh';
-            modal.style.background = 'rgba(0,0,0,0.85)';
-            modal.style.backdropFilter = 'blur(10px)';
-            modal.style.display = 'flex';
-            modal.style.flexDirection = 'column';
-            modal.style.alignItems = 'center';
-            modal.style.justifyContent = 'center';
-            modal.style.zIndex = '9999';
-            modal.style.padding = '20px';
-
-            modal.innerHTML = `
-                <div style="background: var(--card-glass); border: 1px solid var(--neon-cyan); border-radius: 14px; padding: 18px; max-width: 90vw; max-height: 90vh; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 0 35px rgba(0, 242, 254, 0.25);">
-                    <div style="display: flex; justify-content: space-between; align-items: center;">
-                        <span style="font-family: 'Orbitron', sans-serif; font-size: 0.9rem; font-weight: 700; color: var(--neon-cyan);"><i class="fa-solid fa-camera-retro"></i> DESKTOP SCREENSHOT (${resolution || '1920x1080'})</span>
-                        <button onclick="this.closest('[style*=\\'position: fixed\\']').remove()" style="background: transparent; border: 1px solid rgba(255,255,255,0.2); color: #FFF; border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 0.8rem;"><i class="fa-solid fa-xmark"></i> Close</button>
-                    </div>
-                    <img src="${imgDataUrl}" style="max-width: 80vw; max-height: 70vh; object-fit: contain; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1);">
-                </div>
-            `;
-            modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
-            document.body.appendChild(modal);
+            // Screen surveillance capture retired
         }
 
         async function launchPCApp(appName) {
-            const buttonEl = window.event ? (window.event.currentTarget || window.event.target) : null;
-            if (buttonEl && buttonEl.tagName === 'BUTTON') buttonEl.disabled = true;
-            const opId = ++_activeOrbOperationId;
-            setNexusOrbState('THINKING', opId);
-            showHUDToast('APP LAUNCH', `Launching ${appName} on host PC...`);
-            try {
-                const res = await fetch('/api/pc/open-app', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ app: appName })
-                });
-                const data = await res.json();
-                if (res.ok && data.success === true && data.verified !== false) {
-                    showHUDToast('APP LAUNCHED', data.message || `Opened ${appName}`);
-                    setNexusOrbState('IDLE', opId);
-                } else {
-                    showHUDToast('LAUNCH ERROR', data.error || `Could not open ${appName}`);
-                    setNexusOrbState('ERROR', opId, 2500);
-                }
-            } catch (e) {
-                showHUDToast('NETWORK ERROR', `Launch request failed: ${e.message}`);
-                setNexusOrbState('ERROR', opId, 2500);
-            } finally {
-                if (buttonEl && buttonEl.tagName === 'BUTTON') buttonEl.disabled = false;
-            }
+            showHUDToast('ACTION DECOMMISSIONED', 'Generic application launching has been retired in favor of NEXUS Shield defensive protection.');
         }
 
         async function launchSelectedPCApp() {
-            const selectEl = document.getElementById('pc-installed-apps-select');
-            const app = selectEl ? selectEl.value : '';
-            if (!app) {
-                showHUDToast('PC CONTROL', 'Please select an application first.');
-                return;
-            }
-            await launchPCApp(app);
+            showHUDToast('ACTION DECOMMISSIONED', 'Generic application launching has been retired in favor of NEXUS Shield defensive protection.');
         }
 
         async function fetchPCApps() {
-            const selectEl = document.getElementById('pc-installed-apps-select');
-            if (!selectEl) return;
-            try {
-                const res = await fetch('/api/pc/apps');
-                const data = await res.json();
-                if (data.success && data.apps && data.apps.length > 0) {
-                    selectEl.innerHTML = '<option value="">Select PC application...</option>';
-                    data.apps.forEach(app => {
-                        const opt = document.createElement('option');
-                        opt.value = app.id;
-                        opt.textContent = `${app.name} (${app.id})`;
-                        selectEl.appendChild(opt);
-                    });
-                }
-            } catch (e) {
-                console.warn('[PC Apps] Query failed:', e);
-            }
+            // Application enumeration retired
         }
 
         // =======================================================================

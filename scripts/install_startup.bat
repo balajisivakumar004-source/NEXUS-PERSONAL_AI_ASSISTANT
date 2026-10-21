@@ -1,16 +1,11 @@
 @echo off
-set "STARTUP_DIR=%USERPROFILE%\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup"
-set "VBS_FILE=%STARTUP_DIR%\UltronPCBridge.vbs"
-set "BRIDGE_PATH=c:\Users\baiju\Downloads\ultron_project\server\pc_bridge.py"
-
-echo Creating Windows startup script at:
-echo %VBS_FILE%
+echo ============================================================
+echo   NEXUS AI - Legacy PC Bridge Decommissioned (Phase 1.5)
+echo ============================================================
+echo [NOTICE] Ultron PC Control Bridge (pc_bridge.py) has been permanently
+echo decommissioned as part of NEXUS Enterprise Security Hardening.
 echo.
-
-echo Set WshShell = CreateObject("WScript.Shell") > "%VBS_FILE%"
-echo WshShell.Run "python ""%BRIDGE_PATH%""", 0, False >> "%VBS_FILE%"
-
-echo Success! Ultron PC Control Bridge will now start automatically in the background on Windows boot.
-echo Log location: c:\Users\baiju\Downloads\ultron_project\data\pc_bridge.log
-echo.
+echo No bridge startup shortcut will be created.
+echo To run the hardened NEXUS server, use: Run_Server_Always.bat
+echo ============================================================
 pause

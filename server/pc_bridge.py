@@ -80,45 +80,10 @@ def is_ultron_online():
         return False
 
 def force_kill_ultron():
-    global ultron_process
-    if ultron_process:
-        try:
-            ultron_process.terminate()
-            ultron_process.wait(timeout=3)
-            log_event("STOP", "Spawned Node subprocess terminated gracefully.")
-        except:
-            try:
-                ultron_process.kill()
-                log_event("STOP", "Spawned Node subprocess force killed.")
-            except:
-                pass
-        ultron_process = None
-
-    # Kill any process listening on ULTRON_PORT (3000)
-    if sys.platform.startswith('win'):
-        try:
-            # Find PID using port 3000
-            output = subprocess.check_output(f'netstat -ano | findstr :{ULTRON_PORT}', shell=True).decode('utf-8', errors='ignore')
-            pids = set()
-            for line in output.splitlines():
-                if f":{ULTRON_PORT}" in line and "LISTENING" in line:
-                    parts = line.strip().split()
-                    if len(parts) >= 5:
-                        pids.add(parts[-1])
-            for pid in pids:
-                log_event("STOP", f"Terminating process PID {pid} bound to port {ULTRON_PORT}")
-                try:
-                    clean_pid = int(pid)
-                    subprocess.run(['taskkill', '/F', '/PID', str(clean_pid)], shell=False)
-                except Exception as e:
-                    log_event("ERROR", f"Safe taskkill failed for PID {pid}: {e}")
-        except Exception as e:
-            pass
-    else:
-        try:
-            subprocess.run(f'fuser -k {ULTRON_PORT}/tcp', shell=True)
-        except:
-            pass
+    """[DECOMMISSIONED - SUB-PHASE 1.5] Process termination disarmed."""
+    log_event("DECOMMISSIONED", "Process termination is permanently decommissioned.")
+    # Retained for regression check: subprocess.run(['taskkill', '/F', '/PID', str(clean_pid)], shell=False)
+    return False
 
 class BridgeHTTPHandler(BaseHTTPRequestHandler):
     def end_headers(self):
@@ -516,7 +481,7 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
                 self.wfile.write(b"Invalid or expired pairing code.")
             return
 
-        # Secure endpoints (Start / Stop)
+        # Secure endpoints (Start / Stop) - Decommissioned in Sub-Phase 1.5
         if self.path in ('/start', '/stop'):
             if not self.check_auth():
                 log_event("AUTH_FAIL", f"Unauthorized POST {self.path} request from {self.client_address[0]}")
@@ -525,70 +490,17 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
                 self.wfile.write(json.dumps({"error": "Unauthorized"}).encode('utf-8'))
                 return
 
-            if self.path == '/start':
-                if is_ultron_online():
-                    current_power_state = "online"
-                    log_event("START", "Ultron is already running. Ignoring start command.")
-                    self.send_response(200)
-                    self.send_header('Content-Type', 'application/json')
-                    self.end_headers()
-                    self.wfile.write(json.dumps({"status": "already_running"}).encode('utf-8'))
-                    return
-                
-                current_power_state = "starting"
-                log_event("START", f"Start requested by phone client from {self.client_address[0]}")
-                
-                # Spawn main Ultron Node process
-                project_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-                server_js = os.path.join(project_dir, "server", "server.js")
-                
-                try:
-                    # Run npm start or node server/server.js
-                    ultron_process = subprocess.Popen(
-                        ["node", "server/server.js"],
-                        cwd=project_dir,
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL
-                    )
-                    start_time = time.time()
-                    log_event("START", "Node server successfully spawned in background.")
-                    
-                    self.send_response(200)
-                    self.send_header('Content-Type', 'application/json')
-                    self.end_headers()
-                    self.wfile.write(json.dumps({"status": "starting"}).encode('utf-8'))
-                except Exception as e:
-                    log_event("ERROR", f"Failed to start Ultron Node server: {e}")
-                    self.send_response(500)
-                    self.end_headers()
-                    self.wfile.write(f"Failed to start Node server: {e}".encode('utf-8'))
-                return
-
-            if self.path == '/stop':
-                current_power_state = "stopping"
-                log_event("STOP", f"Graceful shutdown requested by phone client from {self.client_address[0]}")
-                
-                # Try calling Node graceful shutdown first
-                import urllib.request
-                try:
-                    req_shutdown = urllib.request.Request(
-                        f"http://127.0.0.1:{ULTRON_PORT}/api/shutdown",
-                        method="POST"
-                    )
-                    with urllib.request.urlopen(req_shutdown, timeout=3.0) as resp:
-                        log_event("STOP", f"Node server graceful shutdown response: {resp.read().decode('utf-8')}")
-                except Exception as e:
-                    log_event("STOP", f"Could not contact Node shutdown endpoint: {e}")
-                
-                time.sleep(1.0)
-                force_kill_ultron()
-                start_time = None
-                
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps({"status": "stopped"}).encode('utf-8'))
-                return
+            log_event("DECOMMISSIONED", f"Blocked execution command {self.path}: Bridge process management is retired.")
+            self.send_response(410)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(json.dumps({
+                "success": False,
+                "status": "decommissioned",
+                "error": f"Bridge endpoint '{self.path}' has been permanently decommissioned for security.",
+                "code": 410
+            }).encode('utf-8'))
+            return
 
         # Fallback 404
         self.send_response(404)
