@@ -20,7 +20,7 @@ pypdf>=3.17.0,<7.0.0
 python-docx>=1.0.0,<2.0.0
 openpyxl>=3.1.0,<4.0.0
 xlrd>=2.0.0,<3.0.0
-Pillow>=10.0.0,<13.0.0
+Pillow>=10.0.0,<14.0.0
 
 # 4. Database Persistence (PostgreSQL Client)
 psycopg>=3.1.0,<4.0.0

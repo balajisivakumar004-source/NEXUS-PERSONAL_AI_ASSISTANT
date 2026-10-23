@@ -39,6 +39,11 @@ def is_nexus_alive(port=3000) -> bool:
         return False
 
 
+def is_crash_circuit_breaker_tripped(consecutive_crashes: int, max_crashes: int = 4) -> bool:
+    """Evaluate whether rapid crash frequency exceeds safety threshold."""
+    return consecutive_crashes >= max_crashes
+
+
 def run_loop():
     python_exe = sys.executable
     # Prefer virtualenv python if present
