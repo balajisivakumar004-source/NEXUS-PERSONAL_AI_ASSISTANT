@@ -658,17 +658,16 @@ if os.path.exists(ENV_PATH):
 
 
 
-PORT = int(
-
-    os.environ.get(
-
-        "PORT",
-
-        3000
-
-    )
-
-)
+try:
+    from core.utils.config_validator import validate_port, validate_host
+    PORT, _port_warnings = validate_port(os.environ.get("PORT", 3000))
+    NEXUS_HOST, _host_warnings = validate_host(os.environ.get("NEXUS_HOST", "127.0.0.1"))
+except Exception:
+    try:
+        PORT = int(os.environ.get("PORT", 3000))
+    except (ValueError, TypeError):
+        PORT = 3000
+    NEXUS_HOST = os.environ.get("NEXUS_HOST", "127.0.0.1")
 
 
 
@@ -8824,7 +8823,14 @@ if __name__ == '__main__':
 
 
 
-    NEXUS_HOST = os.environ.get('NEXUS_HOST', '127.0.0.1')
+    try:
+        from core.utils.startup_validator import execute_preflight_checks
+        from core.utils.config_validator import print_sanitized_config_summary
+        print_sanitized_config_summary()
+        execute_preflight_checks(NEXUS_HOST, PORT)
+    except Exception as e:
+        print(f"[NEXUS Startup Preflight] Note: {e}")
+
     print(f"[NEXUS Python Server] Starting Flask server on http://{NEXUS_HOST}:{PORT}")
     app.run(
         host=NEXUS_HOST,

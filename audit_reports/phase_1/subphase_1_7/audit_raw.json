@@ -1,0 +1,450 @@
+[
+  {
+    "package": "flask",
+    "version": "3.1.3",
+    "status": "PASS",
+    "advisories": []
+  },
+  {
+    "package": "flask-cors",
+    "version": "6.0.5",
+    "status": "PASS",
+    "advisories": []
+  },
+  {
+    "package": "requests",
+    "version": "2.34.2",
+    "status": "PASS",
+    "advisories": []
+  },
+  {
+    "package": "psutil",
+    "version": "7.2.2",
+    "status": "PASS",
+    "advisories": []
+  },
+  {
+    "package": "python-dotenv",
+    "version": "1.2.3",
+    "status": "PASS",
+    "advisories": []
+  },
+  {
+    "package": "google-genai",
+    "version": "2.25.0",
+    "status": "PASS",
+    "advisories": []
+  },
+  {
+    "package": "pydantic",
+    "version": "2.13.5",
+    "status": "PASS",
+    "advisories": []
+  },
+  {
+    "package": "urllib3",
+    "version": "2.7.0",
+    "status": "VULNERABLE",
+    "advisories": [
+      {
+        "id": "GHSA-8988-9cw3-xx77",
+        "summary": "urllib3: HTTPS proxy TLS configuration may be ignored or overridden",
+        "details": "## Impact\n\nurllib3 supports configuring TLS independently for an HTTPS proxy and the target server.\n\n`proxy_ssl_context`...",
+        "severity": "HIGH"
+      },
+      {
+        "id": "GHSA-gh4c-6fx4-qh6g",
+        "summary": "urllib3: Chunked Deflate streaming can enter an infinite loop",
+        "details": "### Impact\n\nurllib3's streaming API is designed for the efficient handling of large HTTP responses by reading content in...",
+        "severity": "MODERATE"
+      },
+      {
+        "id": "GHSA-vxq7-64xx-v4gw",
+        "summary": "urllib3: HTTPResponse.stream()/read_chunked() buffers an unbounded chunk-size line into memory",
+        "details": "## Impact\n\nurllib3's [streaming API](https://urllib3.readthedocs.io/en/2.7.0/advanced-usage.html#streaming-and-i-o) is d...",
+        "severity": "HIGH"
+      },
+      {
+        "id": "PYSEC-2026-4175",
+        "summary": "urllib3: HTTPS proxy TLS configuration may be ignored or overridden",
+        "details": "## Impact\n\nurllib3 supports configuring TLS independently for an HTTPS proxy and the target server.\n\n`proxy_ssl_context`...",
+        "severity": "UNKNOWN"
+      },
+      {
+        "id": "PYSEC-2026-4176",
+        "summary": "urllib3: Chunked Deflate streaming can enter an infinite loop",
+        "details": "### Impact\n\nurllib3's streaming API is designed for the efficient handling of large HTTP responses by reading content in...",
+        "severity": "UNKNOWN"
+      },
+      {
+        "id": "PYSEC-2026-4177",
+        "summary": "urllib3: HTTPResponse.stream()/read_chunked() buffers an unbounded chunk-size line into memory",
+        "details": "## Impact\n\nurllib3's [streaming API](https://urllib3.readthedocs.io/en/2.7.0/advanced-usage.html#streaming-and-i-o) is d...",
+        "severity": "UNKNOWN"
+      }
+    ]
+  },
+  {
+    "package": "schedule",
+    "version": "Not Installed",
+    "status": "NOT_INSTALLED",
+    "advisories": []
+  },
+  {
+    "package": "pypdf",
+    "version": "6.19.0",
+    "status": "VULNERABLE",
+    "advisories": [
+      {
+        "id": "GHSA-39mj-jf6j-2qj3",
+        "summary": "pypdf: Possible infinite loop when hitting EOF in standard xref table",
+        "details": "### Impact\n\nAn attacker who uses this vulnerability can craft a PDF which leads to an infinite loop. This requires an in...",
+        "severity": "MODERATE"
+      },
+      {
+        "id": "GHSA-5hx5-vpf9-5wcv",
+        "summary": "pypdf: Unvalidated JPEG image data loading",
+        "details": "### Impact\n\nAn attacker who uses this vulnerability can craft a PDF which leads to arbitrary image parsers being called....",
+        "severity": "LOW"
+      },
+      {
+        "id": "GHSA-6vvc-x485-93v7",
+        "summary": "pypdf: Possible long runtimes/large memory usage when retrieving form fields",
+        "details": "### Impact\n\nAn attacker who uses this vulnerability can craft a PDF which leads to large memory usage and/or long runtim...",
+        "severity": "MODERATE"
+      },
+      {
+        "id": "GHSA-7mh2-4gg2-979f",
+        "summary": "pypdf: Possible large memory usage for streams with multiple filters",
+        "details": "### Impact\n\nAn attacker who uses this vulnerability can craft a PDF which leads to large memory consumption. This requir...",
+        "severity": "MODERATE"
+      },
+      {
+        "id": "GHSA-9mx8-4j7g-633p",
+        "summary": "pypdf: Possible infinite loop when removing tree items",
+        "details": "### Impact\n\nAn attacker who uses this vulnerability can craft a PDF which leads to an infinite loop. This requires remov...",
+        "severity": "MODERATE"
+      },
+      {
+        "id": "GHSA-cgf9-327m-v77c",
+        "summary": "pypdf: Possible large memory usage when parsing content streams",
+        "details": "### Impact\n\nAn attacker who uses this vulnerability can craft a PDF which leads to large memory usage. This requires par...",
+        "severity": "MODERATE"
+      },
+      {
+        "id": "GHSA-f54x-cmq8-qg57",
+        "summary": "pypdf: Possible large memory usage when parsing arrays and dictionaries",
+        "details": "### Impact\n\nAn attacker who uses this vulnerability can craft a PDF which leads to large memory usage. This requires par...",
+        "severity": "MODERATE"
+      },
+      {
+        "id": "GHSA-qfv9-64jg-mh7p",
+        "summary": "pypdf: Possible infinite loop in PdfWriter.find_outline_item",
+        "details": "### Impact\n\nAn attacker who uses this vulnerability can craft a PDF which leads to an infinite loop. This requires calli...",
+        "severity": "MODERATE"
+      }
+    ]
+  },
+  {
+    "package": "python-docx",
+    "version": "1.2.0",
+    "status": "PASS",
+    "advisories": []
+  },
+  {
+    "package": "openpyxl",
+    "version": "3.1.5",
+    "status": "PASS",
+    "advisories": []
+  },
+  {
+    "package": "xlrd",
+    "version": "2.0.2",
+    "status": "PASS",
+    "advisories": []
+  },
+  {
+    "package": "pillow",
+    "version": "12.3.0",
+    "status": "VULNERABLE",
+    "advisories": [
+      {
+        "id": "GHSA-22hg-r758-rrw9",
+        "summary": "Pillow: Infinite loop in MIC n_frames when the embedded TIFF",
+        "details": "```\n============================================================================\nInfinite loop in MIC n_frames when the ...",
+        "severity": "HIGH"
+      },
+      {
+        "id": "GHSA-24rc-8hj2-v98c",
+        "summary": "Pillow: BMP RLE decoder memory-amplification DoS via unbounded delta escape / absolute mode",
+        "details": "## Summary\nBmpRleDecoder can be forced to allocate gigabytes of memory from a kilobyte-sized crafted BMP file via unboun...",
+        "severity": "MODERATE"
+      },
+      {
+        "id": "GHSA-254f-3936-288h",
+        "summary": "Pillow: PdfParser can recurse without limit in get_value() and linearize_page_tree()",
+        "details": "### Summary\n`PdfParser`'s `get_value()` can recurse without any limit and crash with an uncaught `RecursionError`. It is...",
+        "severity": "MODERATE"
+      },
+      {
+        "id": "GHSA-27h8-gf7j-v5hc",
+        "summary": "Pillow: NULL dereference in ImagingExpand via rank filters on zero-size images",
+        "details": "```\n============================================================================\nNULL dereference in ImagingExpand via r...",
+        "severity": "HIGH"
+      },
+      {
+        "id": "GHSA-332p-7hrc-92wf",
+        "summary": "Pillow: Heap buffer overflow in _tiffWriteProc when saving TIFF to BytesIO",
+        "details": "```\n============================================================================\nHeap buffer overflow in _tiffWriteProc ...",
+        "severity": "CRITICAL"
+      },
+      {
+        "id": "GHSA-3j72-p6qg-6xp7",
+        "summary": "Pillow: TarIO negative size field causes infinite CPU-spin loop",
+        "details": "### Summary\n`TarIO.__init__` does not check that a tar header's size field is positive. A crafted header with a negative...",
+        "severity": "HIGH"
+      },
+      {
+        "id": "GHSA-4558-3h8r-v8xp",
+        "summary": "Pillow: P;2L and P;4L decoders may read 1 to 3 bytes past the passed buffer size",
+        "details": "### Summary\n\nOn `main`, even with the guard in #9725, it's possible to have these decoders read 1 to 3 bytes past the en...",
+        "severity": "MODERATE"
+      },
+      {
+        "id": "GHSA-462x-pgg6-55fp",
+        "summary": "Pillow tiled-TIFF decoder reads past tile buffer in copy4 (Unpack.c:1290)",
+        "details": "### Summary\n\nPillow's libImaging `_decodeTile` decoder, used to decode tiled TIFF images, allocates a per-tile buffer us...",
+        "severity": "MODERATE"
+      },
+      {
+        "id": "GHSA-4rm8-3hmm-39fg",
+        "summary": "Pillow: Reachable undefined behavior in native integer operations, potentially leading to denial of service or logic integrity compromise",
+        "details": "### Summary\nAffected Object and Source\n\nPackage: Pillow 12.3.0\nSource: PyPI sdist pillow-12.3.0.tar.gz\nSHA-256: 3b8182a7...",
+        "severity": "MODERATE"
+      },
+      {
+        "id": "GHSA-4rr5-89j8-mwwm",
+        "summary": "Pillow: Heap use-after-free when encoding TIFF to an in-memory buffer",
+        "details": "### Summary\nSaving an image as TIFF to an in-memory buffer can trigger a heap use-after-free if libtiff rejects a tag at...",
+        "severity": "MODERATE"
+      },
+      {
+        "id": "GHSA-58r4-6rv3-gfh8",
+        "summary": "Pillow: Out-of-bounds access in _imagingmorph on a zero-width image",
+        "details": "### Summary\nA PPM or PGM file can declare a width of 0, which Pillow accepts, producing an image of size `(0, N)`. Passi...",
+        "severity": "HIGH"
+      },
+      {
+        "id": "GHSA-5xm2-6676-qcp9",
+        "summary": "Pillow: APNG background disposal allocates full canvas before decompression bomb check",
+        "details": "```\n============================================================================\nAPNG background disposal allocates full...",
+        "severity": "HIGH"
+      },
+      {
+        "id": "GHSA-65qm-jvmh-6pqg",
+        "summary": "Pillow: GIF seek keeps rejected size after DecompressionBombError, allowing DoS",
+        "details": "```\n============================================================================\nGIF seek keeps rejected size after Deco...",
+        "severity": "HIGH"
+      },
+      {
+        "id": "GHSA-74r2-7ff9-mjj2",
+        "summary": "Pillow: Quadratic GIF comment concatenation allows DoS in Image.open()",
+        "details": "```\n============================================================================\nQuadratic GIF comment concatenation all...",
+        "severity": "MODERATE"
+      },
+      {
+        "id": "GHSA-78g4-xqwv-q3g8",
+        "summary": "Pillow: Bundled libopenjp2 2.5.4 in all wheels since 11.1.0 carries OSV-2025-219 heap-buffer-overflow write reachable from Image.open().load()",
+        "details": "### Summary\n\nEvery Pillow wheel from 11.1.0 onward bundles a libopenjp2 containing a heap-buffer-overflow **write** that...",
+        "severity": "HIGH"
+      },
+      {
+        "id": "GHSA-7mwm-ghpf-9vrm",
+        "summary": "Pillow: Double free in ImagingScaleAffine on calloc failure via Image.transform",
+        "details": "```\n============================================================================\nDouble free in ImagingScaleAffine on ca...",
+        "severity": "HIGH"
+      },
+      {
+        "id": "GHSA-8g5g-8vmr-9782",
+        "summary": "Pillow: Heap buffer overflow in ImagingJpegDecode",
+        "details": "## Summary\n\n`JpegImageFile.draft()` \u2014 which `Image.thumbnail()` calls automatically \u2014 requests 1/2, 1/4 or 1/8 scaled JP...",
+        "severity": "CRITICAL"
+      },
+      {
+        "id": "GHSA-9v9v-9qvf-h2hj",
+        "summary": "Pillow: Heap over-read in WMF/EMF rendering via 16-bit dimension truncation (Windows builds)",
+        "details": "### Summary\nOn Windows builds, Pillow stores EMF and WMF image dimensions without a range check and passes them to the n...",
+        "severity": "HIGH"
+      },
+      {
+        "id": "GHSA-c6hw-5grf-ff96",
+        "summary": "Pillow: OOB read in TiffDecode.c tile and RGBA paths leaks heap memory into pixels",
+        "details": "```\n============================================================================\nOOB read in TiffDecode.c tile and RGBA ...",
+        "severity": "HIGH"
+      },
+      {
+        "id": "GHSA-cp9v-662q-vvx9",
+        "summary": "Pillow: NULL pointer dereference in Image.merge via an unvalidated band 0",
+        "details": "### Summary\n`Image.merge()` checks the mode of every input band except band 0. If band 0 is a single-band `I` or `F` ima...",
+        "severity": "HIGH"
+      },
+      {
+        "id": "GHSA-f2g6-542v-9j58",
+        "summary": "Pillow: Infinite loop in PdfParser.rewrite_pages on page tree Parent cycle",
+        "details": "```\n============================================================================\nInfinite loop in PdfParser.rewrite_page...",
+        "severity": "HIGH"
+      },
+      {
+        "id": "GHSA-fc9g-5qg7-mf45",
+        "summary": "Pillow: Quadratic GIF comment copying during save",
+        "details": "On Pillow 12.3.0 and upstream `main` (`ad277e2761b489681e71b51e91367d46b0ceabb9`), a GIF with a long comment makes `_get...",
+        "severity": "MODERATE"
+      },
+      {
+        "id": "GHSA-g4qv-2jxx-769h",
+        "summary": "Pillow: PNG eXIf chunk makes EXIF parsing run in quadratic time",
+        "details": "### Summary\n  A PNG file with a large eXIf chunk full of repeated 6-byte markers makes Pillow's EXIF parser take seconds...",
+        "severity": "HIGH"
+      },
+      {
+        "id": "GHSA-g7cr-3p24-7wf7",
+        "summary": "Pillow: Heap buffer overflow writing JPEG comment after ICC profile fills buffer",
+        "details": "```\n============================================================================\nHeap buffer overflow writing JPEG comme...",
+        "severity": "HIGH"
+      },
+      {
+        "id": "GHSA-g842-9rc4-69pw",
+        "summary": "Pillow: Decompression bomb check bypass in SpiderImagePlugin.seek() leads to unbounded allocation DoS",
+        "details": "## Summary\nSpiderImagePlugin's seek() bypasses the decompression bomb check, allowing a tiny (<1KB) crafted SPIDER stack...",
+        "severity": "HIGH"
+      },
+      {
+        "id": "GHSA-gg2r-wvfm-q9rx",
+        "summary": "Pillow: MSP RLE decoder expands a tiny file into unbounded memory",
+        "details": "### Summary\nThe MSP RLE decoder expands run-length data into an in-memory buffer with no cap tied to the declared image ...",
+        "severity": "HIGH"
+      },
+      {
+        "id": "GHSA-j4m9-6w36-pw47",
+        "summary": "Pillow: Invalid free in FreeType glyph rendering when a stroker is active",
+        "details": "### Summary\nWhen text is drawn with a non-zero stroke width, Pillow creates a FreeType stroker and then loads each glyph...",
+        "severity": "HIGH"
+      },
+      {
+        "id": "GHSA-jg86-v3jv-hrpm",
+        "summary": "Pillow: Quadratic-time DoS in PDF save_all (PdfParser.next_object_id)",
+        "details": "```\n============================================================================\nQuadratic-time DoS in PDF save_all (Pdf...",
+        "severity": "HIGH"
+      },
+      {
+        "id": "GHSA-mrfp-p49p-3hf2",
+        "summary": "Pillow PDF append accepts malformed shared page-tree DAG causing resource exhaustion",
+        "details": "### Summary\nPillow's documented PDF append path can spend disproportionate CPU time on a compact malformed PDF page tree...",
+        "severity": "HIGH"
+      },
+      {
+        "id": "GHSA-p4wg-p73j-c528",
+        "summary": "Pillow: Unbounded recursion parsing a PDF page tree or trailer chain (incomplete fix for CVE-2026-42310)",
+        "details": "### Summary\nWhen an application appends to an existing PDF with `Image.save(..., format=\"PDF\", append=True)`, Pillow par...",
+        "severity": "HIGH"
+      },
+      {
+        "id": "GHSA-p8hx-v2p6-rp84",
+        "summary": "Pillow: Decompression-bomb protection bypass via multi-frame seek() in MPO and DCX (MpoImageFile.seek / DcxImageFile.seek)",
+        "details": "### Summary\nPillow's decompression-bomb protection (`Image._decompression_bomb_check`, gated by `Image.MAX_IMAGE_PIXELS`...",
+        "severity": "MODERATE"
+      },
+      {
+        "id": "GHSA-pchr-8j38-3x4p",
+        "summary": "Pillow: TIFF encoder ColorMap plane-size mismatch causes a heap out-of-bounds read",
+        "details": "## Summary\n\nA small attacker-supplied TIFF can be opened and loaded normally, then reach an out-of-bounds read when an a...",
+        "severity": "HIGH"
+      },
+      {
+        "id": "GHSA-q45j-58j2-45rg",
+        "summary": "Pillow: TiffDecode returns uninitialized memory as pixels for short JPEG strips",
+        "details": "```\n============================================================================\nTiffDecode returns uninitialized memory...",
+        "severity": "HIGH"
+      },
+      {
+        "id": "GHSA-rfgq-q3w2-pmv2",
+        "summary": "Pillow: Image.quantize() with empty palette leaks uninitialized stack memory",
+        "details": "```\n============================================================================\nImage.quantize() with empty palette lea...",
+        "severity": "MODERATE"
+      },
+      {
+        "id": "GHSA-v9pv-5gc8-w2m6",
+        "summary": "Pillow multi-frame loaders can reuse stale native image storage after mode transitions",
+        "details": "### Summary\nPillow multi-frame image loaders can retain native `ImagingCore` storage allocated for one frame while chang...",
+        "severity": "CRITICAL"
+      },
+      {
+        "id": "GHSA-vx6w-vv9f-6gvg",
+        "summary": "Pillow: EPS load(scale) lets Ghostscript render past the decompression bomb limit",
+        "details": "```\n============================================================================\nEPS load(scale) lets Ghostscript render...",
+        "severity": "MODERATE"
+      },
+      {
+        "id": "GHSA-w889-685w-c8fh",
+        "summary": "Pillow: Argument Injection in Ghostscript call, potentially leading into RCE",
+        "details": "### Summary\n`PIL.EpsImagePlugin.Ghostscript()` builds the Ghostscript command line using the input file path (`fp.name`)...",
+        "severity": "CRITICAL"
+      },
+      {
+        "id": "GHSA-xgh8-jp6q-p5x8",
+        "summary": "Pillow: ReDoS in XbmImagePlugin: 512-byte file stalls Image.open() for minutes",
+        "details": "```\n============================================================================\nReDoS in XbmImagePlugin: 512-byte file ...",
+        "severity": "MODERATE"
+      },
+      {
+        "id": "GHSA-xvh5-g6gv-559v",
+        "summary": " Pillow: Memory disclosure and segfault in libtiff encoder via crafted TIFF tags",
+        "details": "```\n============================================================================\nMemory disclosure and segfault in libti...",
+        "severity": "HIGH"
+      }
+    ]
+  },
+  {
+    "package": "psycopg",
+    "version": "3.3.5",
+    "status": "PASS",
+    "advisories": []
+  },
+  {
+    "package": "psycopg-binary",
+    "version": "3.3.5",
+    "status": "PASS",
+    "advisories": []
+  },
+  {
+    "package": "werkzeug",
+    "version": "3.1.8",
+    "status": "VULNERABLE",
+    "advisories": [
+      {
+        "id": "GHSA-g6x2-hccm-hh4m",
+        "summary": "Werkzeug safe_join() allows Windows special device names",
+        "details": "Werkzeug's `safe_join` function allows Windows device names as filenames when they have an empty ADS marker on NTFS.\n\nTh...",
+        "severity": "MODERATE"
+      },
+      {
+        "id": "PYSEC-2026-4312",
+        "summary": "Werkzeug safe_join() allows Windows special device names",
+        "details": "Werkzeug's `safe_join` function allows Windows device names as filenames when they have an empty ADS marker on NTFS.\n\nTh...",
+        "severity": "UNKNOWN"
+      }
+    ]
+  },
+  {
+    "package": "jinja2",
+    "version": "3.1.6",
+    "status": "PASS",
+    "advisories": []
+  },
+  {
+    "package": "cryptography",
+    "version": "50.0.1",
+    "status": "PASS",
+    "advisories": []
+  }
+]

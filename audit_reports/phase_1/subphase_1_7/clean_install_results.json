@@ -1,0 +1,13 @@
+{
+  "sandbox": "C:\\Users\\balaj\\AppData\\Local\\Temp\\nexus_clean_env_1_dluf35",
+  "steps": {
+    "manifest_integrity": "PASS",
+    "importability": "PASS",
+    "isolated_startup": "PASS",
+    "auth_readiness": "PASS",
+    "frontend_delivery": "PASS",
+    "graceful_shutdown": "PASS",
+    "repeatable_startup": "PASS"
+  },
+  "status": "PASS"
+}

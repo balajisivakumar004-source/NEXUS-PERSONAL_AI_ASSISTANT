@@ -1,23 +1,12 @@
 {
-  "name": "ultron-ai-core",
-  "version": "1.0.0",
-  "description": "Modular AI core for personal assistant Ultron.",
-  "main": "server/server.py",
+  "name": "nexus-ai-workstation",
+  "version": "2.4.0",
+  "description": "NEXUS Jarvis-Style AI Workstation Assistant & Security Intelligence System - Frontend HUD Assets",
+  "private": true,
   "scripts": {
-    "build": "echo 'Build complete'",
-    "dev": "python server/server.py",
+    "build": "node scripts/validate_frontend.js",
+    "test": "node scripts/test_frontend.js",
     "start": "python server/server.py",
-    "test": "node test_brain.js"
-  },
-  "dependencies": {
-    "@anthropic-ai/sdk": "^0.20.0",
-    "acorn": "^8.18.0",
-    "cors": "^2.8.5",
-    "dotenv": "^16.4.5",
-    "express": "^4.18.2",
-    "mammoth": "^1.12.0",
-    "pdf-parse": "^2.4.5",
-    "tesseract.js": "^7.0.0",
-    "ws": "^8.21.1"
+    "dev": "python server/server.py"
   }
 }

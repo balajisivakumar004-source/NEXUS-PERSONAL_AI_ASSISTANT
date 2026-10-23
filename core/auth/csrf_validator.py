@@ -1,4 +1,5 @@
 """
+core/auth/csrf_validator.py
 NEXUS Authentication: CSRF, Origin & Host Header Validator.
 Defends against Cross-Site Request Forgery (CSRF), DNS Rebinding,
 and Cross-Origin Information Leakage for local services.
@@ -18,26 +19,45 @@ ALLOWED_HOSTS = {
     "127.0.0.1:8080",
     "localhost",
     "127.0.0.1",
+    "::1",
+    "[::1]"
 }
 
 ALLOWED_ORIGIN_PREFIXES = [
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:8080",
-    "http://127.0.0.1:8080",
+    "http://localhost",
+    "http://127.0.0.1",
+    "https://localhost",
+    "https://127.0.0.1"
 ]
 
 
 def validate_host_header(host_header: Optional[str]) -> bool:
     """
     Validates Host header to defend against DNS rebinding attacks.
+    Ensures the host is localhost, 127.0.0.1, or ::1 on any valid TCP port.
     """
     if not host_header:
         return False
     clean_host = host_header.strip().lower()
-    return clean_host in ALLOWED_HOSTS
+    if clean_host in ALLOWED_HOSTS:
+        return True
+
+    # Split host and optional port
+    if ":" in clean_host:
+        parts = clean_host.rsplit(":", 1)
+        host_part = parts[0]
+        port_part = parts[1]
+        if host_part in ("localhost", "127.0.0.1", "::1", "[::1]"):
+            try:
+                p = int(port_part)
+                return 1 <= p <= 65535
+            except ValueError:
+                return False
+    else:
+        if clean_host in ("localhost", "127.0.0.1", "::1", "[::1]"):
+            return True
+
+    return False
 
 
 def validate_origin(origin_header: Optional[str], referer_header: Optional[str]) -> bool:
@@ -51,7 +71,17 @@ def validate_origin(origin_header: Optional[str], referer_header: Optional[str])
         return True  # Non-browser client
     
     clean_target = target.strip()
-    return any(clean_target.startswith(prefix) for prefix in ALLOWED_ORIGIN_PREFIXES)
+    if any(clean_target.startswith(prefix) for prefix in ALLOWED_ORIGIN_PREFIXES):
+        return True
+
+    try:
+        parsed = urlparse(clean_target)
+        if parsed.scheme in ("http", "https") and parsed.hostname in ("localhost", "127.0.0.1", "::1"):
+            return True
+    except Exception:
+        pass
+
+    return False
 
 
 def validate_csrf_token(provided_token: Optional[str], expected_token: Optional[str]) -> bool:
