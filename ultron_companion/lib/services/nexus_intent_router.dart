@@ -8,6 +8,7 @@ enum NexusIntentType {
   combinedTask,
   sleepCommand,
   wakeGreeting,
+  mapsPlaces,
 }
 
 class NexusIntentResult {
@@ -27,6 +28,7 @@ class NexusIntentResult {
     this.actionParams = const {},
   });
 }
+
 
 class NexusIntentRouter {
   /// Master Intent Router: Evaluates user input and routes to the optimal execution layer
@@ -76,7 +78,26 @@ class NexusIntentRouter {
       }
     }
 
+    // 0.8 Maps & Places Detection
+    final bool isMapsRequest = lowerText.contains('near me') ||
+        lowerText.contains('nearby') ||
+        lowerText.contains('nearest') ||
+        lowerText.contains('closest') ||
+        lowerText.contains('around me') ||
+        lowerText.contains('directions to') ||
+        ((lowerText.contains(' in ') || lowerText.contains(' at ')) && (lowerText.contains('cafe') || lowerText.contains('coffee') || lowerText.contains('restaurant') || lowerText.contains('hospital') || lowerText.contains('pharmacy') || lowerText.contains('petrol') || lowerText.contains('atm') || lowerText.contains('hotel')));
+
+    if (isMapsRequest) {
+      return NexusIntentResult(
+        type: NexusIntentType.mapsPlaces,
+        primaryQuery: cleanText,
+        actionType: 'SEARCH_MAPS_PLACES',
+        actionTarget: 'maps',
+      );
+    }
+
     // 1. Combined Request Detection (e.g. "Check the latest news about Chennai and then open WhatsApp")
+
     final bool hasCombinedKeyword = lowerText.contains('and then open') ||
         lowerText.contains('and open') ||
         lowerText.contains('then open');

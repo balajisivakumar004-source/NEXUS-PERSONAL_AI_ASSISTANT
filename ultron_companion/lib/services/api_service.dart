@@ -139,14 +139,43 @@ class ApiService {
     return await _getLocalHistory(sessionId);
   }
 
-  static String defaultApiKey = '';
-
   Future<String> _generateGeminiResponse(String text, {List<Message>? conversationHistory}) async {
+    // 1. If paired with NEXUS Backend, route through centralized backend LLM provider
+    try {
+      final ip = await _authService.getPairedIp();
+      final port = await _authService.getPairedPort();
+      if (ip != null && port != null) {
+        final backendUrl = Uri.parse('http://$ip:$port/api/chat');
+        final historyPayload = (conversationHistory ?? []).map((m) => {
+          'role': m.sender == 'user' ? 'user' : 'assistant',
+          'content': m.content
+        }).toList();
+        historyPayload.add({'role': 'user', 'content': text});
+
+        final response = await http.post(
+          backendUrl,
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'message': text,
+            'messages': historyPayload,
+            'page': 'chat'
+          }),
+        ).timeout(const Duration(seconds: 12));
+
+        if (response.statusCode == 200) {
+          final data = jsonDecode(response.body);
+          final reply = data['reply'] ?? data['response'] ?? '';
+          if (reply.toString().isNotEmpty) {
+            return reply.toString();
+          }
+        }
+      }
+    } catch (_) {
+      // Fallback to standalone client if backend is temporarily unreachable
+    }
+
     final prefs = await SharedPreferences.getInstance();
     String key = (prefs.getString('gemini_api_key') ?? '').trim();
-    if (key.isEmpty && defaultApiKey.trim().isNotEmpty) {
-      key = defaultApiKey.trim();
-    }
     
     final List<Map<String, dynamic>> contents = [];
     
@@ -169,11 +198,12 @@ class ApiService {
 
     if (key.isNotEmpty) {
       final modelsToTry = [
-        'gemini-3.6-flash',
-        'gemini-3.5-flash',
-        'gemini-3.7-flash',
+        'gemma-4-26b-a4b-it',
+        'gemini-flash-lite-latest',
         'gemini-flash-latest',
-        'gemini-2.0-flash'
+        'gemini-2.5-flash',
+        'gemini-2.0-flash',
+        'gemini-1.5-flash'
       ];
 
       for (final model in modelsToTry) {
@@ -191,7 +221,7 @@ class ApiService {
               'contents': contents,
               'generationConfig': {
                 'temperature': 0.7,
-                'maxOutputTokens': 1024,
+                'maxOutputTokens': 2048,
               }
             }),
           ).timeout(const Duration(seconds: 12));
@@ -243,7 +273,13 @@ class ApiService {
     throw Exception("API Key is missing or invalid! Tap Settings ⚙️ to save your Gemini API Key, or paste it here in chat.");
   }
 
-  Future<Map<String, dynamic>> sendMessage(String text, String messageId, {String sessionId = 'default_session', List<Message>? conversationHistory}) async {
+  Future<Map<String, dynamic>> sendMessage(
+    String text,
+    String messageId, {
+    String sessionId = 'default_session',
+    List<Message>? conversationHistory,
+    String? ocrText,
+  }) async {
     // Auto-detect if user pasted Gemini API Key directly in chat
     if (text.startsWith('AIzaSy') && text.length > 25) {
       final prefs = await SharedPreferences.getInstance();
@@ -381,6 +417,65 @@ class ApiService {
       } else if (!searchResult.success && searchResult.error != null && searchResult.error!.contains('not configured')) {
         // Fallback notice if Tavily key is missing for explicit search query
         promptToProcess = "$text\n\nNote: Real-time search key is missing. Answer with existing knowledge if possible or inform user.";
+      }
+    }
+
+    // 2. OCR Context: If an image with OCR extracted text was attached
+    if (ocrText != null && ocrText.isNotEmpty) {
+      if (ocrText == '[NO_TEXT_FOUND]') {
+        final isDirectRead = text.isEmpty ||
+            RegExp(r'^(?:what\s+does\s+this\s+(?:image|picture)\s+say|read\s+(?:this\s+)?(?:image|text)|can\s+you\s+read\s+this|what\s+is\s+written)', caseSensitive: false).hasMatch(text);
+        if (isDirectRead) {
+          final noTextReply = "I couldn't find any readable text in that image.";
+          final aiMsg = Message(
+            id: 'msg-ai-${DateTime.now().millisecondsSinceEpoch}',
+            conversationId: sessionId,
+            userId: 'nexus_ai',
+            deviceId: 'phone',
+            sender: 'assistant',
+            content: noTextReply,
+            timestamp: DateTime.now().millisecondsSinceEpoch,
+            messageType: 'text',
+            syncStatus: 'completed',
+          );
+          final current = await _getLocalHistory(sessionId);
+          current.add(userMsg);
+          current.add(aiMsg);
+          await _saveLocalHistory(sessionId, current);
+          return {'reply': noTextReply, 'status': 'success', 'messageId': messageId};
+        }
+      } else {
+        final isDirectRead = text.isEmpty ||
+            RegExp(r'^(?:what\s+does\s+this\s+(?:image|picture)\s+say|read\s+(?:this\s+)?(?:image|text)|extract\s+(?:the\s+)?text|can\s+you\s+read\s+this|what\s+is\s+written)', caseSensitive: false).hasMatch(text);
+        if (isDirectRead && ocrText.split('\n').length <= 2 && ocrText.length < 120) {
+          final directReply = "The image says: $ocrText";
+          final aiMsg = Message(
+            id: 'msg-ai-${DateTime.now().millisecondsSinceEpoch}',
+            conversationId: sessionId,
+            userId: 'nexus_ai',
+            deviceId: 'phone',
+            sender: 'assistant',
+            content: directReply,
+            timestamp: DateTime.now().millisecondsSinceEpoch,
+            messageType: 'text',
+            syncStatus: 'completed',
+          );
+          final current = await _getLocalHistory(sessionId);
+          current.add(userMsg);
+          current.add(aiMsg);
+          await _saveLocalHistory(sessionId, current);
+          return {'reply': directReply, 'status': 'success', 'messageId': messageId};
+        }
+
+        final StringBuffer ocrContext = StringBuffer();
+        ocrContext.writeln("[OCR EXTRACTED TEXT FROM ATTACHED IMAGE]");
+        ocrContext.writeln(ocrText);
+        ocrContext.writeln("\nUSER QUESTION: ${text.isNotEmpty ? text : 'What does this image say?'}");
+        ocrContext.writeln("\nInstructions for NEXUS AI:");
+        ocrContext.writeln("- Answer the user's question directly based STRICTLY on the OCR extracted text above.");
+        ocrContext.writeln("- STYLE: Short, soft, conversational, natural, and direct (1-2 sentences).");
+        ocrContext.writeln("- Do NOT give long explanations unless the user specifically asks for detailed breakdowns.");
+        promptToProcess = ocrContext.toString();
       }
     }
 

@@ -9,6 +9,8 @@ class BrainManager:
     def __init__(self):
         self.provider = os.environ.get('LLM_PROVIDER', 'ollama').lower()
         self.ollama_online = False
+        from core.memory.memory_manager import memory_manager
+        self.memory = memory_manager
 
     def get_gemini_api_key(self):
         key = os.environ.get('GEMINI_API_KEY') or os.environ.get('LLM_API_KEY') or ""
@@ -66,8 +68,19 @@ class BrainManager:
         if not msg:
             return None
 
+        # Route time-sensitive / current leadership / real-time facts strictly to research engine
+        from core.research.query_optimizer import QueryOptimizer
+        if message and QueryOptimizer.is_freshness_required(message, history=messages):
+            return None
+
         def has_word(pattern):
             return bool(re.search(pattern, msg))
+
+        # Stop / cancel commands (when idle)
+        if re.search(r'^(stop(\s+it)?|cancel|halt|abort|stand\s+down|stop\s+talking|be\s+quiet|shut\s+up)[\s!\.]*$', msg):
+            return "Standing by. Operations halted. What would you like to do next?"
+
+
 
         # Key technology & factual lookups (static facts only)
         if has_word(r'\b(who created python|who made python|who invented python|who developed python)\b'):
@@ -103,7 +116,8 @@ class BrainManager:
     def generate_offline_friendly_response(self, message, messages=None):
         from core.research.query_optimizer import QueryOptimizer
         if message and QueryOptimizer.is_freshness_required(message):
-            return "Live web search is temporarily unavailable. I couldn't verify current real-time information."
+            verification_date = time.strftime('%B %d, %Y')
+            return f"Real-time web verification is currently unavailable (network or search offline as of {verification_date}). Unable to independently verify current officeholders or real-time information with authoritative primary sources. Please consult official government gazettes or authoritative records directly."
 
         factual_reply = self.get_instant_factual_reply(message, messages=messages)
         if factual_reply:
@@ -117,6 +131,9 @@ class BrainManager:
         def has_word(pattern):
             return bool(re.search(pattern, msg))
 
+        if re.search(r'^(stop(\s+it)?|cancel|halt|abort|stand\s+down|stop\s+talking|be\s+quiet|shut\s+up)[\s!\.]*$', msg):
+            return "Standing by. Operations halted. What would you like to do next?"
+
         # Greetings (exact words/phrases)
         if has_word(r'\b(are you there|you there|are you here|you here|there\?)\b'):
             return "Yep, I'm here. 😊"
@@ -124,7 +141,7 @@ class BrainManager:
         if has_word(r'\b(how are you|how r u|how are u|how\'s it going|hows it going)\b'):
             return "I'm doing good, bro. Ready to help 😊"
 
-        if has_word(r'\b(hi|hello|hey|hola|vanakkam|namaste|whats up|sup)\b') or msg in ["yo", "oi"]:
+        if re.search(r'^(?:(?:good\s+)?(?:morning|afternoon|evening)|hi|hello|hey|hola|vanakkam|namaste|whats\s+up|sup|yo|oi)(\s+(?:nexus|assistant|bro|buddy|sir|there))?[\s!.]*$', msg):
             return "Hey! Ready to help. What's on your mind? 😊"
 
         # Factual shortcuts
@@ -156,16 +173,17 @@ class BrainManager:
         if re.search(r'^(thanks|thank you|thank u|nandri|romba nandri|thx|thanks a lot)(\s+(nexus|bro|buddy|sir))?[\s!.]*$', msg):
             return "You're welcome! Anytime, bro."
 
-        if has_word(r'\b(good morning|kaalai vanakkam)\b'):
+        if re.search(r'^(good morning|kaalai vanakkam)(\s+(nexus|bro|buddy|sir))?[\s!.]*$', msg):
             return "Good morning! Hope you have a great day ahead. What shall we work on?"
 
-        if has_word(r'\b(good night|sweet dreams|iravu vanakkam)\b'):
+        if re.search(r'^(good night|sweet dreams|iravu vanakkam)(\s+(nexus|bro|buddy|sir))?[\s!.]*$', msg):
             return "Good night! Sleep well and see you tomorrow."
 
-        if has_word(r'\b(bye|see you|tata|catch you later)\b'):
+        if re.search(r'^(bye|see you|tata|catch you later)(\s+(nexus|bro|buddy|sir))?[\s!.]*$', msg):
             return "See you later! Ping me whenever you need me."
 
-        return "I'm right here with you! Tell me what you need, and I'll get it done straight away."
+        # Transparently disclose service unavailability instead of returning an unrelated generic greeting
+        return "I am currently unable to process your request because AI services are unavailable or offline. Please check your network connection or API configuration."
 
     def is_refusal_response(self, text):
         if not text or not isinstance(text, str):
@@ -206,7 +224,7 @@ class BrainManager:
     def process_query(self, query: str) -> str:
         return self.generate_chat_response([{"role": "user", "content": query}])
 
-    def generate_chat_response(self, messages, on_chunk=None, on_thought=None, page='home', provider=None, allow_search=True):
+    def generate_chat_response(self, messages, on_chunk=None, on_thought=None, page='home', provider=None, allow_search=True, session_id="default_session"):
         target_page = (page or 'home').lower()
         target_provider = (provider or '').lower()
         last_user_msg = next((m.get('content', '') for m in reversed(messages) if m.get('role') == 'user'), '')
@@ -338,6 +356,15 @@ class BrainManager:
             "3. No Unnecessary Fluff: If an answer can be given in one or two sentences, do that. Never include unsolicited bullet lists, long introductions, or repetitive conclusions like 'In conclusion...'. Answer the actual question first."
         )
 
+        # Inject session preferences & user context if available
+        if hasattr(self, 'memory') and self.memory:
+            try:
+                mem_ctx = self.memory.format_memory_context(session_id=session_id, query=last_user_msg)
+                if mem_ctx:
+                    system_instruction += f"\n\n{mem_ctx}"
+            except Exception as mem_err:
+                print(f"[brain_manager.py] Memory context formatting note: {mem_err}")
+
         route_box = [{"status": "error"}]
         def _run_router():
             try:
@@ -353,7 +380,8 @@ class BrainManager:
 
         router_th = threading.Thread(target=_run_router, daemon=True)
         router_th.start()
-        router_th.join(timeout=3.0)
+        chat_timeout = float(os.environ.get("NEXUS_CHAT_TIMEOUT", "20.0"))
+        router_th.join(timeout=chat_timeout)
         route_res = route_box[0]
 
         if route_res.get("status") == "success" and route_res.get("reply"):

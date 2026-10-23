@@ -66,6 +66,10 @@ _processed_requests = {}
 
 _processed_requests_lock = threading.Lock()
 
+# Thread-safe cancellation registry for in-flight chat requests
+_canceled_chat_requests = set()
+_canceled_chat_requests_lock = threading.Lock()
+
 
 
 def _clean_expired_requests():
@@ -281,7 +285,23 @@ def enforce_security_and_auth():
     if request.path in PUBLIC_PATHS:
         return None
 
-    # 4. Static Asset Requests
+    # 4. Sensitive Path Protection & Static Asset Requests (Sub-Phase 1.6 Hardened)
+    norm_path = os.path.normpath(request.path).replace('\\', '/').lower().lstrip('/')
+    FORBIDDEN_PATH_PREFIXES = (
+        "data", "server", "core", "ai", "scripts", "tests", "audit_reports",
+        "services", "backups", "task_router", "research_agent", ".env", ".git", ".vscode", ".gemini"
+    )
+    FORBIDDEN_PATH_EXTS = (
+        ".py", ".pyc", ".pyo", ".db", ".sqlite", ".sqlite3", ".wal", ".shm",
+        ".json", ".log", ".key", ".pem", ".cert", ".pfx", ".docx", ".pdf", ".bak", ".tmp"
+    )
+    if any(norm_path == p or norm_path.startswith(f"{p}/") for p in FORBIDDEN_PATH_PREFIXES):
+        return jsonify({"success": False, "error": "Access forbidden: protected storage path", "code": 403}), 403
+    if any(norm_path.endswith(ext) for ext in FORBIDDEN_PATH_EXTS):
+        return jsonify({"success": False, "error": "Access forbidden: sensitive file type", "code": 403}), 403
+    if "bootstrap_token" in norm_path or "user_credentials" in norm_path or ".." in norm_path:
+        return jsonify({"success": False, "error": "Access forbidden: sensitive credential or traversal path", "code": 403}), 403
+
     if not request.path.startswith("/api/"):
         return None
 
@@ -4516,6 +4536,30 @@ def save_assistant_to_postgres(
 
 
 
+@app.route('/api/chat/cancel', methods=['POST'])
+def cancel_chat_request():
+    try:
+        data = request.json or {}
+        req_id = data.get('requestId') or data.get('request_id')
+        if not req_id:
+            return jsonify({'error': 'Missing requestId parameter.'}), 400
+
+        with _canceled_chat_requests_lock:
+            _canceled_chat_requests.add(req_id)
+            if len(_canceled_chat_requests) > 2000:
+                _canceled_chat_requests.clear()
+
+        print(f'[CHAT CANCEL] Registered cancellation for requestId: {req_id}')
+        return jsonify({
+            'success': True,
+            'status': 'canceled',
+            'requestId': req_id
+        }), 200
+    except Exception as e:
+        print(f'[server.py] Cancel chat error: {e}')
+        return jsonify({'error': str(e)}), 500
+
+
 @app.route(
 
     '/api/ultron',
@@ -4764,8 +4808,18 @@ def process_chat():
 
         _clean_expired_requests()
 
-        with _processed_requests_lock:
+        with _canceled_chat_requests_lock:
+            if req_id in _canceled_chat_requests:
+                print(f'[CHAT CANCEL] requestId={req_id} was pre-canceled by operator. Aborting execution.')
+                return jsonify({
+                    'status': 'canceled',
+                    'reply': 'Operation halted by operator. Standing by.',
+                    'requestId': req_id,
+                    'userMessageId': user_msg_id,
+                    'assistantMessageId': assistant_msg_id
+                }), 200
 
+        with _processed_requests_lock:
             if req_id in _processed_requests:
 
                 cached_data = _processed_requests[req_id].get("response")
@@ -4795,6 +4849,25 @@ def process_chat():
             }), 400
 
 
+
+                # Security Guard: Prevent accidental credentials/usernames from being stored in chat or forwarded to AI
+        clean_text_check = (message or "").strip()
+        lower_text_check = clean_text_check.lower()
+        if lower_text_check in ["nexus_admin", "admin"] or (len(clean_text_check) == 64 and all(c in "0123456789abcdefABCDEF" for c in clean_text_check)):
+            print(f"[CHAT SECURITY] Blocked accidental submission of authentication credential/username: {req_id}")
+            response_payload = {
+                "reply": "Operator session verified. What would you like NEXUS to do?",
+                "action": None,
+                "places": None,
+                "status": "success",
+                "actionId": None,
+                "routingResult": {"route": "system_guard"},
+                "conversationId": conversation_id,
+                "requestId": req_id,
+                "userMessageId": user_msg_id,
+                "assistantMessageId": assistant_msg_id
+            }
+            return jsonify(response_payload)
 
         display_msg = (
 
@@ -4974,7 +5047,7 @@ def process_chat():
 
                 "reply",
 
-                "Hey! How can I help you?"
+                "Standing by. Operations halted. How can NEXUS assist you?"
 
             )
 
@@ -5015,6 +5088,20 @@ def process_chat():
 
 
         # -----------------------------------------------------
+
+        # Check if request was canceled during AI processing
+        with _canceled_chat_requests_lock:
+            is_req_canceled = req_id in _canceled_chat_requests
+
+        if is_req_canceled:
+            print(f'[CHAT CANCEL] Request {req_id} was canceled during processing. Discarding output and skipping persistence.')
+            return jsonify({
+                'status': 'canceled',
+                'reply': 'Operation halted by operator. Standing by.',
+                'requestId': req_id,
+                'userMessageId': user_msg_id,
+                'assistantMessageId': assistant_msg_id
+            }), 200
 
         # EXISTING SYNC MANAGER - ASSISTANT
 
@@ -8611,49 +8698,37 @@ def diagnostics_explain_failure():
 )
 
 def serve_static(filename):
-
-
-
     root_dir = os.path.abspath(
-
         os.path.join(
-
             os.path.dirname(__file__),
-
             '..'
-
         )
-
     )
 
-
-
-    file_path = os.path.join(
-
-        root_dir,
-
-        filename
-
+    ALLOWED_STATIC_EXTS = {
+        '.html', '.css', '.js', '.mjs', '.png', '.jpg', '.jpeg',
+        '.gif', '.svg', '.webp', '.ico', '.woff', '.woff2', '.ttf',
+        '.otf', '.eot', '.mp3', '.wav', '.glb'
+    }
+    FORBIDDEN_DIR_PREFIXES = (
+        'data', 'server', 'core', 'ai', 'scripts', 'tests', 'audit_reports',
+        'services', 'backups', 'task_router', 'research_agent', 'node_modules', '.venv', '.git'
     )
 
+    norm = os.path.normpath(filename).replace('\\', '/').lower().lstrip('/')
+    if '..' in norm or norm.startswith('/') or any(norm == p or norm.startswith(f'{p}/') for p in FORBIDDEN_DIR_PREFIXES):
+        return jsonify({'error': 'Access forbidden: protected directory'}), 403
 
+    ext = os.path.splitext(filename)[1].lower()
+    if ext not in ALLOWED_STATIC_EXTS:
+        return jsonify({'error': 'Access forbidden: unsupported file type'}), 403
 
+    file_path = os.path.join(root_dir, filename)
     if os.path.isfile(file_path):
-
-        resp = send_from_directory(
-
-            root_dir,
-
-            filename
-
-        )
-
-        resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-
-        resp.headers["Pragma"] = "no-cache"
-
-        resp.headers["Expires"] = "0"
-
+        resp = send_from_directory(root_dir, filename)
+        resp.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+        resp.headers['Pragma'] = 'no-cache'
+        resp.headers['Expires'] = '0'
         return resp
 
 

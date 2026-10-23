@@ -1,0 +1,25 @@
+{
+  "test_1_live_success": {
+    "success": true,
+    "duration_sec": 8.19,
+    "quick_engine": "serper_gemini",
+    "search_provider": "serper",
+    "synthesis_provider": "gemini-3.5-flash-lite",
+    "free_only_mode": true,
+    "paid_routes_blocked": 0,
+    "providers_allowed": [
+      "serper:search",
+      "gemini:gemini-3.5-flash-lite"
+    ],
+    "sources_count": 5,
+    "words_count": 218
+  },
+  "test_2_simulated_exhaustion": {
+    "success": false,
+    "error_code": "FREE_QUOTA_EXHAUSTED",
+    "error": "Free-tier research quota is currently unavailable.",
+    "free_only_mode": true,
+    "paid_routes_blocked": 1,
+    "providers_skipped": []
+  }
+}

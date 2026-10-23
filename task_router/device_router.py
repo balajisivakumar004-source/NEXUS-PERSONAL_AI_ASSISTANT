@@ -2,6 +2,7 @@ import os
 import sys
 import time
 import json
+import re
 import threading
 import urllib.request
 import urllib.parse
@@ -41,6 +42,88 @@ class DeviceRouter:
 
         start = int(time.time() * 1000)
         device = parameters.get("device", "laptop")
+
+        if intent == "stop_or_cancel":
+            return {
+                "reply": "Standing by. Operations halted. What would you like to do next?",
+                "action": intent_obj,
+                "result": {"status": "halted"}
+            }
+
+        if intent == "memory_operation":
+            from core.memory.memory_manager import memory_manager, MemoryManager
+            statement = parameters.get("statement", "")
+            session_id = parameters.get("session_id", "default_session")
+            target = intent_obj.get("target", "remember")
+
+            if target == "recall":
+                mems = memory_manager.get_memories(session_id=session_id, limit=10)
+                if mems:
+                    pref_lines = [f"• {m.get('content', m.get('key', ''))}" for m in mems]
+                    reply = "Here is what I have saved in your session memory:\n" + "\n".join(pref_lines)
+                else:
+                    reply = "I don't have any saved preferences or memories for this session yet."
+                return {
+                    "reply": reply,
+                    "action": intent_obj,
+                    "status": "success",
+                    "result": {"memories": mems, "count": len(mems)}
+                }
+
+            if target == "forget":
+                deleted = memory_manager.delete_memory(session_id=session_id, key_or_id=statement)
+                if deleted:
+                    reply = "Understood. I've removed that from memory."
+                else:
+                    reply = "I couldn't find an existing memory matching that."
+                return {
+                    "reply": reply,
+                    "action": intent_obj,
+                    "status": "success",
+                    "result": {"status": "deleted" if deleted else "not_found"}
+                }
+
+            # Sensitive data policy check
+            if MemoryManager.is_sensitive(statement):
+                return {
+                    "reply": "For security and privacy, I cannot store sensitive credentials, passwords, or API keys in memory.",
+                    "action": intent_obj,
+                    "status": "security_rejected",
+                    "result": {"status": "rejected", "reason": "sensitive_data"}
+                }
+
+            # Classify key based on statement
+            s_lower = statement.lower()
+            key = "preference"
+            if any(w in s_lower for w in ["like", "love", "favorite", "enjoy"]):
+                key = "liked_topic"
+            elif any(w in s_lower for w in ["prefer", "preference"]):
+                key = "preference"
+            elif any(w in s_lower for w in ["name", "call me"]):
+                key = "user_name"
+            elif any(w in s_lower for w in ["work", "job", "developer", "engineer"]):
+                key = "profession"
+
+            rec = memory_manager.store_memory(
+                session_id=session_id,
+                key=key,
+                content=statement,
+                category="preference"
+            )
+
+            # Format natural acknowledgement
+            display_fact = statement.rstrip('.!?')
+            display_fact = re.sub(r'\bmy\b', 'your', display_fact, flags=re.IGNORECASE)
+            display_fact = re.sub(r'\bI am\b', 'you are', display_fact, flags=re.IGNORECASE)
+            display_fact = re.sub(r'\bI\'m\b', 'you\'re', display_fact, flags=re.IGNORECASE)
+            display_fact = re.sub(r'\bI\b', 'you', display_fact, flags=re.IGNORECASE)
+
+            return {
+                "reply": f"Understood! I'll remember that {display_fact}.",
+                "action": intent_obj,
+                "status": "success",
+                "result": {"memory": rec, "status": "stored"}
+            }
 
         if intent == "show_prototype":
             m_name = parameters.get("name", "3D Prototype")

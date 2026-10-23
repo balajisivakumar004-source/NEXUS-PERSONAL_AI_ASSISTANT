@@ -19,13 +19,21 @@ MAX_LOG_ENTRIES = 2000
 
 class AuthAuditLogger:
     def __init__(self, log_path: Optional[Path] = None):
-        if log_path is None:
-            self.log_path = Path(__file__).resolve().parent.parent.parent / "data" / "auth" / "auth_audit.log"
-        else:
-            self.log_path = Path(log_path)
-            
-        self.log_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
+        self.reconfigure(log_path)
+
+    def reconfigure(self, log_path: Optional[Path] = None):
+        """Reconfigures the log path in-place."""
+        with self._lock:
+            if log_path is None:
+                auth_dir_env = os.environ.get("NEXUS_AUTH_DIR")
+                if auth_dir_env:
+                    self.log_path = Path(auth_dir_env) / "auth_audit.log"
+                else:
+                    self.log_path = Path(__file__).resolve().parent.parent.parent / "data" / "auth" / "auth_audit.log"
+            else:
+                self.log_path = Path(log_path)
+            self.log_path.parent.mkdir(parents=True, exist_ok=True)
 
     def log_event(
         self,

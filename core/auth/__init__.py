@@ -27,6 +27,7 @@ from .decorators import (
     session_manager,
     rate_limiter,
     auth_audit,
+    reset_auth_singletons,
 )
 
 __all__ = [
@@ -43,6 +44,7 @@ __all__ = [
     "session_manager",
     "rate_limiter",
     "auth_audit",
+    "reset_auth_singletons",
     "hash_password",
     "verify_password",
     "generate_secure_token",

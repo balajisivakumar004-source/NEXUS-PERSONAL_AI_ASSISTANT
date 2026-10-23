@@ -1,0 +1,140 @@
+{
+  "candidates": [
+    "mistralai/ministral-14b",
+    "qwen/qwen3.7-flash:free",
+    "mistralai/ministral-8b",
+    "qwen/qwen3.5-flash:free"
+  ],
+  "fixture_runs": [
+    {
+      "model": "mistralai/ministral-14b",
+      "duration_ms": 15925.72,
+      "input_chars": 4014,
+      "output_chars": 4428,
+      "json_valid": true,
+      "claims_extracted": 8,
+      "statuses": {
+        "single_source": 6,
+        "corroborated": 0,
+        "strongly_corroborated": 0,
+        "mixed": 2,
+        "contradicted": 0,
+        "insufficient": 0
+      },
+      "invalid_source_ids": [],
+      "retry_required": false,
+      "error": null
+    },
+    {
+      "model": "qwen/qwen3.7-flash:free",
+      "duration_ms": 22804.77,
+      "input_chars": 4014,
+      "output_chars": 3869,
+      "json_valid": true,
+      "claims_extracted": 8,
+      "statuses": {
+        "single_source": 7,
+        "corroborated": 0,
+        "strongly_corroborated": 0,
+        "mixed": 1,
+        "contradicted": 0,
+        "insufficient": 0
+      },
+      "invalid_source_ids": [],
+      "retry_required": false,
+      "error": null
+    },
+    {
+      "model": "mistralai/ministral-8b",
+      "duration_ms": 12481.77,
+      "input_chars": 4014,
+      "output_chars": 4697,
+      "json_valid": true,
+      "claims_extracted": 8,
+      "statuses": {
+        "single_source": 5,
+        "corroborated": 1,
+        "strongly_corroborated": 0,
+        "mixed": 2,
+        "contradicted": 0,
+        "insufficient": 0
+      },
+      "invalid_source_ids": [],
+      "retry_required": false,
+      "error": null
+    },
+    {
+      "model": "qwen/qwen3.5-flash:free",
+      "duration_ms": 21253.36,
+      "input_chars": 4014,
+      "output_chars": 3641,
+      "json_valid": true,
+      "claims_extracted": 8,
+      "statuses": {
+        "single_source": 6,
+        "corroborated": 0,
+        "strongly_corroborated": 0,
+        "mixed": 2,
+        "contradicted": 0,
+        "insufficient": 0
+      },
+      "invalid_source_ids": [],
+      "retry_required": false,
+      "error": null
+    }
+  ],
+  "semantic_runs": [
+    {
+      "model": "mistralai/ministral-14b",
+      "passed": true,
+      "duration_ms": 6653.92,
+      "cases": {
+        "case1_same_cluster_independent_1": true,
+        "case2_different_cluster_corroboration": true,
+        "case3_company_attribution_preserved": true,
+        "case4_conflict_or_dispute_preserved": true,
+        "case5_no_source_hallucination": true
+      },
+      "claims_count": 4
+    },
+    {
+      "model": "qwen/qwen3.7-flash:free",
+      "passed": false,
+      "duration_ms": 16691.57,
+      "cases": {
+        "case1_same_cluster_independent_1": true,
+        "case2_different_cluster_corroboration": false,
+        "case3_company_attribution_preserved": true,
+        "case4_conflict_or_dispute_preserved": true,
+        "case5_no_source_hallucination": true
+      },
+      "claims_count": 5
+    },
+    {
+      "model": "mistralai/ministral-8b",
+      "passed": true,
+      "duration_ms": 3800.25,
+      "cases": {
+        "case1_same_cluster_independent_1": true,
+        "case2_different_cluster_corroboration": true,
+        "case3_company_attribution_preserved": true,
+        "case4_conflict_or_dispute_preserved": true,
+        "case5_no_source_hallucination": true
+      },
+      "claims_count": 3
+    },
+    {
+      "model": "qwen/qwen3.5-flash:free",
+      "passed": true,
+      "duration_ms": 12277.96,
+      "cases": {
+        "case1_same_cluster_independent_1": true,
+        "case2_different_cluster_corroboration": true,
+        "case3_company_attribution_preserved": true,
+        "case4_conflict_or_dispute_preserved": true,
+        "case5_no_source_hallucination": true
+      },
+      "claims_count": 4
+    }
+  ]
+}

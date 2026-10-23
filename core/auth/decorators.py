@@ -5,6 +5,7 @@ and session cookie management across Flask endpoints.
 """
 
 import os
+from pathlib import Path
 from functools import wraps
 from flask import request, jsonify, make_response
 
@@ -20,6 +21,14 @@ credential_store = CredentialStore()
 session_manager = SessionManager()
 rate_limiter = RateLimiter()
 auth_audit = AuthAuditLogger()
+
+
+def reset_auth_singletons(auth_dir: Optional[Path] = None):
+    """Reconfigures module singletons in-place to point to an alternate or test directory."""
+    credential_store.reconfigure(auth_dir)
+    session_manager.reconfigure(Path(auth_dir) / "sessions.db" if auth_dir else None)
+    auth_audit.reconfigure(Path(auth_dir) / "auth_audit.log" if auth_dir else None)
+    rate_limiter.reset()
 
 
 def set_session_cookie(response, raw_session_id: str):

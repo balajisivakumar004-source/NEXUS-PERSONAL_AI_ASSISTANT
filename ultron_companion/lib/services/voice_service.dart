@@ -205,7 +205,7 @@ class VoiceService {
     } catch (_) {}
   }
 
-  /// Strips raw markdown and filters out internal robotic messages
+  /// Preprocesses text for conversational, natural speech output
   String _cleanTextForSpeech(String raw) {
     if (raw.isEmpty) return '';
 
@@ -221,11 +221,58 @@ class VoiceService {
 
     String text = raw;
 
-    // Remove markdown code blocks & JSON objects
-    text = text.replaceAll(RegExp(r'```[^`]*```'), '');
+    // 1. Structured Places / Maps Listings Summarizer
+    if (text.contains('📍') || text.contains('Nearest') || text.contains('🧭') || text.contains('🗺️')) {
+      final nearestMatch = RegExp(r'Nearest\s+([a-zA-Z\s]+?):\s*\*\*([^\*]+)\*\*\s+is\s+([0-9\.]+\s*(?:km|m))\s+away', caseSensitive: false).firstMatch(text);
+      if (nearestMatch != null) {
+        final cat = nearestMatch.group(1)?.trim() ?? 'place';
+        final name = nearestMatch.group(2)?.trim() ?? '';
+        final dist = (nearestMatch.group(3)?.trim() ?? '').replaceAll('km', 'kilometers').replaceAll('m', 'meters');
+        return 'I found the nearest $cat: $name, located about $dist away.';
+      }
+
+      final listMatch = RegExp(r'\*\*([0-9]+)\.\s*([^\*]+)\*\*\s*•?\s*(?:📏\s*([0-9\.]+\s*(?:km|m)))?\s*•?\s*(?:⭐\s*([0-9\.]+))?').firstMatch(text);
+      if (listMatch != null) {
+        final pName = listMatch.group(2)?.trim() ?? '';
+        final pDist = listMatch.group(3) ?? '';
+        final pRating = listMatch.group(4) ?? '';
+        final distStr = pDist.isNotEmpty ? ', about ${pDist.replaceAll('km', 'kilometers').replaceAll('m', 'meters')} away' : '';
+        final ratingStr = pRating.isNotEmpty ? ' with a $pRating star rating' : '';
+        
+        final headerMatch = RegExp(r'Found\s+([0-9]+)\s+locations?', caseSensitive: false).firstMatch(text);
+        final countStr = headerMatch != null ? 'I found ${headerMatch.group(1)} locations nearby. The top result is ' : 'Here is the top result: ';
+        return '$countStr$pName$distStr$ratingStr.';
+      }
+    }
+
+    // 2. Remove markdown code blocks & JSON objects
+    text = text.replaceAll(RegExp(r'```[^`]*```'), 'Code snippet provided.');
     text = text.replaceAll(RegExp(r'\{[^\}]*\}'), '');
 
-    // Remove URLs & markdown links
+    // 3. Math Expressions
+    text = text.replaceAllMapped(RegExp(r'([0-9,]+)\s*(?:×|x|\*)\s*([0-9,]+)\s*=\s*([0-9,]+)', caseSensitive: false), (m) => '${m[1]} multiplied by ${m[2]} equals ${m[3]}');
+    text = text.replaceAllMapped(RegExp(r'([0-9,]+)\s*\+\s*([0-9,]+)\s*=\s*([0-9,]+)'), (m) => '${m[1]} plus ${m[2]} equals ${m[3]}');
+    text = text.replaceAllMapped(RegExp(r'([0-9,]+)\s*-\s*([0-9,]+)\s*=\s*([0-9,]+)'), (m) => '${m[1]} minus ${m[2]} equals ${m[3]}');
+    text = text.replaceAllMapped(RegExp(r'([0-9,]+)\s*\/\s*([0-9,]+)\s*=\s*([0-9,]+)'), (m) => '${m[1]} divided by ${m[2]} equals ${m[3]}');
+    text = text.replaceAllMapped(RegExp(r'([0-9,]+)\s*\^\s*([0-9,]+)'), (m) => '${m[1]} to the power of ${m[2]}');
+
+    // 4. Units & Currencies
+    text = text.replaceAllMapped(RegExp(r'([0-9]+(?:\.[0-9]+)?)\s*°\s*C\b', caseSensitive: false), (m) => '${m[1]} degrees Celsius');
+    text = text.replaceAllMapped(RegExp(r'([0-9]+(?:\.[0-9]+)?)\s*°\s*F\b', caseSensitive: false), (m) => '${m[1]} degrees Fahrenheit');
+    text = text.replaceAllMapped(RegExp(r'\$([0-9]+(?:\.[0-9]+)?)'), (m) => '${m[1]} dollars');
+    text = text.replaceAllMapped(RegExp(r'(?:₹|Rs\.?|INR)\s*([0-9]+(?:\.[0-9]+)?)', caseSensitive: false), (m) => '${m[1]} rupees');
+    text = text.replaceAllMapped(RegExp(r'([0-9]+(?:\.[0-9]+)?)\s*km\b'), (m) => '${m[1]} kilometers');
+    text = text.replaceAllMapped(RegExp(r'([0-9]+(?:\.[0-9]+)?)\s*m\b'), (m) => '${m[1]} meters');
+    text = text.replaceAllMapped(RegExp(r'([0-9]+(?:\.[0-9]+)?)\s*%'), (m) => '${m[1]} percent');
+
+    // 5. Tech Acronyms & Pronunciations
+    text = text.replaceAll(RegExp(r'\bWi-Fi\b|\bWifi\b', caseSensitive: false), 'Why-Fye');
+    text = text.replaceAll(RegExp(r'\bAI\b'), 'A.I.');
+    text = text.replaceAll(RegExp(r'\bNEXUS\b'), 'Nexus');
+    text = text.replaceAll(RegExp(r'\bATM\b'), 'A.T.M.');
+    text = text.replaceAll(RegExp(r'\bGPS\b'), 'G.P.S.');
+
+    // 6. Remove URLs & markdown links
     text = text.replaceAll(RegExp(r'https?://[^\s]+'), '');
     text = text.replaceAll(RegExp(r'\[([^\]]+)\]\([^\)]+\)'), r'$1');
 
@@ -233,13 +280,14 @@ class VoiceService {
     text = text.replaceAll(RegExp(r'Source:\s*.*$', multiLine: true, caseSensitive: false), '');
 
     // Remove formatting symbols
-    text = text.replaceAll(RegExp(r'[*#_~`>]'), '');
+    text = text.replaceAll(RegExp(r'[*#_~`>•|📍📏⭐🧭🗺️]'), ' ');
 
     // Normalize spacing
     text = text.replaceAll(RegExp(r'\s+'), ' ').trim();
 
     return text;
   }
+
 
   Future<void> speak(String text) async {
     try {

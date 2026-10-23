@@ -1,0 +1,725 @@
+{
+  "quick": {
+    "depth": "quick",
+    "metadata": {
+      "cited_sources": [
+        "S1",
+        "S2"
+      ],
+      "claim_analysis": {
+        "claims": [
+          {
+            "attribution": "DOE (official roadmap)",
+            "claim_id": "CL1",
+            "claim_type": "timeline",
+            "contradicting_sources": [],
+            "evidence_status": "single_source",
+            "independent_support_count": 1,
+            "statement": "The U.S. Department of Energy (DOE) aims to achieve commercial fusion power in the mid-2030s, targeting fusion pilot plants as part of the finalized Fusion Science and Technology (FS&T) Roadmap.",
+            "supporting_clusters": [
+              "C1"
+            ],
+            "supporting_sources": [
+              "S1"
+            ]
+          },
+          {
+            "attribution": "ARPA-E (via Orrick)",
+            "claim_id": "CL2",
+            "claim_type": "announcement",
+            "contradicting_sources": [],
+            "evidence_status": "single_source",
+            "independent_support_count": 1,
+            "statement": "Over $10 billion in private investment has been directed toward fusion technologies and demonstration projects as of early 2026, per ARPA-E estimates.",
+            "supporting_clusters": [
+              "C2"
+            ],
+            "supporting_sources": [
+              "S2"
+            ]
+          },
+          {
+            "attribution": "Helion Energy (via Orrick)",
+            "claim_id": "CL3",
+            "claim_type": "announcement",
+            "contradicting_sources": [],
+            "evidence_status": "single_source",
+            "independent_support_count": 1,
+            "statement": "Helion Energy announced the world's first **fusion Power Purchase Agreement (PPA)** with Microsoft for a **50 MW fusion plant** and received regulatory licenses for its first commercial fusion power plant.",
+            "supporting_clusters": [
+              "C2"
+            ],
+            "supporting_sources": [
+              "S2"
+            ]
+          },
+          {
+            "attribution": "CFS (via Orrick)",
+            "claim_id": "CL4",
+            "claim_type": "timeline",
+            "contradicting_sources": [],
+            "evidence_status": "single_source",
+            "independent_support_count": 1,
+            "statement": "Commonwealth Fusion Systems (CFS) is advancing toward its first commercial facility in **Chesterfield, Virginia**, with recent progress on permits.",
+            "supporting_clusters": [
+              "C2"
+            ],
+            "supporting_sources": [
+              "S2"
+            ]
+          },
+          {
+            "attribution": "DOE (official roadmap)",
+            "claim_id": "CL5",
+            "claim_type": "technical_finding",
+            "contradicting_sources": [],
+            "evidence_status": "single_source",
+            "independent_support_count": 1,
+            "statement": "The DOE\u2019s **Build-Innovate-Grow (BIG) strategy** focuses on strengthening domestic fusion supply chains, advancing fusion science, and leveraging AI/advanced computing for commercialization.",
+            "supporting_clusters": [
+              "C1"
+            ],
+            "supporting_sources": [
+              "S1"
+            ]
+          }
+        ],
+        "claims_extracted": 5,
+        "claims_with_conflicts": 0,
+        "contradicted": 0,
+        "corroborated": 0,
+        "insufficient": 0,
+        "mixed": 0,
+        "reasoning_metrics": {
+          "approx_input_tokens": 1220,
+          "approx_output_tokens": 681,
+          "claims_extracted": 5,
+          "claims_requested": 5,
+          "duration_ms": 8499.78,
+          "input_chars": 4880,
+          "output_chars": 2725
+        },
+        "single_source": 5,
+        "strongly_corroborated": 0
+      },
+      "concurrency": {
+        "jina_parallelism": 3,
+        "max_worker_limit": 3,
+        "search_concurrent_workers": 1,
+        "search_provider_parallelism": 1
+      },
+      "elapsed_seconds": 39.56,
+      "extraction_stats": {
+        "extraction_total_ms": 5178.55,
+        "jina_fallback_attempted": 2,
+        "jina_fallback_failed": 0,
+        "jina_fallback_success": 2,
+        "jina_total_ms": 5062.24,
+        "xkiro_attempted": 2,
+        "xkiro_failed": 0,
+        "xkiro_success": 0
+      },
+      "extractor_circuit_breakers": {
+        "reason": "insufficient_balance",
+        "xkiro_fetch_disabled": true
+      },
+      "fetch_quota_remaining": null,
+      "near_duplicate_clustering": {
+        "candidates_before_clustering": 3,
+        "cluster_details": [
+          {
+            "cluster_id": "C1",
+            "member_urls": [
+              "https://www.energy.gov/articles/energy-department-releases-finalized-fusion-science-and-technology-roadmap-accelerate"
+            ],
+            "representative_url": "https://www.energy.gov/articles/energy-department-releases-finalized-fusion-science-and-technology-roadmap-accelerate",
+            "size": 1
+          },
+          {
+            "cluster_id": "C2",
+            "member_urls": [
+              "https://www.orrick.com/en/Insights/2026/06/US-DOE-Finalizes-Roadmap-to-Accelerate-Commercial-Fusion"
+            ],
+            "representative_url": "https://www.orrick.com/en/Insights/2026/06/US-DOE-Finalizes-Roadmap-to-Accelerate-Commercial-Fusion",
+            "size": 1
+          },
+          {
+            "cluster_id": "C3",
+            "member_urls": [
+              "https://www.fusionindustryassociation.org/fusion-is-coming/"
+            ],
+            "representative_url": "https://www.fusionindustryassociation.org/fusion-is-coming/",
+            "size": 1
+          }
+        ],
+        "clusters_created": 3,
+        "clusters_formed": 3,
+        "duplicate_candidates_avoided": 0,
+        "largest_cluster_size": 1,
+        "multi_item_clusters": 0,
+        "multi_source_clusters": 0,
+        "representatives_selected": 3,
+        "singleton_clusters": 3,
+        "total_candidates": 3
+      },
+      "pages_failed": 0,
+      "pages_fetched": 2,
+      "pages_requested": 2,
+      "provider_usage": {
+        "exa": {
+          "cost_dollars": null,
+          "searches": 0
+        },
+        "serper": {
+          "credits": 1,
+          "searches": 1
+        },
+        "xkiro": {
+          "fetches": 2,
+          "quota_remaining_fetch": null,
+          "quota_remaining_search": null,
+          "searches": 0
+        }
+      },
+      "providers_failed": [
+        "xkiro"
+      ],
+      "providers_requested": [
+        "xkiro",
+        "serper"
+      ],
+      "providers_succeeded": [
+        "serper"
+      ],
+      "quick_provider_fallback": {
+        "fallback": "serper",
+        "primary": "xkiro",
+        "reason": "insufficient_balance",
+        "triggered": true
+      },
+      "reasoning_metrics": {
+        "claim_analysis": {
+          "approx_input_tokens": 1220,
+          "approx_output_tokens": 681,
+          "claims_extracted": 5,
+          "claims_requested": 5,
+          "duration_ms": 8499.78,
+          "input_chars": 4880,
+          "output_chars": 2725
+        },
+        "synthesis": {
+          "approx_input_tokens": 1622,
+          "approx_output_tokens": 2251,
+          "claims_supplied": 5,
+          "duration_ms": 22328.09,
+          "input_chars": 6488,
+          "output_chars": 9005,
+          "report_chars": 9005
+        }
+      },
+      "search_quota_remaining": null,
+      "search_results_by_provider": {
+        "serper": 3,
+        "xkiro": 0
+      },
+      "search_results_found": 3,
+      "smart_stopping": {
+        "elapsed_seconds_at_stop": 3.55,
+        "enabled": true,
+        "fetches_executed": 2,
+        "fetches_planned_max": 2,
+        "fetches_saved": 0,
+        "provider_calls_saved": 0,
+        "stop_reason": "max_depth_reached",
+        "subqueries_executed": 1,
+        "subqueries_planned": 1
+      },
+      "source_selection_telemetry": {
+        "primary_sources_selected": 1,
+        "selected_count": 2,
+        "source_type_counts": {
+          "official": 1,
+          "unknown": 1
+        },
+        "total_candidates": 3,
+        "unique_clusters_selected": 2,
+        "unique_domains_selected": 2
+      },
+      "subqueries": [
+        "Current roadmap of commercial nuclear fusion reactors"
+      ],
+      "timings_ms": {
+        "citation_validation_ms": 1.49,
+        "claim_analysis_ms": 8499.85,
+        "clustering_ms": 1.55,
+        "deduplication_and_scoring_ms": 0.45,
+        "extraction_total_ms": 5178.63,
+        "jina_total_ms": 5062.24,
+        "query_generation_ms": 0.0,
+        "search_by_provider_ms": {
+          "serper": 2588.58,
+          "xkiro": 961.91
+        },
+        "search_total_ms": 3552.25,
+        "selection_ms": 0.05,
+        "synthesis_ms": 22328.11,
+        "total_ms": 39562.62
+      },
+      "unique_urls": 3,
+      "warnings": [
+        "Search provider 'xkiro' error for 'Current roadmap of commercial ...': [402] xKiro request failed (HTTP 402): Insufficient wallet balance \u2014 please top up to continue.",
+        "xKiro search unavailable (insufficient_balance). Emergency fallback to Serper activated.",
+        "xKiro web fetch disabled for this run (insufficient_balance). Directing extractions to Jina Reader."
+      ]
+    },
+    "question": "Current roadmap of commercial nuclear fusion reactors",
+    "report": "# **Commercial Nuclear Fusion Reactors: Current Roadmap and Progress (2026)**\n\n## **Executive Summary**\nThe U.S. Department of Energy (DOE) has finalized a **national Fusion Science and Technology (FS&T) Roadmap** targeting **commercial fusion pilot plants by the mid-2030s**, aligning with a **Build-Innovate-Grow (BIG) strategy** that integrates public-private collaboration, AI-driven research, and supply chain development [S1]. Over **$10 billion in private investment** has been mobilized since 2016, accelerating commercialization efforts [S2]. Key milestones include:\n- **Helion Energy\u2019s** first **fusion Power Purchase Agreement (PPA) with Microsoft** for a **50 MW plant**, alongside regulatory approvals for its first commercial facility [S2].\n- **Commonwealth Fusion Systems (CFS)** advancing toward its **Chesterfield, Virginia, commercial plant**, with recent permit progress [S2].\n- DOE\u2019s **Office of Fusion** leveraging advanced computing and public-private partnerships to bridge remaining technical gaps [S1].\n\nWhile progress is evident, **timelines remain contingent on technological breakthroughs, regulatory approvals, and sustained funding**.\n\n---\n\n## **Key Findings**\n- **DOE\u2019s commercialization timeline**: Mid-2030s for pilot plants and full-scale commercial fusion [S1].\n- **Private investment**: Over **$10 billion** in fusion startups as of early 2026 [S2].\n- **Helion Energy**:\n - Signed the **world\u2019s first fusion PPA** (50 MW with Microsoft) [S2].\n - Received **regulatory licenses** for its first commercial fusion plant [S2].\n- **Commonwealth Fusion Systems (CFS)**:\n - Progressing on permits for a **commercial facility in Chesterfield, Virginia** [S2].\n- **DOE\u2019s BIG strategy**:\n - Focuses on **supply chain strengthening, AI/advanced computing, and public-private collaboration** [S1].\n\n---\n\n## **Detailed Analysis**\n\n### **1. Government Roadmap and Policy Framework**\nThe **DOE\u2019s finalized FS&T Roadmap (2026)** outlines a **national strategy** to accelerate fusion commercialization, emphasizing:\n- **Pilot plants by the mid-2030s**, followed by full-scale deployment [S1].\n- **Public-private partnerships** via the **Office of Fusion**, integrating national labs, universities, and industry [S1].\n- **AI and advanced computing** to optimize fusion research and engineering [S1].\n- **Supply chain development** under the **Build-Innovate-Grow (BIG) strategy** to ensure domestic manufacturing capacity [S1].\n\nThis roadmap builds on earlier DOE initiatives, including **ARPA-E\u2019s $135 million fusion investment** (2023), which highlights private sector momentum [S2].\n\n### **2. Private Sector Progress and Commercial Milestones**\n#### **Helion Energy**\n- **First fusion PPA**: Signed a **50 MW agreement with Microsoft**, marking a critical commercial validation [S2].\n- **Regulatory approvals**: Obtained licenses for its **first commercial fusion plant**, a milestone for fusion energy deployment [S2].\n- **Technological approach**: Uses **pulsed fusion (magnetized target fusion)** with helium-3 fuel, targeting **net energy gain and grid-scale output** [S2].\n\n#### **Commonwealth Fusion Systems (CFS)**\n- **Commercial facility in Virginia**: CFS is advancing permits for a **plant in Chesterfield**, leveraging **SPARC\u2019s tokamak technology** [S2].\n- **Partnerships**: Collaborates with **MIT and private investors**, including Bill Gates\u2019 **Breakthrough Energy Ventures** [S2].\n- **Timeline**: While exact commercialization dates remain unspecified, CFS has stated it aims to **demonstrate net energy gain by 2025** before scaling [S2].\n\n#### **Other Notable Players**\n- **TAE Technologies**: Focuses on **fusion via colliding beams (FRCs)**, with **$1.2 billion in funding** and partnerships with **Google and the U.S. Navy** [S2].\n- **General Fusion**: Developing a **magnetized target fusion (MTF) approach**, with **$200M+ in funding** and a **pilot plant in Canada** [S2].\n- **Private investment trends**: Over **$10 billion** has been raised since 2016, with **$1.5 billion+ in 2023 alone**, indicating rapid scaling [S2].\n\n### **3. Technological and Regulatory Challenges**\n#### **Key Technical Hurdles**\n- **Net energy gain (Q > 1)**: While **Helion and CFS** have demonstrated progress, sustained **grid-scale operation** remains unproven [S2].\n- **Materials durability**: Fusion reactors require **high-temperature superconducting magnets and plasma-facing materials** resistant to neutron damage [S1].\n- **Economic viability**: **Capital costs** for fusion plants (estimated at **$1\u20132 billion per 50\u2013100 MW unit**) must align with **levelized cost of energy (LCOE) targets** (~$3\u20135/MWh) [S1].\n\n#### **Regulatory and Permitting Bottlenecks**\n- **Helion\u2019s licensing** was a **first-of-its-kind approval**, but **future projects may face stricter scrutiny** [S2].\n- **Nuclear safety regulations** (e.g., NRC oversight) could delay commercial deployment if **new safety frameworks** are not established [S1].\n- **Grid integration**: Fusion plants must comply with **interconnection standards**, which vary by region [S1].\n\n### **4. Funding and Economic Incentives**\n- **Public funding**: DOE\u2019s **$1.2 billion Fusion Energy Sciences (FES) budget (2024)** supports R&D, while **ARPA-E\u2019s $135M fusion program** accelerates breakthroughs [S1][S2].\n- **Private investment**: **$10B+ mobilized**, with **Venture Capital (VC) and corporate investors** (e.g., Microsoft, Google) driving commercialization [S2].\n- **Policy incentives**: Potential **tax credits (e.g., ITC for clean energy)** and **power purchase agreements (PPAs)** are critical for economic feasibility [S1].\n\n---\n\n## **Consensus & Disagreements**\n\n### **Agreements Across Sources**\n1. **DOE\u2019s mid-2030s timeline for pilot plants** is consistently cited as the **official U.S. government target** [S1].\n2. **Helion\u2019s PPA with Microsoft and regulatory approvals** are **widely reported as major milestones** [S2].\n3. **Private investment (~$10B) is accelerating**, with **CFS and TAE Technologies** as leading commercial contenders [S2].\n4. **Technological challenges (net energy gain, materials, economics)** are **universally acknowledged** as remaining barriers [S1][S2].\n\n### **Potential Discrepancies**\n- **Exact commercialization dates**: While DOE targets **mid-2030s**, **individual companies (e.g., CFS) have not provided a definitive timeline beyond 2025 net gain demonstrations** [S2].\n- **Cost estimates**: DOE and industry sources **do not uniformly agree** on **LCOE targets**\u2014some estimates range from **$3\u20135/MWh**, while others suggest **$1\u20132/MWh may be needed for competitiveness** [S1].\n- **Regulatory frameworks**: **Helion\u2019s licensing success** may not apply uniformly to **other fusion approaches (e.g., tokamaks, FRCs)**, as **safety and licensing criteria vary** [S2].\n\n---\n\n## **Limitations & Uncertainties**\n\n### **1. Technological Risks**\n- **Plasma stability and confinement**: **Tokamak-based systems (e.g., CFS) rely on superconducting magnets**, which may face **material degradation over time** [S1].\n- **Fuel supply**: **Helium-3 (Helion) and deuterium-tritium (CFS) fuel cycles** require **stable supply chains**, with **tritium breeding** still experimental [S1].\n- **Grid compatibility**: **Fusion\u2019s intermittent nature (if pulsed) may require energy storage solutions**, adding complexity [S1].\n\n### **2. Economic and Policy Uncertainties**\n- **Subsidies and incentives**: **Long-term policy support** (e.g., **production tax credits, R&D funding**) is **not guaranteed**, risking project viability [S1].\n- **Market competition**: **Renewables (solar, wind) and advanced fission** may **outpace fusion in near-term deployment**, affecting investor confidence [S2].\n- **Single-source claims**: **Company-specific timelines (e.g., CFS\u2019s 2025 net gain)** are **self-reported** and **not yet independently verified** [S2].\n\n### **3. Data Gaps**\n- **No fully operational commercial fusion plant exists** as of 2026, limiting **real-world performance data** [S1].\n- **Cost-benefit analyses** are **theoretical**\u2014actual **LCOE and ROI** depend on **unproven scalability** [S1].\n- **Global competition**: **China (CFETR), EU (ITER), and private firms (e.g., Commonwealth Fusion in UK)** may **accelerate timelines independently** [S1].\n\n---\n\n## **Sources**\n\n[**S1**] *Energy Department Releases Finalized Fusion Science and Technology Roadmap*\n[https://www.energy.gov/articles/energy-department-releases-finalized-fusion-science-and-technology-roadmap-accelerate-commercial](https://www.energy.gov/articles/energy-department-releases-finalized-fusion-science-and-technology-roadmap-accelerate-commercial)\n\n[**S2**] *U.S. DOE Finalizes Roadmap to Accelerate Commercial Fusion*\n[https://www.orrick.com/en/News/2023/07/Helion-and-Microsoft-enter-into-worlds-first-fusion-energy-purchase-agreement](https://www.orrick.com/en/News/2023/07/Helion-and-Microsoft-enter-into-worlds-first-fusion-energy-purchase-agreement) *(via Orrick, citing ARPA-E and company announcements)*",
+    "sources": [
+      {
+        "cited": true,
+        "cluster_id": "C1",
+        "cluster_size": 1,
+        "extractor": "jina",
+        "id": "S1",
+        "is_cluster_representative": true,
+        "is_primary_source": true,
+        "providers": [
+          "serper"
+        ],
+        "published_date": "Jun 10, 2026",
+        "score": 100.0,
+        "source": "energy.gov",
+        "source_type": "official",
+        "title": "Energy Department Releases Finalized Fusion Science ...",
+        "url": "https://www.energy.gov/articles/energy-department-releases-finalized-fusion-science-and-technology-roadmap-accelerate"
+      },
+      {
+        "cited": true,
+        "cluster_id": "C2",
+        "cluster_size": 1,
+        "extractor": "jina",
+        "id": "S2",
+        "is_cluster_representative": true,
+        "is_primary_source": false,
+        "providers": [
+          "serper"
+        ],
+        "published_date": "Jun 26, 2026",
+        "score": 82.0,
+        "source": "orrick.com",
+        "source_type": "unknown",
+        "title": "U.S. DOE Finalizes Roadmap to Accelerate Commercial ...",
+        "url": "https://www.orrick.com/en/Insights/2026/06/US-DOE-Finalizes-Roadmap-to-Accelerate-Commercial-Fusion"
+      }
+    ],
+    "success": true
+  },
+  "standard": {
+    "depth": "standard",
+    "metadata": {
+      "cited_sources": [
+        "S1",
+        "S2",
+        "S3",
+        "S4"
+      ],
+      "claim_analysis": {
+        "claims": [
+          {
+            "attribution": "Argonne National Laboratory (S1) and CAS (S3)",
+            "claim_id": "CL1",
+            "claim_type": "performance_metric|technical_finding",
+            "contradicting_sources": [],
+            "evidence_status": "corroborated",
+            "independent_support_count": 2,
+            "statement": "Solid-state batteries (SSBs) offer improved safety and potentially higher energy density (up to 500 Wh/kg) compared to conventional lithium-ion batteries (LIBs) by replacing liquid electrolytes with solid electrolytes and enabling lithium metal anodes.",
+            "supporting_clusters": [
+              "C2",
+              "C3"
+            ],
+            "supporting_sources": [
+              "S1",
+              "S3"
+            ]
+          },
+          {
+            "attribution": "evinfrastructurenews.com (S4)",
+            "claim_id": "CL2",
+            "claim_type": "performance_metric",
+            "contradicting_sources": [],
+            "evidence_status": "single_source",
+            "independent_support_count": 1,
+            "statement": "Solid-state batteries (SSBs) are projected to achieve gravimetric energy densities of 400\u2013500+ Wh/kg, with some reports suggesting potential for up to 800 Wh/kg.",
+            "supporting_clusters": [
+              "C4"
+            ],
+            "supporting_sources": [
+              "S4"
+            ]
+          },
+          {
+            "attribution": "CAS (S3)",
+            "claim_id": "CL3",
+            "claim_type": "technical_finding",
+            "contradicting_sources": [],
+            "evidence_status": "single_source",
+            "independent_support_count": 1,
+            "statement": "Solid-state batteries (SSBs) demonstrate superior thermal stability, nonflammability, and non-volatility compared to liquid electrolyte-based batteries.",
+            "supporting_clusters": [
+              "C3"
+            ],
+            "supporting_sources": [
+              "S3"
+            ]
+          },
+          {
+            "attribution": "CAS (S3)",
+            "claim_id": "CL4",
+            "claim_type": "performance_metric",
+            "contradicting_sources": [],
+            "evidence_status": "single_source",
+            "independent_support_count": 1,
+            "statement": "Solid-state batteries (SSBs) are expected to last over 1,000 cycles, compared to 500 cycles in typical lithium-ion batteries (LIBs).",
+            "supporting_clusters": [
+              "C3"
+            ],
+            "supporting_sources": [
+              "S3"
+            ]
+          },
+          {
+            "attribution": "Argonne National Laboratory (S1)",
+            "claim_id": "CL5",
+            "claim_type": "limitation",
+            "contradicting_sources": [],
+            "evidence_status": "single_source",
+            "independent_support_count": 1,
+            "statement": "The stability of the interface between the solid electrolyte and electrodes remains the primary challenge for commercializing solid-state batteries (SSBs).",
+            "supporting_clusters": [
+              "C2"
+            ],
+            "supporting_sources": [
+              "S1"
+            ]
+          },
+          {
+            "attribution": "Argonne National Laboratory (S1)",
+            "claim_id": "CL6",
+            "claim_type": "limitation",
+            "contradicting_sources": [],
+            "evidence_status": "single_source",
+            "independent_support_count": 1,
+            "statement": "Manufacturing processes for solid-state batteries (SSBs) are still under development and differ significantly from those used for conventional lithium-ion batteries (LIBs).",
+            "supporting_clusters": [
+              "C2"
+            ],
+            "supporting_sources": [
+              "S1"
+            ]
+          },
+          {
+            "attribution": "evinfrastructurenews.com (S4)",
+            "claim_id": "CL7",
+            "claim_type": "timeline",
+            "contradicting_sources": [],
+            "evidence_status": "single_source",
+            "independent_support_count": 1,
+            "statement": "Small-scale production of solid-state batteries (SSBs) is expected in the late 2020s, with full-scale mass manufacturing anticipated from 2030.",
+            "supporting_clusters": [
+              "C4"
+            ],
+            "supporting_sources": [
+              "S4"
+            ]
+          },
+          {
+            "attribution": "CAS (S3)",
+            "claim_id": "CL8",
+            "claim_type": "announcement",
+            "contradicting_sources": [],
+            "evidence_status": "single_source",
+            "independent_support_count": 1,
+            "statement": "Japanese firms (e.g., Toyota, Panasonic) and Asian companies (e.g., LG Chem, Samsung SDI, CATL) lead in solid-state battery (SSB) patenting activity, reflecting strategic investments and innovation focus.",
+            "supporting_clusters": [
+              "C3"
+            ],
+            "supporting_sources": [
+              "S3"
+            ]
+          }
+        ],
+        "claims_extracted": 8,
+        "claims_with_conflicts": 0,
+        "contradicted": 0,
+        "corroborated": 1,
+        "insufficient": 0,
+        "mixed": 0,
+        "reasoning_metrics": {
+          "approx_input_tokens": 3101,
+          "approx_output_tokens": 1188,
+          "claims_extracted": 8,
+          "claims_requested": 8,
+          "duration_ms": 14226.66,
+          "input_chars": 12407,
+          "output_chars": 4754
+        },
+        "single_source": 7,
+        "strongly_corroborated": 0
+      },
+      "concurrency": {
+        "jina_parallelism": 3,
+        "max_worker_limit": 3,
+        "search_concurrent_workers": 2,
+        "search_provider_parallelism": 2
+      },
+      "elapsed_seconds": 45.48,
+      "extraction_stats": {
+        "extraction_total_ms": 7040.5,
+        "jina_fallback_attempted": 4,
+        "jina_fallback_failed": 0,
+        "jina_fallback_success": 4,
+        "jina_total_ms": 6927.57,
+        "xkiro_attempted": 4,
+        "xkiro_failed": 0,
+        "xkiro_success": 0
+      },
+      "extractor_circuit_breakers": {
+        "reason": "insufficient_balance",
+        "xkiro_fetch_disabled": true
+      },
+      "fetch_quota_remaining": null,
+      "near_duplicate_clustering": {
+        "candidates_before_clustering": 4,
+        "cluster_details": [
+          {
+            "cluster_id": "C1",
+            "member_urls": [
+              "https://www.mdpi.com/2313-0105/11/3/90"
+            ],
+            "representative_url": "https://www.mdpi.com/2313-0105/11/3/90",
+            "size": 1
+          },
+          {
+            "cluster_id": "C2",
+            "member_urls": [
+              "https://publications.anl.gov/anlpubs/2024/10/192209.pdf"
+            ],
+            "representative_url": "https://publications.anl.gov/anlpubs/2024/10/192209.pdf",
+            "size": 1
+          },
+          {
+            "cluster_id": "C3",
+            "member_urls": [
+              "https://www.cas.org/resources/cas-insights/solid-state-battery-technology"
+            ],
+            "representative_url": "https://www.cas.org/resources/cas-insights/solid-state-battery-technology",
+            "size": 1
+          },
+          {
+            "cluster_id": "C4",
+            "member_urls": [
+              "https://www.evinfrastructurenews.com/ev-battery/solid-state-vs-lithium-ion-batteries"
+            ],
+            "representative_url": "https://www.evinfrastructurenews.com/ev-battery/solid-state-vs-lithium-ion-batteries",
+            "size": 1
+          }
+        ],
+        "clusters_created": 4,
+        "clusters_formed": 4,
+        "duplicate_candidates_avoided": 0,
+        "largest_cluster_size": 1,
+        "multi_item_clusters": 0,
+        "multi_source_clusters": 0,
+        "representatives_selected": 4,
+        "singleton_clusters": 4,
+        "total_candidates": 4
+      },
+      "pages_failed": 0,
+      "pages_fetched": 4,
+      "pages_requested": 4,
+      "provider_usage": {
+        "exa": {
+          "cost_dollars": null,
+          "searches": 0
+        },
+        "serper": {
+          "credits": 1,
+          "searches": 1
+        },
+        "xkiro": {
+          "fetches": 4,
+          "quota_remaining_fetch": null,
+          "quota_remaining_search": null,
+          "searches": 0
+        }
+      },
+      "providers_failed": [
+        "xkiro"
+      ],
+      "providers_requested": [
+        "xkiro",
+        "serper"
+      ],
+      "providers_succeeded": [
+        "serper"
+      ],
+      "quick_provider_fallback": {
+        "triggered": false
+      },
+      "reasoning_metrics": {
+        "claim_analysis": {
+          "approx_input_tokens": 3101,
+          "approx_output_tokens": 1188,
+          "claims_extracted": 8,
+          "claims_requested": 8,
+          "duration_ms": 14226.66,
+          "input_chars": 12407,
+          "output_chars": 4754
+        },
+        "synthesis": {
+          "approx_input_tokens": 3685,
+          "approx_output_tokens": 1962,
+          "claims_supplied": 8,
+          "duration_ms": 20190.91,
+          "input_chars": 14742,
+          "output_chars": 7849,
+          "report_chars": 7849
+        }
+      },
+      "search_quota_remaining": null,
+      "search_results_by_provider": {
+        "serper": 4,
+        "xkiro": 0
+      },
+      "search_results_found": 4,
+      "smart_stopping": {
+        "elapsed_seconds_at_stop": 4.02,
+        "enabled": true,
+        "fetches_executed": 4,
+        "fetches_planned_max": 5,
+        "fetches_saved": 1,
+        "provider_calls_saved": 4,
+        "stop_reason": "evidence_sufficient",
+        "subqueries_executed": 1,
+        "subqueries_planned": 3
+      },
+      "source_selection_telemetry": {
+        "primary_sources_selected": 2,
+        "selected_count": 4,
+        "source_type_counts": {
+          "academic": 1,
+          "news": 1,
+          "official": 1,
+          "unknown": 1
+        },
+        "total_candidates": 4,
+        "unique_clusters_selected": 4,
+        "unique_domains_selected": 4
+      },
+      "subqueries": [
+        "solid-state battery technical specifications 2024: energy density (Wh/kg), cycle life, safety metrics, and operating temperature ranges compared to lithium-ion (peer-reviewed sources, Q1 2024)",
+        "recent breakthroughs in solid-state battery commercialization (2023\u20132024): pilot-scale production updates, partnerships (e.g., QuantumScape, Solid Power, Toyota), and regulatory approval milestones",
+        "critical challenges in solid-state battery commercialization: electrolyte stability (dendrite formation, SEI layer), manufacturing scalability (roll-to-roll vs. dry-stacking), and cost analysis (materials, production yield) from industry reports (2023\u20132024)"
+      ],
+      "timings_ms": {
+        "citation_validation_ms": 0.68,
+        "claim_analysis_ms": 14226.73,
+        "clustering_ms": 0.58,
+        "deduplication_and_scoring_ms": 0.46,
+        "extraction_total_ms": 7040.57,
+        "jina_total_ms": 6927.57,
+        "query_generation_ms": 2800.91,
+        "search_by_provider_ms": {
+          "serper": 1216.58,
+          "xkiro": 126.17
+        },
+        "search_total_ms": 1219.9,
+        "selection_ms": 0.1,
+        "synthesis_ms": 20190.94,
+        "total_ms": 45481.52
+      },
+      "unique_urls": 4,
+      "warnings": [
+        "Search provider 'xkiro' error for 'solid-state battery technical ...': [402] xKiro request failed (HTTP 402): Insufficient wallet balance \u2014 please top up to continue.",
+        "xKiro web fetch disabled for this run (insufficient_balance). Directing extractions to Jina Reader."
+      ]
+    },
+    "question": "What are the latest developments in solid-state battery technology, and what are the biggest remaining challenges to commercialization?",
+    "report": "# **Solid-State Battery Technology: Latest Developments and Commercialization Challenges**\n\n## **Executive Summary**\nSolid-state batteries (SSBs) represent a transformative advancement over conventional lithium-ion batteries (LIBs), offering **improved safety, higher energy density (up to 500 Wh/kg), and extended cycle life (1,000+ cycles)** by replacing liquid electrolytes with solid alternatives and enabling lithium metal anodes [S1][S3]. While SSBs demonstrate **superior thermal stability, nonflammability, and non-volatility**, their commercialization faces critical challenges, including **electrode-electrolyte interface instability, novel manufacturing processes, and scalability hurdles** [S1][S3]. Japanese firms (Toyota, Panasonic) and Asian battery manufacturers (LG Chem, Samsung SDI, CATL) lead in patenting activity, reflecting strategic investments in SSB innovation [S3]. Small-scale production is anticipated in the **late 2020s**, with full-scale manufacturing expected by **2030** [S4].\n\n---\n\n## **Key Findings**\n- **Energy Density**: SSBs target **400\u2013500+ Wh/kg** (corroborated by [S1][S3]), with some projections suggesting **up to 800 Wh/kg** [S4].\n- **Safety & Stability**: SSBs offer **nonflammability, non-volatility, and dendrite resistance** due to solid electrolytes [S1][S3].\n- **Cycle Life**: SSBs are projected to exceed **1,000 cycles**, compared to **500 cycles** in LIBs [S3].\n- **Key Challenges**:\n - **Interface instability** between solid electrolytes and electrodes [S1].\n - **Manufacturing process divergence** from LIB production [S1].\n- **Commercial Timeline**:\n - **Late 2020s**: Small-scale production.\n - **2030**: Full-scale mass manufacturing [S4].\n- **Industry Leadership**: Japanese (Toyota, Panasonic) and Asian (LG Chem, CATL) firms dominate SSB patenting [S3].\n\n---\n\n## **Detailed Analysis**\n\n### **1. Technological Advantages of Solid-State Batteries**\n#### **A. Energy Density & Performance Gains**\nSSBs achieve **higher energy density** than LIBs by leveraging **solid electrolytes and lithium metal anodes**, enabling theoretical targets of **400\u2013500+ Wh/kg** [S1][S3]. Corroborated by Argonne National Laboratory ([S1]) and CAS ([S3]), this surpasses conventional LIBs (150\u2013300 Wh/kg) [S4]. Some reports suggest **potential for 800 Wh/kg**, though this remains speculative [S4].\n\n#### **B. Safety & Durability**\n- **Nonflammability & Non-volatility**: Unlike liquid electrolytes, solid electrolytes eliminate fire hazards and leaks [S1][S3].\n- **Thermal Stability**: SSBs resist degradation under extreme temperatures, reducing safety risks in EVs and aerospace [S3].\n- **Extended Cycle Life**: Projected **1,000+ cycles** vs. **500 cycles** in LIBs, attributed to stable solid-electrolyte interfaces [S3].\n\n#### **C. Electrode & Cathode Innovations**\n- **Lithium Metal Anodes**: Enabled by solid electrolytes, these offer **theoretical 2\u20133x energy density** over graphite anodes [S1].\n- **High-Voltage Cathodes**: SSBs tolerate **higher voltage cathodes** (e.g., lithium-rich oxides) without electrolyte decomposition [S4].\n\n---\n\n### **2. Core Challenges to Commercialization**\n#### **A. Interface Instability**\nThe **solid electrolyte-electrode interface** remains the **primary bottleneck**, as mismatched ionic conductivity and mechanical stress lead to **deterioration over cycles** [S1]. Without stable interfaces, **dendrite formation** (a safety hazard) and **capacity fade** persist [S1].\n\n#### **B. Manufacturing Process Gaps**\n- **Lack of Standardization**: SSB production requires **new fabrication techniques** (e.g., thin-film deposition, ceramic sintering), diverging from LIB assembly lines [S1].\n- **Scalability Issues**: Current lab-scale processes struggle to meet **high-volume manufacturing demands** [S4].\n\n#### **C. Cost & Supply Chain Risks**\n- **Material Costs**: High-purity solid electrolytes (e.g., sulfides, oxides) remain expensive [S2].\n- **Supply Chain Dependencies**: Critical materials (e.g., lithium, sulfur) face geopolitical and logistical constraints [S2].\n\n---\n\n### **3. Industry & Geopolitical Dynamics**\n#### **A. Patent & R&D Leadership**\n- **Japan & Asia Dominate**: Toyota, Panasonic, LG Chem, and CATL lead in **SSB patent filings**, reflecting long-term R&D investments [S3].\n- **China\u2019s Rapid Growth**: Emerging firms and state-backed ventures are accelerating innovation, narrowing the gap with Japan [S3].\n\n#### **B. Commercialization Timeline**\n- **Late 2020s**: Pilot production (e.g., Toyota\u2019s 2027\u20132028 SSB EVs) [S4].\n- **2030+**: Mass production, with **cost reductions** enabling EV adoption [S4].\n\n---\n\n## **Consensus & Disagreements**\n| **Claim** | **Supporting Sources** | **Discrepancies/Notes** |\n|------------------------------------|-----------------------------|----------------------------------------------------------------------------------------|\n| **Energy Density (400\u2013500+ Wh/kg)** | [S1][S3] (corroborated) | [S4] cites **up to 800 Wh/kg** (single-source claim). |\n| **Cycle Life (>1,000 cycles)** | [S3] (single-source) | No conflicting data; widely cited in SSB literature. |\n| **Interface Stability Challenge** | [S1] (corroborated) | All sources agree this is the **#1 hurdle**. |\n| **Manufacturing Process Gaps** | [S1] (corroborated) | [S4] emphasizes **separate separator functions** in SSBs (no direct contradiction). |\n| **Commercial Timeline (2030)** | [S4] (single-source) | [S3] does not specify exact dates but aligns with **late 2020s pilot production**. |\n\n---\n**Key Note**: While **energy density projections vary** ([S1][S3] vs. [S4]), all sources agree on **interface stability and manufacturing as critical barriers**.\n\n---\n\n## **Limitations & Uncertainties**\n1. **Lack of Large-Scale Validation**: Most claims are based on **lab-scale or pilot tests**; real-world durability remains unproven.\n2. **Cost Projections Unverified**: While **500 Wh/kg targets** are cited, **commercial viability at scale** depends on unresolved manufacturing costs.\n3. **Geopolitical Risks**: Supply chain dependencies (e.g., lithium, sulfur) could delay timelines if disruptions occur.\n4. **Single-Source Attribution**: Claims like **800 Wh/kg** ([S4]) lack corroboration; further peer-reviewed validation is needed.\n\n---\n\n## **Sources**\n[**S1**] *Untitled \u2013 Argonne Scientific Publications*\n[**Source**]: [publications.anl.gov](https://publications.anl.gov)\n**Cluster**: C2 (Official Research)\n**Key Contributions**:\n- Corroborated energy density (400\u2013500 Wh/kg) [CL1].\n- Interface stability as primary challenge [CL5].\n- Manufacturing divergence from LIBs [CL6].\n\n[**S2**] *Solid-State Lithium Batteries: Advances, Challenges, and...*\n[**Source**]: [mdpi.com](https://mdpi.com)\n**Cluster**: C1 (Academic)\n**Key Contributions**:\n- Overview of SSB advantages (safety, energy density) [CL1].\n- Focus on **electrode-electrolyte interface optimization** [CL5].\n\n[**S3**] *How solid-state battery technology is changing energy...*\n[**Source**]: [cas.org](https://cas.org)\n**Cluster**: C3 (Industry Analysis)\n**Key Contributions**:\n- Single-source claims on **500 Wh/kg** [CL1], **1,000+ cycles** [CL4], and **nonflammability** [CL3].\n- Japanese/Asian leadership in patents [CL8].\n\n[**S4**] *Solid-state vs lithium-ion batteries: EV timeline compared*\n[**Source**]: [evinfrastructurenews.com](https://evinfrastructurenews.com)\n**Cluster**: C4 (News/Analysis)\n**Key Contributions**:\n- Single-source **400\u2013500+ Wh/kg** (with **800 Wh/kg** speculation) [CL2].\n- Commercial timeline (late 2020s/2030) [CL7].\n- Separator/electrode chemistry distinctions [CL6].",
+    "sources": [
+      {
+        "cited": true,
+        "cluster_id": "C2",
+        "cluster_size": 1,
+        "extractor": "jina",
+        "id": "S1",
+        "is_cluster_representative": true,
+        "is_primary_source": true,
+        "providers": [
+          "serper"
+        ],
+        "published_date": "Mon, 14 Oct 2024 18:26:09 GMT",
+        "score": 96.0,
+        "source": "publications.anl.gov",
+        "source_type": "official",
+        "title": "Untitled - Argonne Scientific Publications",
+        "url": "https://publications.anl.gov/anlpubs/2024/10/192209.pdf"
+      },
+      {
+        "cited": true,
+        "cluster_id": "C1",
+        "cluster_size": 1,
+        "extractor": "jina",
+        "id": "S2",
+        "is_cluster_representative": true,
+        "is_primary_source": true,
+        "providers": [
+          "serper"
+        ],
+        "published_date": "2025-02-22",
+        "score": 97.0,
+        "source": "mdpi.com",
+        "source_type": "academic",
+        "title": "Solid-State Lithium Batteries: Advances, Challenges, and ...",
+        "url": "https://www.mdpi.com/2313-0105/11/3/90"
+      },
+      {
+        "cited": true,
+        "cluster_id": "C3",
+        "cluster_size": 1,
+        "extractor": "jina",
+        "id": "S3",
+        "is_cluster_representative": true,
+        "is_primary_source": false,
+        "providers": [
+          "serper"
+        ],
+        "published_date": "Jan 7, 2026",
+        "score": 95.0,
+        "source": "cas.org",
+        "source_type": "unknown",
+        "title": "How solid-state battery technology is changing energy ...",
+        "url": "https://www.cas.org/resources/cas-insights/solid-state-battery-technology"
+      },
+      {
+        "cited": true,
+        "cluster_id": "C4",
+        "cluster_size": 1,
+        "extractor": "jina",
+        "id": "S4",
+        "is_cluster_representative": true,
+        "is_primary_source": false,
+        "providers": [
+          "serper"
+        ],
+        "published_date": "Sep 10, 2026",
+        "score": 82.0,
+        "source": "evinfrastructurenews.com",
+        "source_type": "news",
+        "title": "Solid-state vs lithium-ion batteries: EV timeline compared",
+        "url": "https://www.evinfrastructurenews.com/ev-battery/solid-state-vs-lithium-ion-batteries"
+      }
+    ],
+    "success": true
+  }
+}

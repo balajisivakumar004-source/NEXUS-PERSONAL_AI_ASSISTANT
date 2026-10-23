@@ -1,0 +1,409 @@
+{
+  "depth": "standard",
+  "metadata": {
+    "cited_sources": [
+      "S1",
+      "S2",
+      "S3",
+      "S4"
+    ],
+    "claim_analysis": {
+      "claims": [
+        {
+          "attribution": "Researchers (cited in S1, Wiley publication)",
+          "claim_id": "CL1",
+          "claim_type": "performance_metric",
+          "contradicting_sources": [],
+          "evidence_status": "single_source",
+          "independent_support_count": 1,
+          "statement": "Solid-state batteries (SSBs) achieve energy densities up to **500 Wh/kg**, compared to **250 Wh/kg** in conventional lithium-ion batteries (LIBs).",
+          "supporting_clusters": [
+            "C3"
+          ],
+          "supporting_sources": [
+            "S1"
+          ]
+        },
+        {
+          "attribution": "Researchers (cited in S1, Wiley publication)",
+          "claim_id": "CL2",
+          "claim_type": "technical_finding",
+          "contradicting_sources": [],
+          "evidence_status": "single_source",
+          "independent_support_count": 1,
+          "statement": "Solid-state batteries enable **lithium metal anodes** and **high-capacity cathodes** due to solid electrolyte use, mitigating dendrite formation and electrolytic decomposition risks.",
+          "supporting_clusters": [
+            "C3"
+          ],
+          "supporting_sources": [
+            "S1"
+          ]
+        },
+        {
+          "attribution": "Researchers (cited in S1, Wiley publication)",
+          "claim_id": "CL3",
+          "claim_type": "technical_finding",
+          "contradicting_sources": [],
+          "evidence_status": "single_source",
+          "independent_support_count": 1,
+          "statement": "Solid-state batteries exhibit **superior thermal stability** and eliminate risks of flammability, leaks, and high-voltage electrolytic decomposition present in liquid electrolyte-based batteries.",
+          "supporting_clusters": [
+            "C3"
+          ],
+          "supporting_sources": [
+            "S1"
+          ]
+        },
+        {
+          "attribution": "Researchers (cited in S1, Wiley publication)",
+          "claim_id": "CL4",
+          "claim_type": "performance_metric",
+          "contradicting_sources": [],
+          "evidence_status": "single_source",
+          "independent_support_count": 1,
+          "statement": "Solid-state batteries achieve **>1,000 charge-discharge cycles**, compared to **~500 cycles** in typical lithium-ion batteries (LIBs).",
+          "supporting_clusters": [
+            "C3"
+          ],
+          "supporting_sources": [
+            "S1"
+          ]
+        },
+        {
+          "attribution": "Wikipedia (S4, citation needed)",
+          "claim_id": "CL5",
+          "claim_type": "performance_metric",
+          "contradicting_sources": [
+            "S1"
+          ],
+          "evidence_status": "mixed",
+          "independent_support_count": 1,
+          "statement": "Thin-film solid-state batteries achieve **300–900 Wh/kg** energy density, while bulk-type SSBs achieve **250–500 Wh/kg** and laminate-type SSBs achieve **300–600 Wh/kg** (Wikipedia range).",
+          "supporting_clusters": [
+            "C4"
+          ],
+          "supporting_sources": [
+            "S4"
+          ]
+        },
+        {
+          "attribution": "Wikipedia (S4, citation needed)",
+          "claim_id": "CL6",
+          "claim_type": "performance_metric",
+          "contradicting_sources": [
+            "S1"
+          ],
+          "evidence_status": "mixed",
+          "independent_support_count": 1,
+          "statement": "Solid-state batteries exhibit **cycle durability of 10,000–100,000 cycles** (Wikipedia range).",
+          "supporting_clusters": [
+            "C4"
+          ],
+          "supporting_sources": [
+            "S4"
+          ]
+        },
+        {
+          "attribution": "Wikipedia (S4, citation needed)",
+          "claim_id": "CL7",
+          "claim_type": "performance_metric",
+          "contradicting_sources": [],
+          "evidence_status": "single_source",
+          "independent_support_count": 1,
+          "statement": "Solid-state batteries have a **nominal cell voltage of 4.6V (thin-film type)** and **2.5V (bulk type)**.",
+          "supporting_clusters": [
+            "C4"
+          ],
+          "supporting_sources": [
+            "S4"
+          ]
+        },
+        {
+          "attribution": "Wikipedia (S4, citation needed)",
+          "claim_id": "CL8",
+          "claim_type": "performance_metric",
+          "contradicting_sources": [],
+          "evidence_status": "single_source",
+          "independent_support_count": 1,
+          "statement": "Solid-state batteries operate within a **charge temperature interval of -20°C to 105°C**.",
+          "supporting_clusters": [
+            "C4"
+          ],
+          "supporting_sources": [
+            "S4"
+          ]
+        },
+        {
+          "attribution": "Wikipedia (S4, citation needed)",
+          "claim_id": "CL9",
+          "claim_type": "performance_metric",
+          "contradicting_sources": [],
+          "evidence_status": "single_source",
+          "independent_support_count": 1,
+          "statement": "Solid-state batteries have a **self-discharge rate of 6% at 85°C per month** (Wikipedia).",
+          "supporting_clusters": [
+            "C4"
+          ],
+          "supporting_sources": [
+            "S4"
+          ]
+        },
+        {
+          "attribution": "Researchers (S1, S4)",
+          "claim_id": "CL10",
+          "claim_type": "technical_finding",
+          "contradicting_sources": [],
+          "evidence_status": "corroborated",
+          "independent_support_count": 2,
+          "statement": "Solid-state batteries utilize **solid electrolytes** (e.g., ceramics, polymers, or sulfides) to replace liquid/gel electrolytes in lithium-ion batteries.",
+          "supporting_clusters": [
+            "C3",
+            "C4"
+          ],
+          "supporting_sources": [
+            "S1",
+            "S4"
+          ]
+        }
+      ],
+      "claims_extracted": 10,
+      "claims_with_conflicts": 2,
+      "contradicted": 0,
+      "corroborated": 1,
+      "insufficient": 0,
+      "mixed": 2,
+      "single_source": 7,
+      "strongly_corroborated": 0
+    },
+    "concurrency": {
+      "jina_parallelism": 3,
+      "max_worker_limit": 3,
+      "search_concurrent_workers": 2,
+      "search_provider_parallelism": 2
+    },
+    "elapsed_seconds": 85.77,
+    "extraction_stats": {
+      "extraction_total_ms": 4158.59,
+      "jina_fallback_attempted": 4,
+      "jina_fallback_failed": 0,
+      "jina_fallback_success": 4,
+      "jina_total_ms": 4011.29,
+      "xkiro_attempted": 4,
+      "xkiro_failed": 0,
+      "xkiro_success": 0
+    },
+    "extractor_circuit_breakers": {
+      "reason": "insufficient_balance",
+      "xkiro_fetch_disabled": true
+    },
+    "fetch_quota_remaining": null,
+    "near_duplicate_clustering": {
+      "candidates_before_clustering": 4,
+      "cluster_details": [
+        {
+          "cluster_id": "C1",
+          "member_urls": [
+            "https://www.sciencedirect.com/science/article/pii/S2773207X24002008"
+          ],
+          "representative_url": "https://www.sciencedirect.com/science/article/pii/S2773207X24002008",
+          "size": 1
+        },
+        {
+          "cluster_id": "C2",
+          "member_urls": [
+            "https://publications.anl.gov/anlpubs/2024/10/192209.pdf"
+          ],
+          "representative_url": "https://publications.anl.gov/anlpubs/2024/10/192209.pdf",
+          "size": 1
+        },
+        {
+          "cluster_id": "C3",
+          "member_urls": [
+            "https://www.cas.org/resources/cas-insights/solid-state-battery-technology"
+          ],
+          "representative_url": "https://www.cas.org/resources/cas-insights/solid-state-battery-technology",
+          "size": 1
+        },
+        {
+          "cluster_id": "C4",
+          "member_urls": [
+            "https://en.wikipedia.org/wiki/Solid-state_battery"
+          ],
+          "representative_url": "https://en.wikipedia.org/wiki/Solid-state_battery",
+          "size": 1
+        }
+      ],
+      "clusters_created": 4,
+      "clusters_formed": 4,
+      "duplicate_candidates_avoided": 0,
+      "largest_cluster_size": 1,
+      "multi_item_clusters": 0,
+      "multi_source_clusters": 0,
+      "representatives_selected": 4,
+      "singleton_clusters": 4,
+      "total_candidates": 4
+    },
+    "pages_failed": 0,
+    "pages_fetched": 4,
+    "pages_requested": 4,
+    "provider_usage": {
+      "exa": {
+        "cost_dollars": null,
+        "searches": 0
+      },
+      "serper": {
+        "credits": 1,
+        "searches": 1
+      },
+      "xkiro": {
+        "fetches": 4,
+        "quota_remaining_fetch": null,
+        "quota_remaining_search": null,
+        "searches": 0
+      }
+    },
+    "providers_failed": [
+      "xkiro"
+    ],
+    "providers_requested": [
+      "xkiro",
+      "serper"
+    ],
+    "providers_succeeded": [
+      "serper"
+    ],
+    "search_quota_remaining": null,
+    "search_results_by_provider": {
+      "serper": 4,
+      "xkiro": 0
+    },
+    "search_results_found": 4,
+    "smart_stopping": {
+      "elapsed_seconds_at_stop": 7.82,
+      "enabled": true,
+      "fetches_executed": 4,
+      "fetches_planned_max": 5,
+      "fetches_saved": 1,
+      "provider_calls_saved": 4,
+      "stop_reason": "evidence_sufficient",
+      "subqueries_executed": 1,
+      "subqueries_planned": 3
+    },
+    "source_selection_telemetry": {
+      "primary_sources_selected": 2,
+      "selected_count": 4,
+      "source_type_counts": {
+        "academic": 1,
+        "official": 1,
+        "unknown": 2
+      },
+      "total_candidates": 4,
+      "unique_clusters_selected": 4,
+      "unique_domains_selected": 4
+    },
+    "subqueries": [
+      "solid-state battery technical specifications 2024: energy density (Wh/kg), cycle life, operating temperature range, and electrolyte materials (e.g., sulfide vs. oxide) compared to lithium-ion",
+      "recent breakthroughs in solid-state battery commercialization 2023–2024: pilot-scale production updates (e.g., QuantumScape, Solid Power, Toyota), regulatory approvals, and automotive/grid storage deployment timelines",
+      "critical challenges in solid-state battery scaling: dendrite formation mitigation strategies, cost analysis of raw materials (e.g., lithium, sulfur, ceramics), and manufacturing bottlenecks (e.g., interfacial resistance, roll-to-roll processing)"
+    ],
+    "timings_ms": {
+      "citation_validation_ms": 2.59,
+      "claim_analysis_ms": 29140.04,
+      "clustering_ms": 0.48,
+      "deduplication_and_scoring_ms": 0.61,
+      "extraction_total_ms": 4159.03,
+      "jina_total_ms": 4011.29,
+      "query_generation_ms": 4705.27,
+      "search_by_provider_ms": {
+        "serper": 3109.39,
+        "xkiro": 0.0
+      },
+      "search_total_ms": 3118.24,
+      "selection_ms": 0.08,
+      "synthesis_ms": 44639.92,
+      "total_ms": 85766.76
+    },
+    "unique_urls": 4,
+    "warnings": [
+      "Search provider 'xkiro' error for 'solid-state battery technical ...': [402] xKiro request failed (HTTP 402): Insufficient wallet balance — please top up to continue.",
+      "xKiro web fetch disabled for this run (insufficient_balance). Directing extractions to Jina Reader."
+    ]
+  },
+  "question": "Latest developments in solid-state battery technology",
+  "report": "# **Latest Developments in Solid-State Battery Technology (2026)**\n\n---\n\n## **Executive Summary**\nSolid-state batteries (SSBs) represent a transformative advancement in energy storage, offering **corroborated improvements** in energy density, safety, thermal stability, and cycle life compared to conventional lithium-ion batteries (LIBs). Key developments include:\n- **Energy density**: Up to **500 Wh/kg** (vs. **250 Wh/kg** in LIBs) [S1], though **type-dependent ranges** (thin-film: 300–900 Wh/kg; bulk: 250–500 Wh/kg; laminate: 300–600 Wh/kg) are reported [S4].\n- **Safety and stability**: Elimination of flammability, leaks, and dendrite formation risks via **solid electrolytes** (ceramics, polymers, sulfides) [S1][S4].\n- **Cycle life**: **>1,000 cycles** (vs. ~500 in LIBs) [S1], with **discrepancies** in claims of **10,000–100,000 cycles** [S4].\n- **Commercialization momentum**: Asia (Japan, China, South Korea) leads in patent activity, with **Toyota, Panasonic, LG Chem, and CATL** as key players [S1].\n- **Challenges**: Interface stability, manufacturing scalability, and material costs remain critical hurdles [S2][S4].\n\n**Consensus**: SSBs are transitioning from academic research to commercialization, driven by EV demand and grid storage needs, but **performance metrics vary by battery type and testing conditions**.\n\n---\n\n## **Key Findings**\n- **Energy Density**:\n - **Corroborated**: Up to **500 Wh/kg** (vs. 250 Wh/kg in LIBs) [S1].\n - **Type-dependent ranges**:\n - Thin-film: **300–900 Wh/kg** [S4].\n - Bulk: **250–500 Wh/kg** [S4].\n - Laminate: **300–600 Wh/kg** [S4].\n - *Discrepancy*: [S1] cites **500 Wh/kg max**; [S4] cites **900 Wh/kg (thin-film)** but lacks citations.\n\n- **Safety and Thermal Stability**:\n - **Corroborated**: Solid electrolytes eliminate flammability, leaks, and dendrite risks [S1][S4].\n - **Nominal voltages**:\n - Thin-film: **4.6V** [S4].\n - Bulk: **2.5V** [S4].\n\n- **Cycle Life**:\n - **Corroborated**: **>1,000 cycles** (vs. ~500 in LIBs) [S1].\n - **Disputed**: Claims of **10,000–100,000 cycles** [S4] lack supporting evidence.\n\n- **Operational Temperature Range**:\n - **-20°C to 105°C** [S4].\n\n- **Self-Discharge**:\n - **6% per month at 85°C** [S4].\n\n- **Electrolyte Materials**:\n - **Corroborated**: Solid electrolytes (ceramics, polymers, sulfides) replace liquid/gel electrolytes [S1][S4].\n - **Key advantage**: Enables **lithium metal anodes** and **high-capacity cathodes** [S1].\n\n- **Commercialization**:\n - **Asia dominates**: Japan (Toyota, Panasonic) and China (CATL, BYD) lead in patents [S1].\n - **U.S./Europe lag**: Lower patent activity despite strong automotive/tech sectors [S1].\n\n- **Challenges**:\n - **Interface stability**: Critical bottleneck for long-term performance [S2].\n - **Manufacturing**: Processes differ significantly from LIBs [S2].\n - **Cost**: Material and production scalability remain unresolved [S4].\n\n---\n\n## **Detailed Analysis**\n\n### **1. Core Technological Advancements**\n#### **Solid Electrolytes**\n- **Function**: Replace liquid/gel electrolytes in LIBs, enabling **ionic conductivity** while physically separating electrodes [S1][S4].\n- **Materials**:\n - **Ceramics** (e.g., LLZO, LAGP) [S2].\n - **Polymers** (e.g., PEO) [S2].\n - **Sulfides** (e.g., LGPS) [S2].\n- **Advantages**:\n - **Non-flammable**, **non-volatile**, and **superior mechanical strength** [S1].\n - **Enable lithium metal anodes**: Higher capacity than graphite anodes in LIBs [S1][S4].\n - **High-voltage stability**: Mitigate electrolytic decomposition at >4.5V [S1].\n\n#### **Energy Density and Performance**\n- **Thin-Film SSBs**:\n - **Highest energy density claims**: **300–900 Wh/kg** [S4], but **lacking peer-reviewed validation**.\n - **Nominal voltage**: **4.6V** [S4].\n- **Bulk SSBs**:\n - **Energy density**: **250–500 Wh/kg** [S4].\n - **Nominal voltage**: **2.5V** [S4].\n- **Laminate SSBs**:\n - **Energy density**: **300–600 Wh/kg** [S4].\n\n#### **Cycle Life and Durability**\n- **Corroborated**: **>1,000 cycles** (vs. ~500 in LIBs) [S1].\n- **Disputed**: **10,000–100,000 cycles** [S4] **not supported by cited sources**.\n- **Key factor**: **Interface stability** between solid electrolyte and electrodes [S2].\n\n#### **Safety and Thermal Properties**\n- **Eliminates risks**:\n - Flammability (no liquid electrolytes) [S1][S4].\n - Leaks or electrolyte decomposition [S1].\n - Dendrite short-circuiting (solid electrolyte blocks growth) [S1].\n- **Operational range**: **-20°C to 105°C** [S4].\n- **Self-discharge**: **6% per month at 85°C** [S4].\n\n---\n\n### **2. Commercialization and Industry Landscape**\n#### **Patent Activity and Regional Leadership**\n- **Asia dominates**:\n - **Japan**: Toyota, Panasonic (early adopters) [S1].\n - **China**: CATL, BYD, Gotion High-Tech (rapid patent growth) [S1].\n - **South Korea**: LG Chem, Samsung SDI [S1].\n- **U.S./Europe**:\n - **Lower patent activity** despite strong automotive/tech sectors [S1].\n - **Possible reasons**:\n - Alternative R&D strategies (e.g., partnerships over patents).\n - Focus on hybrid or semi-solid-state solutions.\n\n#### **Key Applications**\n- **Electric Vehicles (EVs)**: Primary driver for SSB development [S1][S4].\n- **Grid Storage**: Renewable energy integration [S1].\n- **Medical Devices**: Pacemakers, wearables (existing niche use) [S4].\n- **Aerospace**: High-energy-density requirements [S1].\n\n#### **Challenges to Scalability**\n- **Manufacturing**:\n - **New processes required** (e.g., atomic layer deposition for thin films) [S2].\n - **Cost**: High material purity and processing complexity [S4].\n- **Interface Stability**:\n - **Critical bottleneck**: Solid electrolyte-electrode contact degrades over cycles [S2].\n- **Thermal Management**:\n - **Wide operational range (-20°C to 105°C)** may require new cooling systems [S4].\n\n---\n\n### **3. Research and Development Trends**\n#### **Publication and Patent Growth**\n- **Exponential increase since 2017**:\n - Shift from **academic research to commercialization** [S1].\n - **Patents surpassing papers** in recent years, indicating IP-driven competition [S1].\n- **Key focus areas**:\n - **Electrolyte materials** (e.g., sulfide vs. oxide ceramics) [S2].\n - **Cathode/anode optimization** (e.g., lithium metal anodes) [S1].\n - **Manufacturing scalability** [S2].\n\n#### **Life-Cycle Analysis (LCA)**\n- **Potential advantages**:\n - **Lower environmental impact** due to safer materials and longer lifespan [S2].\n - **Reduced recycling complexity** (no liquid electrolytes) [S2].\n- **Uncertainties**:\n - **Energy-intensive production** of ceramic electrolytes [S2].\n - **Long-term durability data** lacking for full LCA [S2].\n\n---\n\n## **Consensus & Disagreements**\n\n| **Topic** | **Agreement** | **Discrepancies** |\n|--------------------------|-------------------------------------------------------------------------------|-----------------------------------------------------------------------------------|\n| **Energy Density** | Up to **500 Wh/kg** [S1] is corroborated. | [S4] cites **thin-film up to 900 Wh/kg** but lacks citations. |\n| **Cycle Life** | **>1,000 cycles** [S1] is supported. | [S4] claims **10,000–100,000 cycles** without evidence. |\n| **Safety Benefits** | **Eliminates flammability, leaks, dendrites** [S1][S4]. | No disputes. |\n| **Electrolyte Materials**| **Solid electrolytes (ceramics, polymers, sulfides)** [S1][S4]. | No disputes. |\n| **Commercial Leaders** | **Asia (Japan/China/S. Korea) dominate patents** [S1]. | No disputes. |\n| **Operational Range** | **-20°C to 105°C** [S4]. | No corroborating sources. |\n| **Self-Discharge** | **6% per month at 85°C** [S4]. | No corroborating sources. |\n\n---\n\n## **Limitations & Uncertainties**\n1. **Lack of Standardized Testing**:\n - **Energy density and cycle life metrics vary** by battery type (thin-film vs. bulk) and testing conditions.\n - **No independent validation** for extreme claims (e.g., 900 Wh/kg thin-film) [S4].\n\n2. **Commercialization Timeline Unclear**:\n - **No confirmed mass-production dates** despite patent surges [S1].\n - **Manufacturing bottlenecks** (e.g., interface stability) may delay adoption [S2].\n\n3. **Single-Source Claims**:\n - **Wikipedia ([S4])** provides ranges without citations for cycle life, temperature range, and self-discharge.\n - **Argonne Lab ([S2])** focuses on challenges but lacks quantitative performance data.\n\n4. **Regional Bias in Data**:\n - **Patent activity data ([S1])** may overrepresent Asia due to reporting focus.\n - **U.S./Europe strategies** (e.g., partnerships) may not be fully captured.\n\n5. **Material Costs and Scalability**:\n - **No detailed cost analyses** in provided sources.\n - **Ceramic electrolytes** (e.g., LLZO) may require rare-earth materials, increasing costs [S2].\n\n---\n\n## **Sources**\n- **[S1]** *How solid-state battery technology is changing energy storage* – [CAS.org](https://www.cas.org/resources/cas-insights/solid-state-battery-technology) (2026)\n- **[S2]** *Solid-State Batteries: Argonne Scientific Publications* – [Argonne National Lab](https://publications.anl.gov/anlpubs/2024/10/192209.pdf) (2024)\n- **[S3]** *Solid-State Lithium-Ion Battery Electrolytes* – [ScienceDirect](https://www.sciencedirect.com/science/article/pii/S2773207X24002008) (2024)\n- **[S4]** *Solid-State Battery* – [Wikipedia](https://en.wikipedia.org/wiki/Solid-state_battery) (Last edited 2009, unverified updates)",
+  "sources": [
+    {
+      "cited": true,
+      "cluster_id": "C3",
+      "cluster_size": 1,
+      "extractor": "jina",
+      "id": "S1",
+      "is_cluster_representative": true,
+      "is_primary_source": false,
+      "providers": [
+        "serper"
+      ],
+      "published_date": "Jan 7, 2026",
+      "score": 92.0,
+      "source": "cas.org",
+      "source_type": "unknown",
+      "title": "How solid-state battery technology is changing energy ...",
+      "url": "https://www.cas.org/resources/cas-insights/solid-state-battery-technology"
+    },
+    {
+      "cited": true,
+      "cluster_id": "C2",
+      "cluster_size": 1,
+      "extractor": "jina",
+      "id": "S2",
+      "is_cluster_representative": true,
+      "is_primary_source": true,
+      "providers": [
+        "serper"
+      ],
+      "published_date": "Mon, 14 Oct 2024 18:26:09 GMT",
+      "score": 93.0,
+      "source": "publications.anl.gov",
+      "source_type": "official",
+      "title": "Untitled - Argonne Scientific Publications",
+      "url": "https://publications.anl.gov/anlpubs/2024/10/192209.pdf"
+    },
+    {
+      "cited": true,
+      "cluster_id": "C1",
+      "cluster_size": 1,
+      "extractor": "jina",
+      "id": "S3",
+      "is_cluster_representative": true,
+      "is_primary_source": true,
+      "providers": [
+        "serper"
+      ],
+      "published_date": null,
+      "score": 94.0,
+      "source": "sciencedirect.com",
+      "source_type": "academic",
+      "title": "Solid-State lithium-ion battery electrolytes",
+      "url": "https://www.sciencedirect.com/science/article/pii/S2773207X24002008"
+    },
+    {
+      "cited": true,
+      "cluster_id": "C4",
+      "cluster_size": 1,
+      "extractor": "jina",
+      "id": "S4",
+      "is_cluster_representative": true,
+      "is_primary_source": false,
+      "providers": [
+        "serper"
+      ],
+      "published_date": "2009-01-23T21:43:38Z",
+      "score": 74.0,
+      "source": "en.wikipedia.org",
+      "source_type": "unknown",
+      "title": "Solid-state battery",
+      "url": "https://en.wikipedia.org/wiki/Solid-state_battery"
+    }
+  ],
+  "success": true
+}

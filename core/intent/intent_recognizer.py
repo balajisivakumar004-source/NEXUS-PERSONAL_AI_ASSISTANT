@@ -15,6 +15,60 @@ class IntentRecognizer:
         target = None
         parameters = {}
 
+        # Operational Stop / Cancel Intent (System halt / standby command)
+        stop_patterns = [
+            r'^(?:stop(?:\s+it)?|cancel|halt|abort|stand\s+down|stop\s+talking|stop\s+listening|shut\s+up|be\s+quiet|pause(?:\s+operations?)?|terminate|cease)[\s!\.]*$'
+        ]
+        if any(re.search(pat, lower.strip()) for pat in stop_patterns):
+            return {
+                "reasoning": "Detected operational stop / cancel command.",
+                "intent": "stop_or_cancel",
+                "target": "system_halt",
+                "parameters": {"command": lower.strip()}
+            }
+
+        # Explicit Memory Storage / Recall / Forget Intents
+        recall_match = re.search(
+            r'^(?:please\s+)?(?:what\s+(?:do\s+you\s+remember|are\s+my\s+memories|preferences)|show\s+(?:my\s+)?memories|list\s+(?:my\s+)?preferences)(?:\s+about\s+me)?[\s?!.]*$',
+            lower.strip(),
+            re.IGNORECASE
+        )
+        if recall_match:
+            return {
+                "reasoning": "Detected explicit user memory recall request.",
+                "intent": "memory_operation",
+                "target": "recall",
+                "parameters": {"statement": lower.strip(), "raw_message": message}
+            }
+
+        remember_match = re.search(
+            r'^(?:please\s+)?(?:remember(?:\s+that)?|note\s+that|keep\s+in\s+mind(?:\s+that)?|save(?:\s+to\s+memory)?|don\'?t\s+forget(?:\s+that)?)\s+(.+)$',
+            lower.strip(),
+            re.IGNORECASE
+        )
+        if remember_match:
+            statement = remember_match.group(1).strip()
+            return {
+                "reasoning": "Detected explicit user memory storage request.",
+                "intent": "memory_operation",
+                "target": "remember",
+                "parameters": {"statement": statement, "raw_message": message}
+            }
+
+        forget_match = re.search(
+            r'^(?:please\s+)?(?:forget(?:\s+that)?|delete\s+memory(?:\s+of)?|remove\s+preference(?:\s+for)?)\s+(.+)$',
+            lower.strip(),
+            re.IGNORECASE
+        )
+        if forget_match:
+            statement = forget_match.group(1).strip()
+            return {
+                "reasoning": "Detected explicit user memory forget request.",
+                "intent": "memory_operation",
+                "target": "forget",
+                "parameters": {"statement": statement, "raw_message": message}
+            }
+
         phone_keywords = ["on my phone", "on phone", "android", "mobile", "smartphone", "in my phone"]
         laptop_keywords = ["on my laptop", "on laptop", "computer", "pc", "on pc"]
 

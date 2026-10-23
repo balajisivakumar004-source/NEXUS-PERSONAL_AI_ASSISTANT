@@ -114,6 +114,37 @@ class TavilySearchService {
   /// Executes Tavily Search API query with clean error handling
   static Future<TavilySearchResponse> search(String query) async {
     try {
+      // 1. Try querying via backend Tavily proxy if paired
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final ip = prefs.getString('paired_ip');
+        final port = prefs.getString('paired_port') ?? '3000';
+        if (ip != null && ip.isNotEmpty) {
+          final backendUrl = Uri.parse('http://$ip:$port/api/tavily/updates');
+          final bRes = await http.post(
+            backendUrl,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'query': query}),
+          ).timeout(const Duration(seconds: 8));
+
+          if (bRes.statusCode == 200) {
+            final bData = jsonDecode(bRes.body);
+            if (bData['success'] == true && bData['updates'] != null) {
+              final rawUpdates = bData['updates'] as List<dynamic>;
+              final results = rawUpdates.map((item) {
+                return TavilySearchResultItem(
+                  title: (item['title'] ?? 'Source').toString(),
+                  url: (item['url'] ?? '').toString(),
+                  content: (item['snippet'] ?? item['content'] ?? '').toString(),
+                  source: 'Web Source',
+                );
+              }).toList();
+              return TavilySearchResponse(success: true, results: results);
+            }
+          }
+        }
+      } catch (_) {}
+
       final apiKey = await getApiKey();
       if (apiKey.isEmpty || apiKey == 'YOUR_TAVILY_API_KEY') {
         return TavilySearchResponse(

@@ -27,38 +27,50 @@ class SessionManager:
         max_lifetime: int = DEFAULT_MAX_LIFETIME,
         inactivity_timeout: int = DEFAULT_INACTIVITY_TIMEOUT,
     ):
-        if db_path is None:
-            self.db_path = Path(__file__).resolve().parent.parent.parent / "data" / "auth" / "sessions.db"
-        else:
-            self.db_path = Path(db_path)
-
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.max_lifetime = max_lifetime
         self.inactivity_timeout = inactivity_timeout
         self._lock = threading.Lock()
-        self._init_db()
+        self.reconfigure(db_path)
+
+    def reconfigure(self, db_path: Optional[Path] = None):
+        """Reconfigures the database storage path in-place."""
+        with self._lock:
+            if db_path is None:
+                auth_dir_env = os.environ.get("NEXUS_AUTH_DIR")
+                if auth_dir_env:
+                    self.db_path = Path(auth_dir_env) / "sessions.db"
+                else:
+                    self.db_path = Path(__file__).resolve().parent.parent.parent / "data" / "auth" / "sessions.db"
+            else:
+                self.db_path = Path(db_path)
+
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+            self._init_db_unlocked()
 
     def _get_connection(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db_path), timeout=10.0)
         conn.row_factory = sqlite3.Row
         return conn
 
+    def _init_db_unlocked(self):
+        with self._get_connection() as conn:
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS sessions (
+                    session_hash TEXT PRIMARY KEY,
+                    username TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    csrf_token TEXT NOT NULL,
+                    created_at REAL NOT NULL,
+                    last_activity REAL NOT NULL,
+                    expires_at REAL NOT NULL,
+                    revoked INTEGER NOT NULL DEFAULT 0
+                )
+            """)
+            conn.commit()
+
     def _init_db(self):
         with self._lock:
-            with self._get_connection() as conn:
-                conn.execute("""
-                    CREATE TABLE IF NOT EXISTS sessions (
-                        session_hash TEXT PRIMARY KEY,
-                        username TEXT NOT NULL,
-                        role TEXT NOT NULL,
-                        csrf_token TEXT NOT NULL,
-                        created_at REAL NOT NULL,
-                        last_activity REAL NOT NULL,
-                        expires_at REAL NOT NULL,
-                        revoked INTEGER NOT NULL DEFAULT 0
-                    )
-                """)
-                conn.commit()
+            self._init_db_unlocked()
 
     def create_session(self, username: str, role: str = "ADMIN") -> Tuple[str, str]:
         """

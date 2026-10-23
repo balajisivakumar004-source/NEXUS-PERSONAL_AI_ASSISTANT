@@ -2,11 +2,11 @@
   "name": "ultron-ai-core",
   "version": "1.0.0",
   "description": "Modular AI core for personal assistant Ultron.",
-  "main": "server/server.js",
+  "main": "server/server.py",
   "scripts": {
     "build": "echo 'Build complete'",
-    "dev": "node server/server.js",
-    "start": "node server/server.js",
+    "dev": "python server/server.py",
+    "start": "python server/server.py",
     "test": "node test_brain.js"
   },
   "dependencies": {

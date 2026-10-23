@@ -14,6 +14,7 @@ import '../models/message.dart';
 import 'package:flutter/services.dart';
 import '../services/api_service.dart';
 import '../services/voice_service.dart';
+import '../services/ocr_service.dart';
 
 class ChatScreen extends StatefulWidget {
   final String? sessionId;
@@ -27,6 +28,7 @@ class ChatScreen extends StatefulWidget {
 class _ChatScreenState extends State<ChatScreen> {
   final _apiService = ApiService();
   final _voiceService = VoiceService();
+  final _ocrService = OCRService();
   final _inputController = TextEditingController();
   final _searchController = TextEditingController();
   final _scrollController = ScrollController();
@@ -40,6 +42,9 @@ class _ChatScreenState extends State<ChatScreen> {
   String? _attachedFilePath;
   String? _attachedFileName;
   String _attachedFileType = ''; // 'image', 'document'
+  bool _isOcrProcessing = false;
+  String? _extractedOcrText;
+  String? _ocrStatusMessage;
 
 
   // Voice Interaction states: IDLE, LISTENING, PROCESSING, SPEAKING, ERROR
@@ -75,7 +80,40 @@ class _ChatScreenState extends State<ChatScreen> {
     _inputController.dispose();
     _searchController.dispose();
     _scrollController.dispose();
+    _ocrService.dispose();
     super.dispose();
+  }
+
+  List<Message> _normalizeAndDeduplicate(List<Message> list) {
+    final seenIds = <String>{};
+    final seenKeys = <String>{};
+    final result = <Message>[];
+    for (final m in list) {
+      final clean = m.content.trim();
+      if (clean.isEmpty) continue;
+      final dedupKey = '${m.sender}_$clean';
+      if (m.id.isNotEmpty && seenIds.contains(m.id)) continue;
+      if (seenKeys.contains(dedupKey)) continue;
+
+      if (m.id.isNotEmpty) seenIds.add(m.id);
+      seenKeys.add(dedupKey);
+      result.add(m);
+    }
+    return result;
+  }
+
+  bool _addMessage(Message msg) {
+    final clean = msg.content.trim();
+    if (clean.isEmpty) return false;
+    final exists = _messages.any((m) =>
+      (msg.id.isNotEmpty && m.id == msg.id) ||
+      (m.sender == msg.sender && m.content.trim() == clean &&
+       (m.timestamp - msg.timestamp).abs() < 4000)
+    );
+    if (exists) return false;
+    _messages.add(msg);
+    _filterMessages();
+    return true;
   }
 
   Future<void> _fetchHistory({bool silent = false}) async {
@@ -89,7 +127,7 @@ class _ChatScreenState extends State<ChatScreen> {
       final history = await _apiService.fetchHistory(sessionId: _sessionId);
       if (mounted) {
         setState(() {
-          _messages = history;
+          _messages = _normalizeAndDeduplicate(history);
           _filterMessages();
         });
         if (!silent) {
@@ -154,14 +192,19 @@ class _ChatScreenState extends State<ChatScreen> {
                     label: 'Camera',
                     onTap: () async {
                       Navigator.pop(context);
-                      final picker = ImagePicker();
-                      final photo = await picker.pickImage(source: ImageSource.camera);
-                      if (photo != null) {
-                        setState(() {
-                          _attachedFilePath = photo.path;
-                          _attachedFileName = photo.name;
-                          _attachedFileType = 'image';
-                        });
+                      try {
+                        final picker = ImagePicker();
+                        final photo = await picker.pickImage(source: ImageSource.camera);
+                        if (photo != null) {
+                          _processImageForOcr(photo.path, photo.name);
+                        }
+                      } catch (e) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Camera access failed: ${e.toString()}'),
+                            backgroundColor: const Color(0xFFEF4444),
+                          ),
+                        );
                       }
                     },
                   ),
@@ -171,14 +214,19 @@ class _ChatScreenState extends State<ChatScreen> {
                     label: 'Gallery',
                     onTap: () async {
                       Navigator.pop(context);
-                      final picker = ImagePicker();
-                      final image = await picker.pickImage(source: ImageSource.gallery);
-                      if (image != null) {
-                        setState(() {
-                          _attachedFilePath = image.path;
-                          _attachedFileName = image.name;
-                          _attachedFileType = 'image';
-                        });
+                      try {
+                        final picker = ImagePicker();
+                        final image = await picker.pickImage(source: ImageSource.gallery);
+                        if (image != null) {
+                          _processImageForOcr(image.path, image.name);
+                        }
+                      } catch (e) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Gallery access failed: ${e.toString()}'),
+                            backgroundColor: const Color(0xFFEF4444),
+                          ),
+                        );
                       }
                     },
                   ),
@@ -188,14 +236,30 @@ class _ChatScreenState extends State<ChatScreen> {
                     label: 'Document',
                     onTap: () async {
                       Navigator.pop(context);
-                      final picker = ImagePicker();
-                      final file = await picker.pickMedia();
-                      if (file != null) {
-                        setState(() {
-                          _attachedFilePath = file.path;
-                          _attachedFileName = file.name;
-                          _attachedFileType = 'document';
-                        });
+                      try {
+                        final picker = ImagePicker();
+                        final file = await picker.pickMedia();
+                        if (file != null) {
+                          final lower = file.name.toLowerCase();
+                          if (lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.png') || lower.endsWith('.webp')) {
+                            _processImageForOcr(file.path, file.name);
+                          } else {
+                            setState(() {
+                              _attachedFilePath = file.path;
+                              _attachedFileName = file.name;
+                              _attachedFileType = 'document';
+                              _extractedOcrText = null;
+                              _ocrStatusMessage = null;
+                            });
+                          }
+                        }
+                      } catch (e) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('File access failed: ${e.toString()}'),
+                            backgroundColor: const Color(0xFFEF4444),
+                          ),
+                        );
                       }
                     },
                   ),
@@ -207,6 +271,44 @@ class _ChatScreenState extends State<ChatScreen> {
         );
       },
     );
+  }
+
+  Future<void> _processImageForOcr(String imagePath, String fileName) async {
+    setState(() {
+      _attachedFilePath = imagePath;
+      _attachedFileName = fileName;
+      _attachedFileType = 'image';
+      _isOcrProcessing = true;
+      _ocrStatusMessage = 'Reading image...';
+      _extractedOcrText = null;
+    });
+
+    try {
+      final res = await _ocrService.processImagePath(imagePath);
+      if (mounted) {
+        setState(() {
+          _isOcrProcessing = false;
+          if (res.success && res.hasText) {
+            _extractedOcrText = res.text;
+            _ocrStatusMessage = '✓ Text detected';
+          } else if (res.success && !res.hasText) {
+            _extractedOcrText = '[NO_TEXT_FOUND]';
+            _ocrStatusMessage = 'No text detected';
+          } else {
+            _extractedOcrText = null;
+            _ocrStatusMessage = 'OCR unreadable';
+          }
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isOcrProcessing = false;
+          _extractedOcrText = null;
+          _ocrStatusMessage = 'OCR error';
+        });
+      }
+    }
   }
 
   Widget _buildAttachmentOptionItem({
@@ -277,17 +379,26 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _handleSendMessage({bool isVoice = false}) async {
-    final text = _inputController.text.trim();
-    if (text.isEmpty) return;
+    if (_isSending) return;
+
+    String text = _inputController.text.trim();
+    if (text.isEmpty && _attachedFilePath == null) return;
+    if (text.isEmpty && _attachedFilePath != null) {
+      text = "What does this image say?";
+    }
+
+    final attachedName = _attachedFileName;
+    final ocrTextToSend = _extractedOcrText;
+    final reqId = 'req-${DateTime.now().millisecondsSinceEpoch}';
+    final msgId = 'msg-user-$reqId';
 
     _inputController.clear();
-    final attachedName = _attachedFileName;
     setState(() {
       _attachedFilePath = null;
       _attachedFileName = null;
       _attachedFileType = '';
-    });
-    setState(() {
+      _extractedOcrText = null;
+      _ocrStatusMessage = null;
       _isSending = true;
       if (isVoice) {
         _voiceState = 'PROCESSING';
@@ -295,7 +406,6 @@ class _ChatScreenState extends State<ChatScreen> {
       }
     });
 
-    final msgId = 'msg-user-${DateTime.now().millisecondsSinceEpoch}';
     final userMsg = Message(
       id: msgId,
       conversationId: _sessionId,
@@ -309,17 +419,23 @@ class _ChatScreenState extends State<ChatScreen> {
     );
 
     setState(() {
-      _messages.add(userMsg);
-      _filterMessages();
+      _addMessage(userMsg);
     });
     _scrollToBottom();
 
     try {
-      final res = await _apiService.sendMessage(text, msgId, sessionId: _sessionId, conversationHistory: _messages);
+      final res = await _apiService.sendMessage(
+        text,
+        msgId,
+        sessionId: _sessionId,
+        conversationHistory: _messages,
+        ocrText: ocrTextToSend,
+      );
       final replyText = res['reply'] ?? '';
+      final assistantMsgId = res['assistantMessageId'] ?? 'msg-ai-$reqId';
       
       final aiMsg = Message(
-        id: 'msg-ai-${DateTime.now().millisecondsSinceEpoch}',
+        id: assistantMsgId,
         conversationId: _sessionId,
         userId: 'nexus_ai',
         deviceId: 'phone',
@@ -331,8 +447,7 @@ class _ChatScreenState extends State<ChatScreen> {
       );
 
       setState(() {
-        _messages.add(aiMsg);
-        _filterMessages();
+        _addMessage(aiMsg);
       });
       _scrollToBottom();
 
@@ -809,6 +924,32 @@ class _ChatScreenState extends State<ChatScreen> {
                               style: GoogleFonts.plusJakartaSans(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
                             ),
                           ),
+                          if (_isOcrProcessing) ...[
+                            const SizedBox(width: 8),
+                            const SizedBox(
+                              width: 12,
+                              height: 12,
+                              child: CircularProgressIndicator(strokeWidth: 1.5, color: Color(0xFF00F5C4)),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Reading image...',
+                              style: GoogleFonts.plusJakartaSans(color: const Color(0xFF00F5C4), fontSize: 10, fontStyle: FontStyle.italic),
+                            ),
+                          ] else if (_ocrStatusMessage != null) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF00F5C4).withOpacity(0.15),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                _ocrStatusMessage!,
+                                style: GoogleFonts.plusJakartaSans(color: const Color(0xFF00F5C4), fontSize: 10, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ],
                           const SizedBox(width: 8),
                           GestureDetector(
                             onTap: () {
@@ -816,6 +957,9 @@ class _ChatScreenState extends State<ChatScreen> {
                                 _attachedFilePath = null;
                                 _attachedFileName = null;
                                 _attachedFileType = '';
+                                _extractedOcrText = null;
+                                _ocrStatusMessage = null;
+                                _isOcrProcessing = false;
                               });
                             },
                             child: const Icon(Icons.cancel, color: Colors.white54, size: 18),

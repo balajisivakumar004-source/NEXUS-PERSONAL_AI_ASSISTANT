@@ -1,0 +1,66 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R] /Count 3 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 3 0 R >> >> /MediaBox [0 0 612 792] /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 92 >>
+stream
+BT
+/F1 12 Tf
+50 720 Td
+(Executive Summary: Regional Infrastructure Resourcing Matrix.) Tj
+ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 3 0 R >> >> /MediaBox [0 0 612 792] /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 325 >>
+stream
+BT
+/F1 12 Tf
+50 720 Td
+(Table 1: Department Resource Allocation Department | Headcount | Budget_M | Efficiency_Score | Status Engineering | 120 | 45.5 | 94.2 | Optimal Research | 45 | 28.0 | 96.8 | Optimal Operations | 85 | 18.2 | 88.5 | Standard Product | 35 | 12.0 | 91.0 | Optimal Support | 60 | 8.5 | 85.0 | Review) Tj
+ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 3 0 R >> >> /MediaBox [0 0 612 792] /Contents 9 0 R >>
+endobj
+9 0 obj
+<< /Length 122 >>
+stream
+BT
+/F1 12 Tf
+50 720 Td
+(Section 3: Efficiency targets for Q4 require all departments to maintain scores above 87.0.) Tj
+ET
+endstream
+endobj
+xref
+0 10
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000127 00000 n 
+0000000197 00000 n 
+0000000323 00000 n 
+0000000465 00000 n 
+0000000591 00000 n 
+0000000967 00000 n 
+0000001093 00000 n 
+trailer
+<< /Size 10 /Root 1 0 R >>
+startxref
+1266
+%%EOF

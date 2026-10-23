@@ -1,0 +1,93 @@
+{
+  "fixture_size_chars": 5669,
+  "results": [
+    {
+      "model": "mistralai/ministral-14b",
+      "duration_ms": 31478.73,
+      "input_chars": 5669,
+      "output_chars": 7446,
+      "output_tokens": 1861,
+      "valid_citations": [
+        "S1",
+        "S2",
+        "S4",
+        "S3"
+      ],
+      "invalid_citations": [],
+      "attribution_preserved": true,
+      "conflicts_preserved": true,
+      "sections_complete": true,
+      "primary_source_used": true,
+      "quality_passed": true,
+      "retry_required": false,
+      "error": null,
+      "report_snippet": "# **Comprehensive Report: Latest Developments in Solid-State Battery Technology (2024\u20132026)**\n\n---\n\n## **Executive Summary**\nSolid-state battery (SSB) technology represents a paradigm shift in energy storage, offering **theoretical energy densities up to 500 Wh/kg**\u2014double that of conventional lithi..."
+    },
+    {
+      "model": "mistralai/ministral-8b",
+      "duration_ms": 18022.15,
+      "input_chars": 5669,
+      "output_chars": 8606,
+      "output_tokens": 2151,
+      "valid_citations": [
+        "S1",
+        "S2",
+        "S4",
+        "S3"
+      ],
+      "invalid_citations": [],
+      "attribution_preserved": true,
+      "conflicts_preserved": true,
+      "sections_complete": true,
+      "primary_source_used": true,
+      "quality_passed": true,
+      "retry_required": false,
+      "error": null,
+      "report_snippet": "# **Solid-State Battery Technology: Latest Developments, Technical Bottlenecks, and Commercialization Trajectories**\n\n## **Executive Summary**\nSolid-state battery (SSB) technology represents a transformative leap in energy storage, offering theoretical energy densities up to **500 Wh/kg**\u2014nearly dou..."
+    },
+    {
+      "model": "qwen/qwen3.5-flash:free",
+      "duration_ms": 56196.05,
+      "input_chars": 5669,
+      "output_chars": 11244,
+      "output_tokens": 2811,
+      "valid_citations": [
+        "S1",
+        "S2",
+        "S4",
+        "S3"
+      ],
+      "invalid_citations": [],
+      "attribution_preserved": true,
+      "conflicts_preserved": true,
+      "sections_complete": true,
+      "primary_source_used": true,
+      "quality_passed": true,
+      "retry_required": false,
+      "error": null,
+      "report_snippet": "# Global Status and Technical Assessment of Solid-State Battery Technology (2026)\n\n## Executive Summary\nSolid-state battery (SSB) technology has achieved significant momentum between 2023 and 2026, characterized by a divergence between theoretical potential and current commercial prototype performan..."
+    },
+    {
+      "model": "qwen/qwen3.7-flash:free",
+      "duration_ms": 42643.74,
+      "input_chars": 5669,
+      "output_chars": 10892,
+      "output_tokens": 2723,
+      "valid_citations": [
+        "S1",
+        "S2",
+        "S4",
+        "S3"
+      ],
+      "invalid_citations": [],
+      "attribution_preserved": true,
+      "conflicts_preserved": true,
+      "sections_complete": true,
+      "primary_source_used": true,
+      "quality_passed": true,
+      "retry_required": false,
+      "error": null,
+      "report_snippet": "# Solid-State Battery Technology: Performance Benchmarks, Technical Bottlenecks, and Commercialization Status\n\n## Executive Summary\n\nSolid-state battery (SSB) technology represents a significant evolutionary step in energy storage, characterized by the replacement of flammable liquid electrolytes wi..."
+    }
+  ]
+}

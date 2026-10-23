@@ -1,0 +1,182 @@
+[
+  {
+    "query": "What are the latest developments in solid-state battery technology?",
+    "elapsed_seconds": 8.18,
+    "timings_ms": {
+      "search_ms": 3870.71,
+      "source_selection_ms": 0.29,
+      "optional_fetch_ms": 0.0,
+      "synthesis_ms": 2159.17,
+      "citation_validation_ms": 0.59,
+      "total_ms": 8175.29,
+      "searxng_ms": 991.84,
+      "serper_ms": 2878.87,
+      "xkiro_ms": 0.0,
+      "gemini_ms": 2159.17,
+      "ministral_ms": 0.0,
+      "query_generation_ms": 0.0,
+      "search_total_ms": 3870.71,
+      "selection_ms": 0.29,
+      "extraction_total_ms": 0.0,
+      "claim_analysis_ms": 0.0
+    },
+    "metadata": {
+      "subqueries": [
+        "What are the latest developments in solid-state battery technology?"
+      ],
+      "requested_depth": "quick",
+      "executed_depth": "quick",
+      "depth": "quick",
+      "depth_degraded": false,
+      "degradation_reason": null,
+      "quick_fast_path": true,
+      "quick_engine": "serper_gemini",
+      "search_provider": "serper",
+      "synthesis_provider": "gemini-3.5-flash-lite",
+      "fallback_triggered": true,
+      "fallback_reason": "searxng_search_empty",
+      "search_queries": 1,
+      "search_results_used": 5,
+      "full_page_fetches": 0,
+      "claim_analysis_calls": 0,
+      "claim_llm_skipped": true,
+      "timings_ms": {
+        "search_ms": 3870.71,
+        "source_selection_ms": 0.29,
+        "optional_fetch_ms": 0.0,
+        "synthesis_ms": 2159.17,
+        "citation_validation_ms": 0.59,
+        "total_ms": 8175.29,
+        "searxng_ms": 991.84,
+        "serper_ms": 2878.87,
+        "xkiro_ms": 0.0,
+        "gemini_ms": 2159.17,
+        "ministral_ms": 0.0,
+        "query_generation_ms": 0.0,
+        "search_total_ms": 3870.71,
+        "selection_ms": 0.29,
+        "extraction_total_ms": 0.0,
+        "claim_analysis_ms": 0.0
+      },
+      "requestId": "req-quick-1791460109726",
+      "free_only_mode": true,
+      "paid_routes_blocked": 0,
+      "providers_allowed": [
+        "serper:search",
+        "gemini:gemini-3.5-flash-lite"
+      ],
+      "providers_skipped": [],
+      "reasoning_metrics": {
+        "claim_analysis": {
+          "input_chars": 0,
+          "approx_input_tokens": 0,
+          "output_chars": 0,
+          "approx_output_tokens": 0,
+          "duration_ms": 0.0,
+          "claims_requested": 0,
+          "claims_extracted": 0
+        },
+        "synthesis": {
+          "input_chars": 787,
+          "approx_input_tokens": 196,
+          "output_chars": 1627,
+          "approx_output_tokens": 406,
+          "duration_ms": 2159.17
+        }
+      }
+    },
+    "sources_count": 5,
+    "report_word_count": 190,
+    "report": "# Answer\nSolid-state battery technology is rapidly advancing and is currently close to commercialization [S2]. Unlike current electric vehicle (EV) lithium-ion batteries that utilize liquid electrolytes, all-solid-state batteries feature solid electrolyte solutions [S1][S3]. A key design difference is that because solid-state batteries use solid electrolytes, they do not require a separate separator [S1]. Major industry developments are being driven by companies such as Samsung and Toyota [S4], while overall technological progress aims to deliver key improvements over existing energy storage technologies [S2].\n\n## Key Findings\n- Solid-state batteries are approaching commercialization and provide major enhancements compared to current technologies [S2].\n- While current EV lithium-ion batteries rely on liquid electrolytes, all-solid-state batteries utilize solid electrolytes [S3].\n- The use of solid electrolyte solutions eliminates the need for a separate battery separator [S1].\n- Key advancements and developments in solid-state battery technology are being pursued by companies including Samsung and Toyota [S4].\n\n## Sources\n- [S1] Breaking It Down: Next-Generation Batteries - https://www.energy.gov/cmei/ammto/breaking-it-down-next-generation-batteries\n- [S2] How solid-state battery technology is changing energy... - https://www.cas.org/resources/cas-insights/solid-state-battery-technology\n- [S3] All-solid-state battery technology - https://global.honda/en/tech/All-solid-state_battery_technology/\n- [S4] Solid-State Battery News: Samsung & Toyota - https://www.monolithai.com/blog/solid-state-battery-news"
+  },
+  {
+    "query": "What is the current roadmap for commercial nuclear fusion reactors?",
+    "elapsed_seconds": 4.68,
+    "timings_ms": {
+      "search_ms": 2675.8,
+      "source_selection_ms": 0.35,
+      "optional_fetch_ms": 0.0,
+      "synthesis_ms": 2006.87,
+      "citation_validation_ms": 0.42,
+      "total_ms": 4683.86,
+      "searxng_ms": 1125.83,
+      "serper_ms": 1549.97,
+      "xkiro_ms": 0.0,
+      "gemini_ms": 2006.87,
+      "ministral_ms": 0.0,
+      "query_generation_ms": 0.0,
+      "search_total_ms": 2675.8,
+      "selection_ms": 0.35,
+      "extraction_total_ms": 0.0,
+      "claim_analysis_ms": 0.0
+    },
+    "metadata": {
+      "subqueries": [
+        "What is the current roadmap for commercial nuclear fusion reactors?"
+      ],
+      "requested_depth": "quick",
+      "executed_depth": "quick",
+      "depth": "quick",
+      "depth_degraded": false,
+      "degradation_reason": null,
+      "quick_fast_path": true,
+      "quick_engine": "serper_gemini",
+      "search_provider": "serper",
+      "synthesis_provider": "gemini-3.5-flash-lite",
+      "fallback_triggered": true,
+      "fallback_reason": "searxng_search_empty",
+      "search_queries": 1,
+      "search_results_used": 5,
+      "full_page_fetches": 0,
+      "claim_analysis_calls": 0,
+      "claim_llm_skipped": true,
+      "timings_ms": {
+        "search_ms": 2675.8,
+        "source_selection_ms": 0.35,
+        "optional_fetch_ms": 0.0,
+        "synthesis_ms": 2006.87,
+        "citation_validation_ms": 0.42,
+        "total_ms": 4683.86,
+        "searxng_ms": 1125.83,
+        "serper_ms": 1549.97,
+        "xkiro_ms": 0.0,
+        "gemini_ms": 2006.87,
+        "ministral_ms": 0.0,
+        "query_generation_ms": 0.0,
+        "search_total_ms": 2675.8,
+        "selection_ms": 0.35,
+        "extraction_total_ms": 0.0,
+        "claim_analysis_ms": 0.0
+      },
+      "requestId": "req-quick-1791460117901",
+      "free_only_mode": true,
+      "paid_routes_blocked": 0,
+      "providers_allowed": [
+        "serper:search",
+        "gemini:gemini-3.5-flash-lite"
+      ],
+      "providers_skipped": [],
+      "reasoning_metrics": {
+        "claim_analysis": {
+          "input_chars": 0,
+          "approx_input_tokens": 0,
+          "output_chars": 0,
+          "approx_output_tokens": 0,
+          "duration_ms": 0.0,
+          "claims_requested": 0,
+          "claims_extracted": 0
+        },
+        "synthesis": {
+          "input_chars": 764,
+          "approx_input_tokens": 191,
+          "output_chars": 2040,
+          "approx_output_tokens": 510,
+          "duration_ms": 2006.87
+        }
+      }
+    },
+    "sources_count": 5,
+    "report_word_count": 234,
+    "report": "# Answer\nThe current roadmap for commercial nuclear fusion reactors targets deployment by the mid-2030s [S3][S5]. The finalized fusion science and technology roadmap, released by the Energy Department, outlines near-, mid-, and long-term actions to commercialize fusion, combining efforts in fusion science, technology, infrastructure, and workforce development [S1][S3]. This focus includes developing key fusion materials [S3]. Additionally, the majority of fusion companies anticipate commercial fusion by the mid-2030s [S4]. Within federally backed projects, US ITER anticipates that hardware construction will be completed in December 2035 [S2]. \n\n## Key Findings\n- The Energy Department released a finalized fusion science and technology roadmap aimed at accelerating commercialization and deployment in the 2030s [S1][S3][S5].\n- The roadmap identifies near-, mid-, and long-term actions that focus on developing key fusion materials, technology, infrastructure, and workforce development [S1][S3].\n- The majority of fusion companies independently anticipate commercial fusion by the mid-2030s [S4].\n- Under the current plan for US ITER, hardware construction is scheduled for completion in December 2035 [S2].\n- A Fusion Energy Group is seeking a PJM connection for its first project [S5].\n\n## Sources\n- [S1] Energy Department Releases Finalized Fusion Science... - https://www.energy.gov/articles/energy-department-releases-finalized-fusion-science-and-technology-roadmap-accelerate\n- [S2] Toward Commercial Fusion Energy: Considerations for... - https://www.congress.gov/crs-product/R48866\n- [S3] DOE fusion roadmap marks important step to... - https://www.catf.us/2025/10/doe-fusion-roadmap-marks-important-step-to-commercializing-fusion-but-must-be-matched-with-federal-investment/\n- [S4] Fusion is Coming - https://www.fusionindustryassociation.org/fusion-is-coming/\n- [S5] Fusion Energy - new roadmap by DOE, Office of Fusion - https://www.reddit.com/r/fusion/comments/1u21sr4/fusion_energy_new_roadmap_by_doe_office_of_fusion/"
+  }
+]

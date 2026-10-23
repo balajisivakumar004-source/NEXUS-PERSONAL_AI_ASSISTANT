@@ -16,7 +16,7 @@ class IntentRouter:
         if intent in ["general_conversation", "question", "current_information", "web_search", "web_searches"]:
             return False
 
-        if intent in ["pc_control", "device_control", "media_control", "automation", "phone_call", "phone_messaging", "messaging", "phone_control", "scheduling", "visualization", "show_prototype", "maps_places", "ocr", "image_generation", "weather", "news"]:
+        if intent in ["pc_control", "device_control", "media_control", "automation", "phone_call", "phone_messaging", "messaging", "phone_control", "scheduling", "visualization", "show_prototype", "maps_places", "ocr", "image_generation", "weather", "news", "stop_or_cancel", "memory_operation"]:
             return True
 
         return False

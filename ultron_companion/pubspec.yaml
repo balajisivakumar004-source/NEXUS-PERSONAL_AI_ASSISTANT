@@ -42,6 +42,7 @@ dependencies:
   image_picker: any
   file_picker: any
   flutter_local_notifications: any
+  google_mlkit_text_recognition: ^0.14.0
 
 dev_dependencies:
   flutter_test:

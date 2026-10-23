@@ -44,9 +44,13 @@ data/*.lock*
 # ------------------------------------------------------------------------------
 data/auth/
 data/vault/
+data/documents/
 data/generated_images/
 data/memories/
 data/conversations.json
+data/conversations.json*
+data/backups/
+backups/
 data/health_history.json
 data/incidents_history.json
 data/location_state.json
@@ -107,7 +111,7 @@ logs/
 *.log
 scratch/
 *.tmp
-*.bak
+*.bak*
 *.backup
 
 # ------------------------------------------------------------------------------

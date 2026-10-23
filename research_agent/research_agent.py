@@ -19,49 +19,19 @@ def send_progress(status, message, search_num=0, max_searches=0, time_elapsed=0,
     print(json.dumps(payload), flush=True)
 
 def generate_gemini_response(prompt, system_instruction=None):
-    api_key = os.environ.get("GEMINI_API_KEY")
-    if not api_key:
+    from core.providers import provider_manager
+    if not provider_manager.gemini.is_available():
         raise ValueError("Missing GEMINI_API_KEY environment variable.")
     
-    model = os.environ.get("GEMINI_MODEL", "gemini-3.6-flash")
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-    
-    payload = {
-        "contents": [{
-            "role": "user",
-            "parts": [{"text": prompt}]
-        }],
-        "generationConfig": {
-            "temperature": 0.3,
-            "maxOutputTokens": 4096
-        }
-    }
-    
-    if system_instruction:
-        payload["systemInstruction"] = {
-            "parts": [{"text": system_instruction}]
-        }
-        
-    data = json.dumps(payload).encode('utf-8')
-    req = urllib.request.Request(
-        url,
-        data=data,
-        headers={'Content-Type': 'application/json'}
+    reply = provider_manager.gemini.generate(
+        prompt=prompt,
+        system_instruction=system_instruction,
+        max_tokens=4096,
+        temperature=0.3
     )
-    
-    try:
-        with urllib.request.urlopen(req, timeout=15) as response:
-            res_body = response.read().decode('utf-8')
-            res_json = json.loads(res_body)
-            
-        candidates = res_json.get("candidates", [])
-        if candidates:
-            parts = candidates[0].get("content", {}).get("parts", [])
-            if parts:
-                return parts[0].get("text", "").strip()
-        raise ValueError(f"Gemini API returned empty response: {res_body}")
-    except Exception as e:
-        raise RuntimeError(f"Gemini API failed: {str(e)}")
+    if reply.startswith("Google Gemini API error:"):
+        raise RuntimeError(reply)
+    return reply
 
 def plan_search_queries(query):
     send_progress("planning", "Creating research plan...")
@@ -328,35 +298,20 @@ def synthesize_final_report(query, findings, is_stale=False, is_current_info=Fal
             },
             "analysis_status": "failed"
         }
-def perform_search(query_str, api_key):
-    search_url = "https://api.tavily.com/search"
-    payload = {
-        "api_key": api_key,
-        "query": query_str,
-        "search_depth": "advanced",
-        "include_answer": False,
-        "max_results": 4
-    }
-    
-    data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(
-        search_url,
-        data=data,
-        headers={"Content-Type": "application/json"}
-    )
-    
-    with urllib.request.urlopen(req, timeout=12) as response:
-        res_body = response.read().decode("utf-8")
-        res_json = json.loads(res_body)
-        
-    return res_json.get("results", [])
+
+def perform_search(query_str, api_key=None):
+    from core.providers import provider_manager
+    res = provider_manager.search_web(query_str, max_results=4)
+    if res.get("success"):
+        return res.get("results", [])
+    return []
 
 def perform_research(query):
     start_time = time.time()
     
-    api_key = os.environ.get("TAVILY_API_KEY")
-    if not api_key:
-        send_progress("failed", "No TAVILY_API_KEY found in environment variables.")
+    from core.providers import provider_manager
+    if not provider_manager.search_router:
+        send_progress("failed", "Search providers unavailable.")
         return get_fallback_report(query, "failed")
         
     max_searches = 5

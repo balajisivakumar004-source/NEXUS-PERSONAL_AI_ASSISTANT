@@ -1,0 +1,38 @@
+{
+  "test_1_battery": {
+    "query": "What are the latest developments in solid-state battery technology?",
+    "success": true,
+    "engine": "serper_gemini",
+    "total_ms": 9943.55,
+    "search_ms": 2764.41,
+    "gemini_ms": 2788.78,
+    "sources_used": 5,
+    "word_count": 199,
+    "report": "# Answer\nSolid-state batteries are approaching commercialization and represent an evolution from current lithium-ion batteries by replacing liquid electrolytes and separate components with solid electrolyte solutions [S1][S2][S3]. Unlike current electric vehicle (EV) lithium-ion batteries that utilize liquid electrolytes, all-solid-state batteries feature solid electrolytes [S3]. This structural change eliminates the need for a separate separator [S1]. Major industry participants, including Samsung and Toyota, are actively tracking and driving advancements in solid-state battery technology [S4]. \n\n## Key Findings\n- **Electrolyte Transition:** Solid-state batteries utilize solid electrolyte solutions, removing the necessity for a distinct separator found in traditional designs [S1].\n- **Comparison to Current Tech:** Standard current EV lithium-ion batteries rely on liquid electrolytes, whereas all-solid-state designs incorporate solid electrolytes [S3].\n- **Commercialization Status:** Solid-state battery technology is close to commercialization and provides key improvements over existing energy storage technologies [S2].\n- **Industry Involvement:** Companies such as Samsung and Toyota are focal points for key advancements and developments in solid-state battery news [S4].\n\n## Sources\n- [S1] Breaking It Down: Next-Generation Batteries - https://www.energy.gov/cmei/ammto/breaking-it-down-next-generation-batteries\n- [S2] How solid-state battery technology is changing energy... - https://www.cas.org/resources/cas-insights/solid-state-battery-technology\n- [S3] All-solid-state battery technology - https://global.honda/en/tech/All-solid-state_battery_technology/\n- [S4] Solid-State Battery News: Samsung & Toyota - https://www.monolithai.com/blog/solid-state-battery-news"
+  },
+  "test_2_fusion": {
+    "query": "What is the current roadmap for commercial nuclear fusion reactors?",
+    "success": true,
+    "engine": "serper_gemini",
+    "total_ms": 3484.93,
+    "search_ms": 1017.66,
+    "gemini_ms": 2466.62,
+    "sources_used": 5,
+    "word_count": 293,
+    "report": "# Answer\nThe roadmap for commercial nuclear fusion reactors encompasses targeted near-, mid-, and long-term actions aimed at deployment by the mid-2030s [S2], though other reports indicate a target of an operational commercial fusion reactor by 2040 [S3]. The Department of Energy (DOE) developed and released a finalized science and technology roadmap in June 2026 (building upon an earlier version released in October 2025) [S1, S4]. This DOE framework integrates fusion science, technology, infrastructure, and workforce development [S1], and focuses heavily on developing key fusion materials [S2]. Additionally, the Fusion Industry Association outlines four distinct steps toward commercial fusion: delivering the science, achieving net energy, enabling commercial operation, and scaling for the grid [S5].\n\n## Key Findings\n- **Deployment Timelines and Targets:** The DOE fusion roadmap identifies near-, mid-, and long-term actions with the goal of deploying fusion by the mid-2030s [S2]. Meanwhile, another report highlights a current target of an operational commercial fusion reactor by 2040 [S3].\n- **DOE Roadmap Milestones:** The DOE developed a science and technology roadmap initially released in October 2025 [S4], with a finalized version released on June 10, 2026, which combines fusion science, technology, infrastructure, and workforce development [S1].\n- **Focus Areas:** The roadmap focuses on developing key fusion materials to support commercialization [S2].\n- **Industry Framework Steps:** The Fusion Industry Association defines four core steps for achieving commercial fusion: (1) Deliver the Science, (2) Achieve Net Energy, (3) Enable Commercial Operation, and (4) Scale for the Grid [S5].\n\n## Sources\n- [S1] Energy Department Releases Finalized Fusion Science... - https://www.energy.gov/articles/energy-department-releases-finalized-fusion-science-and-technology-roadmap-accelerate\n- [S2] DOE fusion roadmap marks important step to... - https://www.catf.us/2025/10/doe-fusion-roadmap-marks-important-step-to-commercializing-fusion-but-must-be-matched-with-federal-investment/\n- [S3] Future for Fusion Roadmap - https://assets.nationbuilder.com/stonehaven/pages/2107/attachments/original/1762938838/FLF_Stonehaven_Future_Fusion_Roadmap_Report.pdf\n- [S4] Toward Commercial Fusion Energy: Considerations for... - https://www.everycrsreport.com/reports/R48866.html\n- [S5] Fusion is Coming - https://www.fusionindustryassociation.org/fusion-is-coming/"
+  },
+  "test_3_gemini_fallback": {
+    "query": "What are the latest developments in solid-state battery technology?",
+    "success": true,
+    "engine": "serper_ministral",
+    "fallback_triggered": true,
+    "fallback_reason": "gemini_quota",
+    "search_queries": 1,
+    "total_ms": 7834.98,
+    "search_ms": 1159.31,
+    "ministral_ms": 6674.98,
+    "sources_used": 5,
+    "word_count": 195,
+    "report": "# **Answer**\nSolid-state battery technology is advancing rapidly, with key developments focused on **materials innovation, commercialization timelines, and performance improvements** over traditional lithium-ion batteries. Recent progress highlights **higher energy density, enhanced safety, and reduced manufacturing complexity**, though challenges remain in scalability and cost.\n\n## **Key Findings**\n- **Solid electrolytes eliminate liquid components**, removing the need for separators and improving safety and stability [S1][S2].\n- **Commercialization is accelerating**, with manufacturers like **Samsung and Toyota** leading R&D, though mass production remains in early stages [S2][S4].\n- **Energy density improvements** are being explored, with emerging alternatives like **Qilin Condensed Batteries** achieving **350 Wh/kg**\u2014exceeding typical lithium-ion limits [S5].\n- **Materials science advancements** (e.g., sulfide, oxide, and polymer electrolytes) are critical for reducing resistance and enabling higher charge/discharge rates [S3].\n- **Regulatory and infrastructure hurdles** persist, but industry forecasts predict **widespread adoption by the late 2020s** [S3].\n\n## **Sources**\n- [S1] *Breaking It Down: Next-Generation Batteries* \u2013 [energy.gov](https://www.energy.gov/cmei/ammto/breaking-it-down-next-generation-batteries)\n- [S2] *How solid-state battery technology is changing energy...* \u2013 [cas.org](https://www.cas.org/resources/cas-insights/solid-state-battery-technology)\n- [S3] *Solid-State Batteries 2026-2036: Technology, Forecasts...* \u2013 [idtechex.com](https://www.idtechex.com/en/research-report/solid-state-batteries/1130)\n- [S4] *Solid-State Battery News: Samsung & Toyota* \u2013 [monolithai.com](https://www.monolithai.com/blog/solid-state-battery-news)\n- [S5] *Forget Solid-State. This EV Battery Breakthrough Is Ready...* \u2013 [reddit.com](https://www.reddit.com/r/electricvehicles/comments/1ua5ddh/)"
+  }
+}

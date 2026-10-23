@@ -20,18 +20,26 @@ from .crypto_utils import (
 
 class CredentialStore:
     def __init__(self, data_dir: Optional[Path] = None):
-        if data_dir is None:
-            self.data_dir = Path(__file__).resolve().parent.parent.parent / "data" / "auth"
-        else:
-            self.data_dir = Path(data_dir)
-        
-        self.data_dir.mkdir(parents=True, exist_ok=True)
-        self.credentials_file = self.data_dir / "user_credentials.json"
-        self.bootstrap_file = self.data_dir / "bootstrap_token"
         self._lock = threading.Lock()
-        
-        # Initialize bootstrap token if not configured
+        self.reconfigure(data_dir)
+
+    def reconfigure(self, data_dir: Optional[Path] = None):
+        """Reconfigures the credential store storage directory in-place."""
         with self._lock:
+            if data_dir is None:
+                auth_dir_env = os.environ.get("NEXUS_AUTH_DIR")
+                if auth_dir_env:
+                    self.data_dir = Path(auth_dir_env)
+                else:
+                    self.data_dir = Path(__file__).resolve().parent.parent.parent / "data" / "auth"
+            else:
+                self.data_dir = Path(data_dir)
+            
+            self.data_dir.mkdir(parents=True, exist_ok=True)
+            self.credentials_file = self.data_dir / "user_credentials.json"
+            self.bootstrap_file = self.data_dir / "bootstrap_token"
+            
+            # Initialize bootstrap token if not configured
             if not self._is_configured_unlocked():
                 self._ensure_bootstrap_token_unlocked()
 
@@ -175,3 +183,20 @@ class CredentialStore:
                 return data.get("username")
             except Exception:
                 return None
+
+    def get_setup_state(self) -> Dict[str, Any]:
+        """Returns non-sensitive metadata about configuration state without exposing secrets."""
+        with self._lock:
+            configured = self._is_configured_unlocked()
+            owner = None
+            if configured:
+                try:
+                    data = json.loads(self.credentials_file.read_text(encoding="utf-8"))
+                    owner = data.get("username")
+                except Exception:
+                    pass
+            return {
+                "configured": configured,
+                "owner_username": owner,
+                "bootstrap_pending": not configured and self.bootstrap_file.exists(),
+            }

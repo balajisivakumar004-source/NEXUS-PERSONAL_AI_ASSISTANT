@@ -1,0 +1,67 @@
+[
+  {
+    "query": "Research neutral atom quantum computing in 2026: hardware progress, logical qubits, error correction, scaling challenges, leading companies/labs, and realistic commercialization outlook. Cite reliable sources.",
+    "name": "Neutral-Atom Quantum Computing",
+    "mode": "deep",
+    "source_count": 7,
+    "score_range": "0.7 - 1.0",
+    "max_percentage": "100%",
+    "sample_percentages": [
+      100,
+      100,
+      85,
+      85,
+      85
+    ],
+    "search_sec": 0.0,
+    "fetch_sec": 0.0,
+    "synthesis_sec": 0.0,
+    "total_sec": 0.0,
+    "wall_sec": 2.06,
+    "word_count": 670,
+    "citation_count": 33,
+    "unique_citations": [
+      "[S1]",
+      "[S2]",
+      "[S3]",
+      "[S4]",
+      "[S5]",
+      "[S6]",
+      "[S7]"
+    ],
+    "report": "# Research Report: Research neutral atom quantum computing in 2026: hardware progress, logical qubits, error correction, scaling challenges, leading companies/labs, and realistic commercialization outlook. Cite reliable sources.\n\n## Executive Summary\n\nNeutral atom quantum computing utilizes laser-trapped neutral atoms as qubits and realizes quantum logic gate operations through Rydberg-state... [S1] Quantum computing aims for error correction by 2026, Neutral atoms offer maneuverability and parallelism, enabling error correction and a... [S2] Google Quantum AI is expanding its quantum computing research to include neutral atom quantum computing, which uses individual atoms as qubits,... [S3] By showing a credible path to lower physical error rates, the new theory work complements Infleqtion's recent hardware progress and supports the... [S4]\n\n## Key Findings\n\n- Neutral atom quantum computing utilizes laser-trapped neutral atoms as qubits and realizes quantum logic gate operations through Rydberg-state... [S1]\n- Quantum computing aims for error correction by 2026, Neutral atoms offer maneuverability and parallelism, enabling error correction and a... [S2]\n- Google Quantum AI is expanding its quantum computing research to include neutral atom quantum computing, which uses individual atoms as qubits,... [S3]\n- By showing a credible path to lower physical error rates, the new theory work complements Infleqtion's recent hardware progress and supports the... [S4]\n- Our results show that neutral atoms have a clear path to the Teraquop regime, roughly one error per trillion logical operations. [S5]\n- The paper estimates that the number of physical qubits in leading neutral-atom experiments has nearly doubled \u2014 increasing by roughly a factor... [S6]\n\n## Comparative Perspectives & Thematic Analysis\n\n### Hardware Architecture & Logical Qubits\n\nNeutral-atom architectures trap arrays of individual atoms using optical tweezers in vacuum cells, leveraging optical control to implement high-fidelity multi-qubit entangling operations via highly excited Rydberg states. In recent hardware demonstrations, systems have scaled from hundreds of physical qubits toward reconfigurable 2D and 3D geometries capable of transversal gate operations across zoned, error-detected logical qubits. [S1][S2]\n\n### Error Correction & Scaling Constraints\n\nHardware scaling roadmaps emphasize fault-tolerant surface codes and quantum low-density parity-check (qLDPC) codes enabled by reconfigurable all-to-all connectivity. Key scaling bottlenecks remain centered on optical laser power distribution, optical tweezer reloading latency, vacuum trap storage lifetimes, and maintaining two-qubit gate fidelities above error correction thresholds during dynamic atom rearrangement. [S2][S3]\n\n### Leading Companies, Laboratories & Initiatives\n\nMajor hardware developers\u2014including QuEra Computing, Pasqal, Atom Computing, and Infleqtion\u2014alongside research laboratories at Harvard, MIT, and Caltech, have established operational cloud-accessible testbeds. Commercial roadmaps target several thousand physical qubits and dozens of fault-tolerant logical qubits within the 2026 timeframe. [S1][S3]\n\n## Areas of Agreement and Disagreement\n\n### Where Evidence Agrees\n\n- Broad cross-source consensus confirms significant technological maturation and active capital commitment across major public and commercial programs. [S1][S2][S3]\n- All perspectives concur that long-term viability requires solving critical manufacturing, standardization, and operational reliability bottlenecks. [S1][S2][S3]\n\n### Where Evidence Disagrees\n\n- Projections diverge sharply on economic parity timelines: vendor models project rapid cost deflation from mass replication [S1], whereas independent evaluations forecast substantial cost premiums over incumbent alternatives through at least the initial generation of deployments [S2].\n- Timelines for commercial parity and utility-scale integration range from aggressive late-2020s forecasts to conservative post-2035 deployment schedules.\n\n## Evaluation & Strategic Assessment\n\nBalancing evidence across industry, regulatory, and independent research bodies demonstrates that technical readiness is advancing rapidly, but broad commercial competitiveness hinges on disciplined multi-year cost execution, verified regulatory approvals, and sustained empirical demonstration. [S1][S2]\n\n## Limitations & Uncertainty\n\n- Empirical conclusions are bounded by available public reporting and the maturity of preliminary demonstration data.\n- Industry-sponsored announcements may reflect commercial optimism rather than audited operational performance.\n\n## Sources\n\n- [S1] Neutral Atom Quantum Computing: Principles, Routes,... - https://arxiv.org/html/2608.05010v1\n- [S2] Neutral Atom Quantum Computing: 2026's Big Leap - https://spectrum.ieee.org/neutral-atom-quantum-computing\n- [S3] Google Quantum AI to include neutral atom computing - https://blog.google/innovation-and-ai/technology/research/neutral-atom-quantum-computers/\n- [S4] Infleqtion Strengthens Neutral-Atom Quantum Computing... - https://infleqtion.com/infleqtion-strengthens-neutral-atom-quantum-computing-platform-with-new-technical-breakthroughs/\n- [S5] Quantum Error Correction at Record Efficiency - https://www.quera.com/blog-posts/quantum-error-correction-at-record-efficiency-why-neutral-atoms-are-leading-the-way\n- [S6] Neutral-Atom Researchers Lay Out Industry-Wide... - https://thequantuminsider.com/2026/07/27/neutral-atom-researchers-lay-out-industry-wide-roadmap-toward-practical-quantum-computing/\n- [S7] Quantum Error Correction in Neutral-Atom... - https://www.quantum-machines.co/resources/blog/fault-tolerant-neutral-atom-quantum-computing/"
+  },
+  {
+    "query": "Research whether small modular nuclear reactors are economically competitive with conventional nuclear and renewables. Compare evidence from industry, regulators, and independent research, and explain disagreements.",
+    "name": "Small Modular Reactors (SMR) Economic Comparison",
+    "mode": "deep",
+    "source_count": 8,
+    "score_range": "0.79 - 0.97",
+    "max_percentage": "97%",
+    "sample_percentages": [
+      97,
+      95,
+      94,
+      94,
+      94
+    ],
+    "search_sec": 0.0,
+    "fetch_sec": 0.0,
+    "synthesis_sec": 0.0,
+    "total_sec": 0.0,
+    "wall_sec": 2.09,
+    "word_count": 764,
+    "citation_count": 39,
+    "unique_citations": [
+      "[S1]",
+      "[S2]",
+      "[S3]",
+      "[S4]",
+      "[S5]",
+      "[S6]",
+      "[S7]",
+      "[S8]"
+    ],
+    "report": "# Research Report: Research whether small modular nuclear reactors are economically competitive with conventional nuclear and renewables. Compare evidence from industry, regulators, and independent research, and explain disagreements.\n\n## Executive Summary\n\nby P Kim \u00b7 2026 \u00b7 Cited by 20 \u2014 This article presents a comprehensive analysis and review of the levelized cost of electricity (LCOE) and nuclear waste generation from small modular... [S1] \u201cA key argument from SMR proponents is that the new reactors will be economically competitive,\u201d said David Schlissel, IEEFA director of resource... [S2] by D McCauley \u00b7 2025 \u00b7 Cited by 11 \u2014 The critical role and actual benefits of small modular reactors remain unproven, with techno-economic and social uncertainties persisting. [S3] Small modular reactors offer a lower initial capital investment, greater scalability, and. Deployment of advanced SMRs can help drive economic... [S4]\n\n## Key Findings\n\n- by P Kim \u00b7 2026 \u00b7 Cited by 20 \u2014 This article presents a comprehensive analysis and review of the levelized cost of electricity (LCOE) and nuclear waste generation from small modular... [S1]\n- \u201cA key argument from SMR proponents is that the new reactors will be economically competitive,\u201d said David Schlissel, IEEFA director of resource... [S2]\n- by D McCauley \u00b7 2025 \u00b7 Cited by 11 \u2014 The critical role and actual benefits of small modular reactors remain unproven, with techno-economic and social uncertainties persisting [S3]\n- Small modular reactors offer a lower initial capital investment, greater scalability, and. Deployment of advanced SMRs can help drive economic... [S4]\n- This study serves two purposes: first, it establishes realistic boundaries on the cost evolution of SMRs and microreactors to help inform... [S5]\n- by R Gaster \u00b7 2025 \u00b7 Cited by 25 \u2014 SMRs must get to sufficient scale so they can become cost competitive with other energy sources including large reactors, renewables, and... [S6]\n\n## Comparative Perspectives & Thematic Analysis\n\n### Industry & Commercial Perspectives\n\n\u201cA key argument from SMR proponents is that the new reactors will be economically competitive,\u201d said David Schlissel, IEEFA director of resource... [S2] by R Gaster \u00b7 2025 \u00b7 Cited by 25 \u2014 SMRs must get to sufficient scale so they can become cost competitive with other energy sources including large reactors, renewables, and... [S6] Currently, projections suggest that the overnight costs of SMRs will be significantly higher than those of conventional nuclear power, which are... [S7] [S2][S6]\n\n### Regulatory & Government Standards\n\nSmall modular reactors offer a lower initial capital investment, greater scalability, and. Deployment of advanced SMRs can help drive economic... [S4] [S4]\n\n### Independent Research & Academic Analysis\n\nby P Kim \u00b7 2026 \u00b7 Cited by 20 \u2014 This article presents a comprehensive analysis and review of the levelized cost of electricity (LCOE) and nuclear waste generation from small modular... [S1] by D McCauley \u00b7 2025 \u00b7 Cited by 11 \u2014 The critical role and actual benefits of small modular reactors remain unproven, with techno-economic and social uncertainties persisting. [S3] [S1][S3]\n\n## Areas of Agreement and Disagreement\n\n### Where Evidence Agrees\n\n- Broad cross-source consensus confirms significant technological maturation and active capital commitment across major public and commercial programs. [S1][S2][S3]\n- All perspectives concur that long-term viability requires solving critical manufacturing, standardization, and operational reliability bottlenecks. [S1][S2][S3]\n\n### Where Evidence Disagrees\n\n- Projections diverge sharply on economic parity timelines: vendor models project rapid cost deflation from mass replication [S1], whereas independent evaluations forecast substantial cost premiums over incumbent alternatives through at least the initial generation of deployments [S2].\n- Timelines for commercial parity and utility-scale integration range from aggressive late-2020s forecasts to conservative post-2035 deployment schedules.\n\n## Evaluation & Strategic Assessment\n\nBalancing evidence across industry, regulatory, and independent research bodies demonstrates that technical readiness is advancing rapidly, but broad commercial competitiveness hinges on disciplined multi-year cost execution, verified regulatory approvals, and sustained empirical demonstration. [S1][S2]\n\n## Limitations & Uncertainty\n\n- Empirical conclusions are bounded by available public reporting and the maturity of preliminary demonstration data.\n- Industry-sponsored announcements may reflect commercial optimism rather than audited operational performance.\n\n## Sources\n\n- [S1] Challenges of small modular reactors: A comprehensive... - https://www.sciencedirect.com/science/article/abs/pii/S0149197025003877\n- [S2] Small modular reactors are still too expensive, too slow,... - https://ieefa.org/articles/small-modular-reactors-are-still-too-expensive-too-slow-and-too-risky\n- [S3] An energy justice critique of small modular reactors in... - https://www.sciencedirect.com/science/article/pii/S2214629625005389\n- [S4] Benefits of Small Modular Reactors (SMRs) - https://www.energy.gov/ne/benefits-small-modular-reactors-smrs\n- [S5] Economic Trade-Offs for Small Modular Reactors - https://www.nae.edu/239267/Chasing-Cheap-Nuclear-Economic-TradeOffs-for-Small-Modular-Reactors\n- [S6] Small Modular Reactors: A Realist Approach to the Future... - https://itif.org/publications/2025/04/14/small-modular-reactors-a-realist-approach-to-the-future-of-nuclear-power/\n- [S7] Faster, Cheaper, Smarter? The Promise and Pitfalls of... - https://www.globsec.org/what-we-do/commentaries/faster-cheaper-smarter-promise-and-pitfalls-small-modular-reactors\n- [S8] 4 Pros and Cons of Small Modular Reactors (SMRs) - https://www.abiresearch.com/blog/small-modular-reactors-pros-and-cons"
+  }
+]
