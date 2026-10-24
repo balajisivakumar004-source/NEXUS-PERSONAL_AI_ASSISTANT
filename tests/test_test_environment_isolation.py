@@ -58,16 +58,72 @@ class TestTestEnvironmentIsolation(unittest.TestCase):
             self.assertEqual(sync_manager.get_conversations_file(), temp_conv)
 
     # --------------------------------------------------------------------------
-    # 2. PostgreSQL Connection Fail-Closed Guard
+    # 2. PostgreSQL Connection Fail-Closed Guard & Destination Validation
     # --------------------------------------------------------------------------
     def test_03_postgres_connection_blocked_in_test_mode(self):
         """Direct production database connection raises RuntimeError in NEXUS_TEST_MODE."""
         from database import get_db_connection
         os.environ["NEXUS_TEST_MODE"] = "1"
         os.environ.pop("NEXUS_ALLOW_PROD_DB", None)
+        os.environ.pop("NEXUS_TEST_DB_NAME", None)
+        os.environ.pop("NEXUS_TEST_DATABASE_URL", None)
         with self.assertRaises(RuntimeError) as ctx:
             get_db_connection()
         self.assertIn("Production database connection blocked in NEXUS_TEST_MODE", str(ctx.exception))
+
+    def test_03a_postgres_legacy_allow_prod_db_override_rejected(self):
+        """Legacy NEXUS_ALLOW_PROD_DB override cannot bypass test-mode isolation."""
+        from database import get_db_connection
+        os.environ["NEXUS_TEST_MODE"] = "1"
+        os.environ["NEXUS_ALLOW_PROD_DB"] = "1"
+        with self.assertRaises(RuntimeError) as ctx:
+            get_db_connection()
+        self.assertIn("Legacy NEXUS_ALLOW_PROD_DB override is rejected", str(ctx.exception))
+
+    def test_03b_postgres_production_dbname_target_rejected(self):
+        """Targeting production database names (nexus_db, postgres, etc.) in test mode is rejected."""
+        from database import get_db_connection
+        os.environ["NEXUS_TEST_MODE"] = "1"
+        os.environ.pop("NEXUS_ALLOW_PROD_DB", None)
+        for forbidden in ["nexus_db", "nexus_prod", "postgres", "template1"]:
+            os.environ["NEXUS_TEST_DB_NAME"] = forbidden
+            with self.assertRaises(RuntimeError) as ctx:
+                get_db_connection()
+            self.assertIn("matches a forbidden production database name", str(ctx.exception))
+
+    def test_03c_postgres_production_dsn_target_rejected(self):
+        """Supplying a DSN pointing to production database in test mode is rejected."""
+        from database import get_db_connection
+        os.environ["NEXUS_TEST_MODE"] = "1"
+        os.environ.pop("NEXUS_ALLOW_PROD_DB", None)
+        os.environ["NEXUS_TEST_DATABASE_URL"] = "postgresql://nexus_test_user:pass@127.0.0.1:5432/nexus_db"
+        with self.assertRaises(RuntimeError) as ctx:
+            get_db_connection()
+        self.assertIn("matches a forbidden production database name", str(ctx.exception))
+
+    def test_03d_postgres_valid_isolated_test_db_calls_connect(self):
+        """Valid isolated test database target passes destination validation and connects with synthetic credentials."""
+        from unittest.mock import patch
+        from database import get_db_connection
+        os.environ["NEXUS_TEST_MODE"] = "1"
+        os.environ.pop("NEXUS_ALLOW_PROD_DB", None)
+        os.environ["NEXUS_TEST_DB_NAME"] = "disposable_test_sandbox_db"
+        os.environ["NEXUS_TEST_DB_USER"] = "synth_test_user"
+        os.environ["NEXUS_TEST_DB_PASSWORD"] = "synth_test_pass"
+        os.environ["NEXUS_TEST_DB_HOST"] = "127.0.0.1"
+        os.environ["NEXUS_TEST_DB_PORT"] = "5432"
+
+        with patch("psycopg.connect") as mock_connect:
+            mock_connect.return_value = "mock_isolated_db_conn"
+            conn = get_db_connection()
+            self.assertEqual(conn, "mock_isolated_db_conn")
+            mock_connect.assert_called_once_with(
+                host="127.0.0.1",
+                port="5432",
+                dbname="disposable_test_sandbox_db",
+                user="synth_test_user",
+                password="synth_test_pass"
+            )
 
     def test_04_postgres_chat_helpers_bypass_in_test_mode(self):
         """PostgreSQL chat helper functions return None / empty without attempting DB connect."""
