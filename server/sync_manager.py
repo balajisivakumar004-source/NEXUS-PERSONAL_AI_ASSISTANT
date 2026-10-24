@@ -8,6 +8,9 @@ import uuid
 
 CONVERSATIONS_FILE = os.path.join(os.path.dirname(__file__), '../data/conversations.json')
 
+def get_conversations_file():
+    return os.environ.get('NEXUS_CONVERSATIONS_FILE', CONVERSATIONS_FILE)
+
 class _CrossProcessFileLock:
     """
     A re-entrant cross-thread and cross-process file lock.
@@ -19,7 +22,7 @@ class _CrossProcessFileLock:
         self._local = threading.local()
 
     def _get_lock_path(self):
-        return f"{CONVERSATIONS_FILE}.lock"
+        return f"{get_conversations_file()}.lock"
 
     def __enter__(self):
         self._thread_lock.acquire()
@@ -84,7 +87,8 @@ _conversations_lock = _CrossProcessFileLock()
 
 def load_conversations():
     with _conversations_lock:
-        if not os.path.exists(CONVERSATIONS_FILE):
+        target_file = get_conversations_file()
+        if not os.path.exists(target_file):
             default_data = {
                 "default_session": {
                     "id": "default_session",
@@ -92,11 +96,11 @@ def load_conversations():
                     "messages": []
                 }
             }
-            os.makedirs(os.path.dirname(CONVERSATIONS_FILE), exist_ok=True)
+            os.makedirs(os.path.dirname(os.path.abspath(target_file)), exist_ok=True)
             save_conversations(default_data)
             return default_data
         try:
-            with open(CONVERSATIONS_FILE, 'r', encoding='utf-8') as f:
+            with open(target_file, 'r', encoding='utf-8') as f:
                 return json.load(f)
         except Exception as e:
             print(f"[sync_manager] Failed to parse conversations: {e}")
@@ -104,10 +108,11 @@ def load_conversations():
 
 def save_conversations(data):
     with _conversations_lock:
+        target_file = get_conversations_file()
         temp_path = None
         try:
-            os.makedirs(os.path.dirname(CONVERSATIONS_FILE), exist_ok=True)
-            temp_path = f"{CONVERSATIONS_FILE}.tmp.{os.getpid()}_{threading.get_ident()}_{uuid.uuid4().hex}"
+            os.makedirs(os.path.dirname(os.path.abspath(target_file)), exist_ok=True)
+            temp_path = f"{target_file}.tmp.{os.getpid()}_{threading.get_ident()}_{uuid.uuid4().hex}"
             with open(temp_path, 'w', encoding='utf-8') as f:
                 json.dump(data, f, indent=4)
                 f.flush()
@@ -115,7 +120,7 @@ def save_conversations(data):
                     os.fsync(f.fileno())
                 except OSError:
                     pass
-            os.replace(temp_path, CONVERSATIONS_FILE)
+            os.replace(temp_path, target_file)
             temp_path = None
         except Exception as e:
             print(f"[sync_manager] Failed to save conversations: {e}")
@@ -130,12 +135,7 @@ def get_session_history(session_id="default_session"):
     with _conversations_lock:
         data = load_conversations()
         if session_id not in data or not isinstance(data[session_id], dict):
-            data[session_id] = {
-                "id": session_id,
-                "updated_at": int(time.time() * 1000),
-                "messages": []
-            }
-            save_conversations(data)
+            return []
         return data[session_id].get("messages", [])
 
 def append_message(role, content, message_id=None, timestamp=None, device="pc", session_id="default_session", message_type="text", request_id=None):

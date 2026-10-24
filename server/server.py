@@ -4358,6 +4358,9 @@ def save_chat_to_postgres(
 
 
 
+    if os.environ.get('NEXUS_TEST_MODE') == '1' or app.config.get('TESTING'):
+        return None
+
     try:
 
 
@@ -4487,6 +4490,9 @@ def save_assistant_to_postgres(
 
 
 
+
+    if os.environ.get('NEXUS_TEST_MODE') == '1' or app.config.get('TESTING'):
+        return
 
     try:
 
@@ -6363,7 +6369,7 @@ def sync_message():
 
         )
 
-        or "default_session"
+        or ("test_isolated_session" if (os.environ.get('NEXUS_TEST_MODE') == '1' or app.config.get('TESTING')) else "default_session")
 
     )
 

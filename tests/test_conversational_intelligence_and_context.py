@@ -142,6 +142,28 @@ class TestConversationalIntelligenceAndContext(unittest.TestCase):
             self.assertTrue(any(kw in reply for kw in ["python", "pytorch", "tensorflow", "libraries", "syntax", "models"]))
             self.assertTrue(any("python" in m.get("content", "").lower() for m in captured_messages[-1]))
 
+    def test_11_live_ai_provider_integration_when_configured(self):
+        """11. Optional separate live AI provider integration verification when credentials are present."""
+        api_key = os.environ.get("GEMINI_API_KEY")
+        if not api_key:
+            env_file = os.path.abspath(os.path.join(os.path.dirname(__file__), '../.env'))
+            if os.path.exists(env_file):
+                with open(env_file, 'r', encoding='utf-8') as f:
+                    for line in f:
+                        if line.strip().startswith('GEMINI_API_KEY='):
+                            api_key = line.strip().split('=', 1)[1].strip()
+                            break
+        if not api_key:
+            self.skipTest("No live Gemini API key configured in environment or .env")
+
+        from core.providers import GeminiProvider
+        p = GeminiProvider()
+        res = p.generate(prompt="What is Python in one sentence?")
+        if "429" in str(res) or "quota" in str(res).lower():
+            self.skipTest("Live AI provider quota exceeded (HTTP 429)")
+        self.assertNotIn("i'm right here with you", str(res).lower())
+        self.assertTrue(len(str(res).strip()) > 5)
+
 
 if __name__ == "__main__":
     unittest.main()

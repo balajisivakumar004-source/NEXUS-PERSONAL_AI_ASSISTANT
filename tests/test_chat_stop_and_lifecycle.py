@@ -2,6 +2,8 @@ import sys
 import os
 import json
 import time
+import tempfile
+import shutil
 import unittest
 from unittest.mock import patch, MagicMock
 
@@ -21,6 +23,12 @@ from core.research import fast_research_engine
 class TestChatStopAndLifecycle(unittest.TestCase):
 
     def setUp(self):
+        os.environ['NEXUS_TEST_MODE'] = '1'
+        self.temp_dir = tempfile.mkdtemp()
+        self.test_conv_file = os.path.join(self.temp_dir, 'conversations.json')
+        with open(self.test_conv_file, 'w', encoding='utf-8') as f:
+            json.dump({}, f)
+        os.environ['NEXUS_CONVERSATIONS_FILE'] = self.test_conv_file
         self.session_id = f"test_lifecycle_session_{int(time.time() * 1000)}"
         sync_manager.clear_session(self.session_id)
         with server._processed_requests_lock:
@@ -37,6 +45,9 @@ class TestChatStopAndLifecycle(unittest.TestCase):
         from core.auth import session_manager
         if hasattr(self, 'auth_token') and self.auth_token:
             session_manager.revoke_session(self.auth_token)
+        os.environ.pop('NEXUS_TEST_MODE', None)
+        os.environ.pop('NEXUS_CONVERSATIONS_FILE', None)
+        shutil.rmtree(self.temp_dir, ignore_errors=True)
 
     def test_01_current_chief_minister_with_authoritative_sources(self):
         """1. Current Chief Minister question with authoritative sources:
