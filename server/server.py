@@ -208,6 +208,7 @@ CORS(
 # Debug & Error Security
 app.config['DEBUG'] = False
 app.config['ENV'] = 'production'
+app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024  # 16 MB max payload limit
 
 @app.errorhandler(400)
 def handle_bad_request(e):
@@ -232,6 +233,14 @@ def handle_not_found(e):
         "error": "Not Found: The requested endpoint does not exist.",
         "code": 404
     }), 404
+
+@app.errorhandler(413)
+def handle_payload_too_large(e):
+    return jsonify({
+        "success": False,
+        "error": "Payload Too Large: Maximum allowed content length is 16MB",
+        "code": 413
+    }), 413
 
 @app.errorhandler(500)
 def handle_server_error(e):
@@ -259,6 +268,14 @@ from core.auth import (
 
 @app.before_request
 def enforce_security_and_auth():
+    # 0. Payload size validation (DoS / resource exhaustion defense)
+    if request.content_length and request.content_length > app.config['MAX_CONTENT_LENGTH']:
+        return jsonify({
+            "success": False,
+            "error": "Payload Too Large: Maximum allowed content length is 16MB",
+            "code": 413
+        }), 413
+
     # 1. Host header validation (DNS Rebinding protection)
     if not validate_host_header(request.host):
         auth_audit.log_event("DNS_REBIND_ATTEMPT", "unknown", request.remote_addr or "127.0.0.1", False, {"host": request.host})

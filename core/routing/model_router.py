@@ -1,4 +1,5 @@
 import os
+import re
 import time
 from typing import Dict, Any, Optional, List, Callable
 
@@ -17,17 +18,17 @@ class ModelRouter:
 
     # Defined Provider Preference Order per Task Type
     PROVIDER_PREFERENCES = {
-        "GENERAL_CHAT": ["nvidia", "gemini", "groq", "openrouter", "ollama"],
-        "SIMPLE_COMMAND": ["groq", "nvidia", "gemini", "openrouter", "ollama"],
-        "CURRENT_INFORMATION": ["nvidia", "gemini", "groq", "openrouter", "ollama"],
-        "RESEARCH": ["nvidia", "gemini", "openrouter", "groq", "ollama"],
-        "CODING": ["nvidia", "gemini", "groq", "openrouter", "ollama"],
-        "REASONING": ["nvidia", "gemini", "openrouter", "groq", "ollama"],
+        "GENERAL_CHAT": ["gemini", "nvidia", "groq", "openrouter", "ollama"],
+        "SIMPLE_COMMAND": ["gemini", "groq", "nvidia", "openrouter", "ollama"],
+        "CURRENT_INFORMATION": ["gemini", "nvidia", "groq", "openrouter", "ollama"],
+        "RESEARCH": ["gemini", "nvidia", "openrouter", "groq", "ollama"],
+        "CODING": ["gemini", "nvidia", "groq", "openrouter", "ollama"],
+        "REASONING": ["gemini", "nvidia", "openrouter", "groq", "ollama"],
         "VISION": ["gemini", "openrouter", "ollama"],
-        "SUMMARIZATION": ["nvidia", "groq", "gemini", "openrouter", "ollama"],
-        "TRANSLATION": ["nvidia", "groq", "gemini", "openrouter", "ollama"],
-        "CREATIVE": ["nvidia", "gemini", "groq", "openrouter", "ollama"],
-        "PHONE_ACTION": ["groq", "nvidia", "gemini", "openrouter", "ollama"],
+        "SUMMARIZATION": ["gemini", "nvidia", "groq", "openrouter", "ollama"],
+        "TRANSLATION": ["gemini", "nvidia", "groq", "openrouter", "ollama"],
+        "CREATIVE": ["gemini", "nvidia", "groq", "openrouter", "ollama"],
+        "PHONE_ACTION": ["groq", "gemini", "nvidia", "openrouter", "ollama"],
         "OFFLINE_TASK": ["ollama"]
     }
 

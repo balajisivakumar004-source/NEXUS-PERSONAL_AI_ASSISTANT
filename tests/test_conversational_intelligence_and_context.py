@@ -27,31 +27,47 @@ class TestConversationalIntelligenceAndContext(unittest.TestCase):
 
     def test_02_preference_statement_my_favorite_language_python(self):
         """2. 'My favorite programming language is Python.' receives a natural conversational response, not a generic fallback."""
-        res = self.core.process_message("My favorite programming language is Python.")
-        reply = res.get("reply", "").lower()
-        self.assertNotIn("i'm right here with you", reply)
-        self.assertNotIn("tell me what you need, and i'll get it done", reply)
-        # Verify natural acknowledgment of python
-        self.assertTrue(any(word in reply for word in ["python", "choice", "versatile", "language", "code", "syntax"]))
+        def mock_exec(*args, **kwargs):
+            return {"status": "success", "reply": "Python is a wonderful language choice with clean syntax and versatile capabilities!"}
+        with patch.object(model_router, "execute_with_fallback", side_effect=mock_exec):
+            res = self.core.process_message("My favorite programming language is Python.")
+            reply = res.get("reply", "").lower()
+            self.assertNotIn("i'm right here with you", reply)
+            self.assertNotIn("tell me what you need, and i'll get it done", reply)
+            # Verify natural acknowledgment of python
+            self.assertTrue(any(word in reply for word in ["python", "choice", "versatile", "language", "code", "syntax"]))
 
     def test_03_followup_why_is_it_useful_for_ai(self):
         """3. 'Why is it useful for AI?' preserves conversation context from previous turn."""
         session_id = "test_conv_context_03"
-        # Turn 1
-        self.core.process_message("My favorite programming language is Python.", conversation_id=session_id)
-        # Turn 2
-        res2 = self.core.process_message("Why is it useful for AI?", conversation_id=session_id)
-        reply2 = res2.get("reply", "").lower()
-        self.assertNotIn("i'm right here with you", reply2)
-        # Contextual understanding: knows 'it' is Python
-        self.assertTrue(any(kw in reply2 for kw in ["python", "library", "libraries", "pytorch", "tensorflow", "syntax", "machine learning", "models"]))
+        captured_messages = []
+        def mock_exec(*args, **kwargs):
+            msgs = kwargs.get("messages", [])
+            captured_messages.append(list(msgs))
+            if any("python" in m.get("content", "").lower() for m in msgs):
+                return {"status": "success", "reply": "Python is useful for AI due to rich machine learning libraries like PyTorch and TensorFlow."}
+            return {"status": "success", "reply": "It is useful for general programming."}
+
+        with patch.object(model_router, "execute_with_fallback", side_effect=mock_exec):
+            # Turn 1
+            self.core.process_message("My favorite programming language is Python.", conversation_id=session_id)
+            # Turn 2
+            res2 = self.core.process_message("Why is it useful for AI?", conversation_id=session_id)
+            reply2 = res2.get("reply", "").lower()
+            self.assertNotIn("i'm right here with you", reply2)
+            # Contextual understanding: knows 'it' is Python
+            self.assertTrue(any(kw in reply2 for kw in ["python", "library", "libraries", "pytorch", "tensorflow", "syntax", "machine learning", "models"]))
+            self.assertTrue(any("python" in m.get("content", "").lower() for m in captured_messages[-1]))
 
     def test_04_preference_statement_dark_mode(self):
         """4. 'I prefer dark mode.' receives a natural conversational response."""
-        res = self.core.process_message("I prefer dark mode.")
-        reply = res.get("reply", "").lower()
-        self.assertNotIn("i'm right here with you", reply)
-        self.assertTrue(any(kw in reply for kw in ["dark", "mode", "eyes", "theme", "screen", "comfortable", "good"]))
+        def mock_exec(*args, **kwargs):
+            return {"status": "success", "reply": "Dark mode is an excellent theme choice—much easier on the eyes and comfortable for your screen."}
+        with patch.object(model_router, "execute_with_fallback", side_effect=mock_exec):
+            res = self.core.process_message("I prefer dark mode.")
+            reply = res.get("reply", "").lower()
+            self.assertNotIn("i'm right here with you", reply)
+            self.assertTrue(any(kw in reply for kw in ["dark", "mode", "eyes", "theme", "screen", "comfortable", "good"]))
 
     def test_05_explicit_memory_remember_that_i_like_python(self):
         """5. 'Remember that I like Python.' respects explicit memory rules and stores preference."""
@@ -84,10 +100,13 @@ class TestConversationalIntelligenceAndContext(unittest.TestCase):
 
     def test_08_ambiguous_or_unknown_statement(self):
         """8. Unknown or ambiguous conversational statement routes to AI model naturally."""
-        res = self.core.process_message("Quantum blip florp?")
-        reply = res.get("reply", "")
-        self.assertNotIn("i'm right here with you", reply.lower())
-        self.assertTrue(len(reply.strip()) > 5)
+        def mock_exec(*args, **kwargs):
+            return {"status": "success", "reply": "That sounds like a mysterious quantum concept! What do you mean by that?"}
+        with patch.object(model_router, "execute_with_fallback", side_effect=mock_exec):
+            res = self.core.process_message("Quantum blip florp?")
+            reply = res.get("reply", "")
+            self.assertNotIn("i'm right here with you", reply.lower())
+            self.assertTrue(len(reply.strip()) > 5)
 
     def test_09_all_ai_providers_unavailable_reports_actual_limitation(self):
         """9. When all AI providers are unavailable, reports actual limitation instead of pretending to understand."""
@@ -107,11 +126,21 @@ class TestConversationalIntelligenceAndContext(unittest.TestCase):
         # Simulate clean session reload (memory cleared in-memory)
         conversation_memory.clear(session_id=session_id)
         
-        # Follow-up asked in reloaded session
-        res = self.core.process_message("Why is it useful for AI?", conversation_id=session_id)
-        reply = res.get("reply", "").lower()
-        self.assertNotIn("i'm right here with you", reply)
-        self.assertTrue(any(kw in reply for kw in ["python", "pytorch", "tensorflow", "libraries", "syntax", "models"]))
+        captured_messages = []
+        def mock_exec(*args, **kwargs):
+            msgs = kwargs.get("messages", [])
+            captured_messages.append(list(msgs))
+            if any("python" in m.get("content", "").lower() for m in msgs):
+                return {"status": "success", "reply": "Python is great for AI because of machine learning models and libraries."}
+            return {"status": "success", "reply": "It is useful for general computing."}
+
+        with patch.object(model_router, "execute_with_fallback", side_effect=mock_exec):
+            # Follow-up asked in reloaded session
+            res = self.core.process_message("Why is it useful for AI?", conversation_id=session_id)
+            reply = res.get("reply", "").lower()
+            self.assertNotIn("i'm right here with you", reply)
+            self.assertTrue(any(kw in reply for kw in ["python", "pytorch", "tensorflow", "libraries", "syntax", "models"]))
+            self.assertTrue(any("python" in m.get("content", "").lower() for m in captured_messages[-1]))
 
 
 if __name__ == "__main__":

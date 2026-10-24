@@ -1,10 +1,15 @@
 import os
 import json
 import time
+import socket
 from typing import Dict, Any, Optional, List, Callable
 import requests
 from requests.adapters import HTTPAdapter
+import urllib3.util.connection as urllib3_conn
 from urllib3.util import Retry
+
+# Force IPv4 socket resolution on Windows to avoid 5-second AAAA IPv6 connection timeouts
+urllib3_conn.allowed_gai_family = lambda: socket.AF_INET
 
 from core.providers.base import BaseLLMProvider, mask_credential
 
@@ -44,7 +49,7 @@ class GeminiProvider(BaseLLMProvider):
             adapter = HTTPAdapter(
                 pool_connections=10,
                 pool_maxsize=10,
-                pool_block=True
+                pool_block=False
             )
             session.mount("https://", adapter)
             session.mount("http://", adapter)
@@ -154,10 +159,10 @@ class GeminiProvider(BaseLLMProvider):
         prep_ms = round((time.perf_counter() - t_prep_start) * 1000, 2)
         target_model = model or self.get_model()
         req_timeout = (
-            float(os.environ.get("NEXUS_GEMINI_CONNECT_TIMEOUT", "3.0")),
-            float(os.environ.get("NEXUS_GEMINI_READ_TIMEOUT", "12.0"))
+            float(os.environ.get("NEXUS_GEMINI_CONNECT_TIMEOUT", "10.0")),
+            float(os.environ.get("NEXUS_GEMINI_READ_TIMEOUT", "20.0"))
         )
-        max_retries = int(os.environ.get("NEXUS_GEMINI_RETRIES", "0"))
+        max_retries = int(os.environ.get("NEXUS_GEMINI_RETRIES", "1"))
         session = self._get_session()
         url = f"{self.BASE_URL}/models/{target_model}:generateContent?key={self.api_key}"
         last_exception = None
@@ -209,7 +214,7 @@ class GeminiProvider(BaseLLMProvider):
                     json=payload,
                     headers={'Content-Type': 'application/json'},
                     timeout=req_timeout,
-                    stream=True
+                    stream=False
                 )
                 ttfb_ms = round((time.perf_counter() - t_req_start) * 1000, 2)
 

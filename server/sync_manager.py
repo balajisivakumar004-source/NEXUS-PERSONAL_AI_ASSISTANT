@@ -129,7 +129,7 @@ def save_conversations(data):
 def get_session_history(session_id="default_session"):
     with _conversations_lock:
         data = load_conversations()
-        if session_id not in data:
+        if session_id not in data or not isinstance(data[session_id], dict):
             data[session_id] = {
                 "id": session_id,
                 "updated_at": int(time.time() * 1000),
@@ -141,7 +141,7 @@ def get_session_history(session_id="default_session"):
 def append_message(role, content, message_id=None, timestamp=None, device="pc", session_id="default_session", message_type="text", request_id=None):
     with _conversations_lock:
         data = load_conversations()
-        if session_id not in data:
+        if session_id not in data or not isinstance(data[session_id], dict):
             data[session_id] = {
                 "id": session_id,
                 "updated_at": int(time.time() * 1000),
