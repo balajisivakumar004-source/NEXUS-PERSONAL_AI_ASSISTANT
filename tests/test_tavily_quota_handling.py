@@ -17,6 +17,23 @@ from core.routing import model_router
 
 
 class TestTavilyQuotaHandling(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import tempfile
+        cls.temp_dir = tempfile.mkdtemp()
+        cls.test_conv_file = os.path.join(cls.temp_dir, 'conversations.json')
+        with open(cls.test_conv_file, 'w', encoding='utf-8') as f:
+            f.write("{}")
+        os.environ['NEXUS_TEST_MODE'] = '1'
+        os.environ['NEXUS_CONVERSATIONS_FILE'] = cls.test_conv_file
+
+    @classmethod
+    def tearDownClass(cls):
+        import shutil
+        os.environ.pop('NEXUS_TEST_MODE', None)
+        os.environ.pop('NEXUS_CONVERSATIONS_FILE', None)
+        shutil.rmtree(cls.temp_dir, ignore_errors=True)
+
     def setUp(self):
         self.tavily = TavilyProvider(api_key='tvly-mock-test-key-12345678')
         self.engine = FastResearchEngine()

@@ -110,19 +110,31 @@ class CalendarService:
     Thread-safe, persistent event storage and proactive Windows/In-App reminder dispatch.
     """
 
-    def __init__(self, filepath: str = EVENTS_FILE):
-        self.filepath = filepath
+    def __init__(self, filepath: Optional[str] = None):
+        if filepath:
+            self.filepath = filepath
+        elif os.environ.get("NEXUS_CALENDAR_FILE"):
+            self.filepath = os.environ["NEXUS_CALENDAR_FILE"]
+        elif os.environ.get("NEXUS_TEST_MODE") == "1":
+            raise RuntimeError(
+                "NEXUS_TEST_MODE is active but NEXUS_CALENDAR_FILE is not configured. "
+                "Failing closed to protect calendar storage."
+            )
+        else:
+            self.filepath = EVENTS_FILE
+
         self._lock = threading.Lock()
         self._pending_notifications: List[Dict[str, Any]] = []
         os.makedirs(os.path.dirname(self.filepath), exist_ok=True)
         if not os.path.exists(self.filepath):
             self._save_raw([])
 
-        # Start background reminder monitor daemon
-        self._monitor_running = True
-        self._monitor_thread = threading.Thread(target=self._reminder_monitor_loop, daemon=True)
-        self._monitor_thread.start()
-        print("[NEXUS CalendarService] Background Reminder Engine initialized & monitoring.")
+        # Start background reminder monitor daemon only when not in test mode
+        self._monitor_running = os.environ.get("NEXUS_TEST_MODE") != "1"
+        if self._monitor_running:
+            self._monitor_thread = threading.Thread(target=self._reminder_monitor_loop, daemon=True)
+            self._monitor_thread.start()
+            print("[NEXUS CalendarService] Background Reminder Engine initialized & monitoring.")
 
     def _load_raw(self) -> List[Dict[str, Any]]:
         try:

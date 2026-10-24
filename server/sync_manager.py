@@ -9,7 +9,15 @@ import uuid
 CONVERSATIONS_FILE = os.path.join(os.path.dirname(__file__), '../data/conversations.json')
 
 def get_conversations_file():
-    return os.environ.get('NEXUS_CONVERSATIONS_FILE', CONVERSATIONS_FILE)
+    conv_file = os.environ.get('NEXUS_CONVERSATIONS_FILE')
+    if conv_file:
+        return conv_file
+    if os.environ.get('NEXUS_TEST_MODE') == '1':
+        raise RuntimeError(
+            "NEXUS_TEST_MODE is active but NEXUS_CONVERSATIONS_FILE is not configured. "
+            "Failing closed to prevent accidental modification of production conversation storage."
+        )
+    return CONVERSATIONS_FILE
 
 class _CrossProcessFileLock:
     """

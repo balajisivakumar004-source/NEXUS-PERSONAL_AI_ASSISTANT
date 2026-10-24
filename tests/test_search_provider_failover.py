@@ -32,6 +32,14 @@ from core.routing import model_router
 
 class TestSearchProviderFailover(unittest.TestCase):
     def setUp(self):
+        import tempfile
+        self.temp_dir = tempfile.mkdtemp()
+        self.test_conv_file = os.path.join(self.temp_dir, 'conversations.json')
+        with open(self.test_conv_file, 'w', encoding='utf-8') as f:
+            f.write("{}")
+        os.environ['NEXUS_TEST_MODE'] = '1'
+        os.environ['NEXUS_CONVERSATIONS_FILE'] = self.test_conv_file
+
         self.tavily = TavilyProvider(api_key='tvly-mock-test-key-12345678')
         self.alt_search = AlternateSearchProvider(provider_type='brave', api_key='BS-mock-brave-key-12345')
         self.router = SearchProviderRouter(primary_provider=self.tavily, alternate_provider=self.alt_search)
@@ -46,7 +54,11 @@ class TestSearchProviderFailover(unittest.TestCase):
         self.app = server.app.test_client()
 
     def tearDown(self):
+        import shutil
         sync_manager.delete_session(self.session_id)
+        os.environ.pop('NEXUS_TEST_MODE', None)
+        os.environ.pop('NEXUS_CONVERSATIONS_FILE', None)
+        shutil.rmtree(self.temp_dir, ignore_errors=True)
 
     # -----------------------------------------------------------------
     # TEST A: TAVILY NORMAL SUCCESS

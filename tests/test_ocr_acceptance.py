@@ -29,6 +29,23 @@ def _create_test_image(text="SAMPLE TEXT", width=300, height=100, bg="white", fg
 
 
 class TestOCRAcceptance(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import tempfile
+        cls.temp_dir = tempfile.mkdtemp()
+        cls.test_conv_file = os.path.join(cls.temp_dir, 'conversations.json')
+        with open(cls.test_conv_file, 'w', encoding='utf-8') as f:
+            f.write("{}")
+        os.environ['NEXUS_TEST_MODE'] = '1'
+        os.environ['NEXUS_CONVERSATIONS_FILE'] = cls.test_conv_file
+
+    @classmethod
+    def tearDownClass(cls):
+        import shutil
+        os.environ.pop('NEXUS_TEST_MODE', None)
+        os.environ.pop('NEXUS_CONVERSATIONS_FILE', None)
+        shutil.rmtree(cls.temp_dir, ignore_errors=True)
+
     def setUp(self):
         self.ocr = OCRService()
         self.sample_img_bytes = _create_test_image("NEXUS OCR PRODUCTION ACCEPTANCE 2026")

@@ -32,6 +32,14 @@ from core.providers.alternate_search_provider import AlternateSearchProvider
 
 class TestFinalSearchAcceptance(unittest.TestCase):
     def setUp(self):
+        import tempfile
+        self.temp_dir = tempfile.mkdtemp()
+        self.test_conv_file = os.path.join(self.temp_dir, 'conversations.json')
+        with open(self.test_conv_file, 'w', encoding='utf-8') as f:
+            f.write("{}")
+        os.environ['NEXUS_TEST_MODE'] = '1'
+        os.environ['NEXUS_CONVERSATIONS_FILE'] = self.test_conv_file
+
         self.tavily = TavilyProvider(api_key='tvly-mock-test-key-12345678')
         self.engine = FastResearchEngine()
         self.alt_disabled = AlternateSearchProvider(provider_type="")
@@ -48,7 +56,11 @@ class TestFinalSearchAcceptance(unittest.TestCase):
         self.app = server.app.test_client()
 
     def tearDown(self):
+        import shutil
         sync_manager.delete_session(self.session_id)
+        os.environ.pop('NEXUS_TEST_MODE', None)
+        os.environ.pop('NEXUS_CONVERSATIONS_FILE', None)
+        shutil.rmtree(self.temp_dir, ignore_errors=True)
 
     def test_phase1_normal_success(self):
         mock_search_resp = MagicMock()

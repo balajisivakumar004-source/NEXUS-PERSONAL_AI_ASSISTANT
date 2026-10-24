@@ -25,6 +25,23 @@ from core.intent.intent_recognizer import IntentRecognizer
 class TestPrivacyAndSecureStorage(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        import shutil
+        from pathlib import Path
+        from core.auth.decorators import reset_auth_singletons
+
+        cls.temp_dir = tempfile.mkdtemp(prefix="nexus_privacy_sec_")
+        cls.auth_dir = os.path.join(cls.temp_dir, "auth")
+        cls.conv_file = os.path.join(cls.temp_dir, "conversations.json")
+        with open(cls.conv_file, "w", encoding="utf-8") as f:
+            f.write("{}")
+        os.makedirs(cls.auth_dir, exist_ok=True)
+
+        os.environ["NEXUS_TEST_MODE"] = "1"
+        os.environ["NEXUS_AUTH_DIR"] = cls.auth_dir
+        os.environ["NEXUS_CONVERSATIONS_FILE"] = cls.conv_file
+
+        reset_auth_singletons(Path(cls.auth_dir))
+
         cls.app = server.app.test_client()
         cls.test_session_id = f"test_privacy_session_{int(time.time() * 1000)}"
         cls.auth_token, _ = session_manager.create_session("nexus_admin", role="OWNER")
@@ -35,9 +52,17 @@ class TestPrivacyAndSecureStorage(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        import shutil
+        from core.auth.decorators import reset_auth_singletons
+
         if hasattr(cls, 'auth_token') and cls.auth_token:
             session_manager.revoke_session(cls.auth_token)
         sync_manager.delete_session(cls.test_session_id)
+        reset_auth_singletons(None)
+        os.environ.pop("NEXUS_TEST_MODE", None)
+        os.environ.pop("NEXUS_AUTH_DIR", None)
+        os.environ.pop("NEXUS_CONVERSATIONS_FILE", None)
+        shutil.rmtree(cls.temp_dir, ignore_errors=True)
 
     # =========================================================================
     # 1. STORAGE SECURITY TESTS

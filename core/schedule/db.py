@@ -25,8 +25,18 @@ class ScheduleDatabase:
     Thread-safe SQLite storage engine for NEXUS Scheduling.
     """
 
-    def __init__(self, db_path: str = DEFAULT_DB_PATH):
-        self.db_path = db_path
+    def __init__(self, db_path: Optional[str] = None):
+        if db_path:
+            self.db_path = db_path
+        elif os.environ.get("NEXUS_SCHEDULE_DB"):
+            self.db_path = os.environ["NEXUS_SCHEDULE_DB"]
+        elif os.environ.get("NEXUS_TEST_MODE") == "1":
+            raise RuntimeError(
+                "NEXUS_TEST_MODE is active but NEXUS_SCHEDULE_DB is not configured. "
+                "Failing closed to protect scheduler database."
+            )
+        else:
+            self.db_path = DEFAULT_DB_PATH
         self._lock = threading.Lock()
         self._mem_conn: Optional[sqlite3.Connection] = None
         if self.db_path != ":memory:":

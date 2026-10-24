@@ -230,7 +230,7 @@ class IntentRecognizer:
                     }
                 }
         except Exception as e:
-            logger.error(f"Error checking scheduling intent: {e}")
+            logger.error("INTENT", f"Error checking scheduling intent: {e}")
 
         # Weather & Live Meteorological Forecast Intent (Context-aware & direct - runs before Maps)
         weather_patterns = [

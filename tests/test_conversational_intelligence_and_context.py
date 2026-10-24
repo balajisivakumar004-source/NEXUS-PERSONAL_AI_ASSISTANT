@@ -14,6 +14,39 @@ import sync_manager
 
 
 class TestConversationalIntelligenceAndContext(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import tempfile
+        from pathlib import Path
+        from core.auth.decorators import reset_auth_singletons
+
+        cls.temp_dir = tempfile.mkdtemp(prefix="nexus_conv_intel_")
+        cls.auth_dir = os.path.join(cls.temp_dir, "auth")
+        cls.conv_file = os.path.join(cls.temp_dir, "conversations.json")
+        cls.mem_file = os.path.join(cls.temp_dir, "nexus_memory.json")
+        os.makedirs(cls.auth_dir, exist_ok=True)
+        with open(cls.conv_file, "w", encoding="utf-8") as f:
+            f.write("{}")
+
+        os.environ["NEXUS_TEST_MODE"] = "1"
+        os.environ["NEXUS_AUTH_DIR"] = cls.auth_dir
+        os.environ["NEXUS_CONVERSATIONS_FILE"] = cls.conv_file
+        os.environ["NEXUS_MEMORY_FILE"] = cls.mem_file
+
+        reset_auth_singletons(Path(cls.auth_dir))
+
+    @classmethod
+    def tearDownClass(cls):
+        import shutil
+        from core.auth.decorators import reset_auth_singletons
+
+        reset_auth_singletons(None)
+        os.environ.pop("NEXUS_TEST_MODE", None)
+        os.environ.pop("NEXUS_AUTH_DIR", None)
+        os.environ.pop("NEXUS_CONVERSATIONS_FILE", None)
+        os.environ.pop("NEXUS_MEMORY_FILE", None)
+        shutil.rmtree(cls.temp_dir, ignore_errors=True)
+
     def setUp(self):
         self.core = UltronCore()
         conversation_memory.clear()

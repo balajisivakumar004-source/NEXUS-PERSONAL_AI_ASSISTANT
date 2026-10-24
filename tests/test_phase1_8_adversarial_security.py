@@ -19,7 +19,10 @@ import os
 import sys
 import json
 import time
+import shutil
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
@@ -28,14 +31,48 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../s
 import server
 from core.auth import session_manager
 from core.auth.csrf_validator import validate_csrf_token
+from core.auth.decorators import reset_auth_singletons
 import sync_manager
 
 
 class TestPhase18AdversarialSecurity(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.temp_dir = tempfile.mkdtemp(prefix="nexus_adv_sec_")
+        cls.auth_dir = os.path.join(cls.temp_dir, "auth")
+        cls.shield_dir = os.path.join(cls.temp_dir, "shield")
+        cls.conv_file = os.path.join(cls.temp_dir, "conversations.json")
+        cls.mem_file = os.path.join(cls.temp_dir, "nexus_memory.json")
+        with open(cls.conv_file, "w", encoding="utf-8") as f:
+            f.write("{}")
+        os.makedirs(cls.auth_dir, exist_ok=True)
+        os.makedirs(cls.shield_dir, exist_ok=True)
+
+        os.environ["NEXUS_TEST_MODE"] = "1"
+        os.environ["NEXUS_AUTH_DIR"] = cls.auth_dir
+        os.environ["NEXUS_CONVERSATIONS_FILE"] = cls.conv_file
+        os.environ["NEXUS_SHIELD_DIR"] = cls.shield_dir
+        os.environ["NEXUS_MEMORY_FILE"] = cls.mem_file
+        cls.sched_db = os.path.join(cls.temp_dir, "schedule.db")
+        os.environ["NEXUS_SCHEDULE_DB"] = cls.sched_db
+        cls.sched_db = os.path.join(cls.temp_dir, "schedule.db")
+        os.environ["NEXUS_SCHEDULE_DB"] = cls.sched_db
+
+        reset_auth_singletons(Path(cls.auth_dir))
         cls.app = server.app.test_client()
         cls.server = server
+
+    @classmethod
+    def tearDownClass(cls):
+        reset_auth_singletons(None)
+        os.environ.pop("NEXUS_TEST_MODE", None)
+        os.environ.pop("NEXUS_AUTH_DIR", None)
+        os.environ.pop("NEXUS_CONVERSATIONS_FILE", None)
+        os.environ.pop("NEXUS_SHIELD_DIR", None)
+        os.environ.pop("NEXUS_MEMORY_FILE", None)
+        os.environ.pop("NEXUS_SCHEDULE_DB", None)
+        os.environ.pop("NEXUS_SCHEDULE_DB", None)
+        shutil.rmtree(cls.temp_dir, ignore_errors=True)
 
     def setUp(self):
         # Create an isolated test session for authenticated tests

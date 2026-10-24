@@ -17,12 +17,23 @@ import server
 class TestChatLifecycleIdempotency(unittest.TestCase):
 
     def setUp(self):
-        os.environ['NEXUS_TEST_MODE'] = '1'
         self.temp_dir = tempfile.mkdtemp()
+        self.auth_dir = os.path.join(self.temp_dir, 'auth')
+        os.makedirs(self.auth_dir, exist_ok=True)
         self.test_conv_file = os.path.join(self.temp_dir, 'conversations.json')
         with open(self.test_conv_file, 'w', encoding='utf-8') as f:
             json.dump({}, f)
+        os.environ['NEXUS_TEST_MODE'] = '1'
+        os.environ['NEXUS_AUTH_DIR'] = self.auth_dir
         os.environ['NEXUS_CONVERSATIONS_FILE'] = self.test_conv_file
+        self.mem_file = os.path.join(self.temp_dir, 'nexus_memory.json')
+        self.shield_dir = os.path.join(self.temp_dir, 'shield')
+        os.makedirs(self.shield_dir, exist_ok=True)
+        os.environ['NEXUS_MEMORY_FILE'] = self.mem_file
+        os.environ['NEXUS_SHIELD_DIR'] = self.shield_dir
+        from core.auth.decorators import reset_auth_singletons
+        from pathlib import Path
+        reset_auth_singletons(Path(self.auth_dir))
         self.session_id = f"test_session_{int(time.time() * 1000)}"
         # Clear test session in sync_manager
         sync_manager.clear_session(self.session_id)
@@ -44,8 +55,13 @@ class TestChatLifecycleIdempotency(unittest.TestCase):
         from core.auth import session_manager
         if hasattr(self, 'auth_token') and self.auth_token:
             session_manager.revoke_session(self.auth_token)
+        from core.auth.decorators import reset_auth_singletons
+        reset_auth_singletons(None)
         os.environ.pop('NEXUS_TEST_MODE', None)
+        os.environ.pop('NEXUS_AUTH_DIR', None)
         os.environ.pop('NEXUS_CONVERSATIONS_FILE', None)
+        os.environ.pop('NEXUS_MEMORY_FILE', None)
+        os.environ.pop('NEXUS_SHIELD_DIR', None)
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
     def test_single_submit_produces_one_user_and_one_assistant_message(self):

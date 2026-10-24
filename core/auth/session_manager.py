@@ -39,6 +39,11 @@ class SessionManager:
                 auth_dir_env = os.environ.get("NEXUS_AUTH_DIR")
                 if auth_dir_env:
                     self.db_path = Path(auth_dir_env) / "sessions.db"
+                elif os.environ.get("NEXUS_TEST_MODE") == "1":
+                    raise RuntimeError(
+                        "NEXUS_TEST_MODE is active but NEXUS_AUTH_DIR is not configured. "
+                        "Failing closed to protect owner session storage."
+                    )
                 else:
                     self.db_path = Path(__file__).resolve().parent.parent.parent / "data" / "auth" / "sessions.db"
             else:

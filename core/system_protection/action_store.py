@@ -45,7 +45,18 @@ class ShieldActionStore:
     )
 
     def __init__(self, db_path: Optional[str] = None):
-        self.db_path = db_path or self.DEFAULT_DB_PATH
+        shield_dir = os.environ.get("NEXUS_SHIELD_DIR") or os.environ.get("NEXUS_SHIELD_ACTIONS_DB")
+        if db_path:
+            self.db_path = db_path
+        elif shield_dir:
+            self.db_path = shield_dir if shield_dir.endswith(".db") else os.path.join(shield_dir, "shield_actions.db")
+        elif os.environ.get("NEXUS_TEST_MODE") == "1":
+            raise RuntimeError(
+                "NEXUS_TEST_MODE is active but NEXUS_SHIELD_DIR is not configured. "
+                "Failing closed to protect NEXUS Shield action store."
+            )
+        else:
+            self.db_path = self.DEFAULT_DB_PATH
         self._lock = threading.RLock()
         os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
         self._init_db()

@@ -30,6 +30,14 @@ from core.research.fast_research_engine import FastResearchEngine
 
 class TestModelRouterAcceptance(unittest.TestCase):
     def setUp(self):
+        import tempfile
+        self.temp_dir = tempfile.mkdtemp()
+        self.test_conv_file = os.path.join(self.temp_dir, 'conversations.json')
+        with open(self.test_conv_file, 'w', encoding='utf-8') as f:
+            f.write("{}")
+        os.environ['NEXUS_TEST_MODE'] = '1'
+        os.environ['NEXUS_CONVERSATIONS_FILE'] = self.test_conv_file
+
         self.router = ModelRouter()
         self.router.health_manager.reset_all()
         self.session_id = f"test_router_acceptance_{int(time.time() * 1000)}"
@@ -41,11 +49,15 @@ class TestModelRouterAcceptance(unittest.TestCase):
         self.app = server.app.test_client()
 
     def tearDown(self):
+        import shutil
         data = sync_manager.load_conversations()
         if self.session_id in data:
             del data[self.session_id]
             sync_manager.save_conversations(data)
         self.router.health_manager.reset_all()
+        os.environ.pop('NEXUS_TEST_MODE', None)
+        os.environ.pop('NEXUS_CONVERSATIONS_FILE', None)
+        shutil.rmtree(self.temp_dir, ignore_errors=True)
 
     def test_1_primary_provider_success(self):
         """

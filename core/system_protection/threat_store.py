@@ -12,6 +12,7 @@ Operates on data/shield_threats.db in complete isolation from scheduling/history
 """
 
 from datetime import datetime, timezone, timedelta
+import os
 import json
 import logging
 from pathlib import Path
@@ -38,7 +39,18 @@ class ThreatStore:
     """Thread-safe SQLite store for threat assessments, signals, and security alerts."""
 
     def __init__(self, db_path: Optional[Any] = None):
-        self.db_path = Path(db_path) if db_path else DEFAULT_THREAT_DB_PATH
+        shield_dir = os.environ.get("NEXUS_SHIELD_DIR") or os.environ.get("NEXUS_SHIELD_THREATS_DB")
+        if db_path:
+            self.db_path = Path(db_path)
+        elif shield_dir:
+            self.db_path = Path(shield_dir) if str(shield_dir).endswith(".db") else Path(shield_dir) / "shield_threats.db"
+        elif os.environ.get("NEXUS_TEST_MODE") == "1":
+            raise RuntimeError(
+                "NEXUS_TEST_MODE is active but NEXUS_SHIELD_DIR is not configured. "
+                "Failing closed to protect NEXUS Shield threat store."
+            )
+        else:
+            self.db_path = DEFAULT_THREAT_DB_PATH
         self._lock = threading.Lock()
         self._ensure_db_dir()
         self._init_schema()

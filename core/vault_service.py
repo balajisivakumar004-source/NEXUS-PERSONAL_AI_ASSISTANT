@@ -58,6 +58,13 @@ class VaultService:
     def __init__(self, data_dir: Optional[str] = None):
         if data_dir:
             self.base_dir = os.path.abspath(data_dir)
+        elif os.environ.get("NEXUS_VAULT_DIR"):
+            self.base_dir = os.path.abspath(os.environ["NEXUS_VAULT_DIR"])
+        elif os.environ.get("NEXUS_TEST_MODE") == "1":
+            raise RuntimeError(
+                "NEXUS_TEST_MODE is active but NEXUS_VAULT_DIR is not configured. "
+                "Failing closed to protect Document Vault storage."
+            )
         else:
             self.base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'data'))
         

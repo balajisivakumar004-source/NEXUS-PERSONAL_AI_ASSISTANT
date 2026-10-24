@@ -58,9 +58,23 @@ class TestBrowserSmokeSuite(unittest.TestCase):
         cls.conv_file.write_text("{}", encoding="utf-8")
 
         # 2. Configure environment overrides for complete test isolation
+        cls.vault_dir = cls.temp_path / "vault"
+        cls.vault_dir.mkdir(parents=True, exist_ok=True)
+        cls.shield_dir = cls.temp_path / "shield"
+        cls.shield_dir.mkdir(parents=True, exist_ok=True)
+        cls.mem_file = cls.temp_path / "memory.json"
+        cls.cal_file = cls.temp_path / "calendar.json"
+        cls.sched_db = cls.temp_path / "schedule.db"
+        cls.cal_file.write_text("[]", encoding="utf-8")
+
         os.environ["NEXUS_TEST_MODE"] = "1"
         os.environ["NEXUS_AUTH_DIR"] = str(cls.auth_dir)
         os.environ["NEXUS_CONVERSATIONS_FILE"] = str(cls.conv_file)
+        os.environ["NEXUS_VAULT_DIR"] = str(cls.vault_dir)
+        os.environ["NEXUS_SHIELD_DIR"] = str(cls.shield_dir)
+        os.environ["NEXUS_MEMORY_FILE"] = str(cls.mem_file)
+        os.environ["NEXUS_CALENDAR_FILE"] = str(cls.cal_file)
+        os.environ["NEXUS_SCHEDULE_DB"] = str(cls.sched_db)
         os.environ["PORT"] = str(TEST_PORT)
 
         # 3. Initialize isolated credential store and enroll test owner
@@ -115,6 +129,11 @@ class TestBrowserSmokeSuite(unittest.TestCase):
         os.environ.pop("NEXUS_TEST_MODE", None)
         os.environ.pop("NEXUS_AUTH_DIR", None)
         os.environ.pop("NEXUS_CONVERSATIONS_FILE", None)
+        os.environ.pop("NEXUS_VAULT_DIR", None)
+        os.environ.pop("NEXUS_SHIELD_DIR", None)
+        os.environ.pop("NEXUS_MEMORY_FILE", None)
+        os.environ.pop("NEXUS_CALENDAR_FILE", None)
+        os.environ.pop("NEXUS_SCHEDULE_DB", None)
         os.environ.pop("PORT", None)
 
         # 4. Remove temporary directory

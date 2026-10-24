@@ -14,6 +14,7 @@ Coordinates:
 Runs in a non-blocking background daemon thread. Completely read-only and observational.
 """
 
+import os
 from datetime import datetime, timezone
 import logging
 import threading
@@ -438,5 +439,8 @@ class ThreatMonitoringService:
 
 
 
-# Global singleton instance
-threat_monitoring_service = ThreatMonitoringService()
+# Global singleton instance (disarmed in unconfigured test mode)
+if os.environ.get("NEXUS_TEST_MODE") != "1" or os.environ.get("NEXUS_SHIELD_DIR") or os.environ.get("NEXUS_SHIELD_THREATS_DB"):
+    threat_monitoring_service = ThreatMonitoringService()
+else:
+    threat_monitoring_service = None

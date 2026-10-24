@@ -35,7 +35,18 @@ class MemoryManager:
 
     def __init__(self, max_turns: int = 10, storage_path: Optional[str] = None):
         self.max_turns = max_turns
-        self.storage_path = os.path.abspath(storage_path or self.DEFAULT_STORAGE_PATH)
+        mem_file_env = os.environ.get("NEXUS_MEMORY_FILE")
+        if storage_path:
+            self.storage_path = os.path.abspath(storage_path)
+        elif mem_file_env:
+            self.storage_path = os.path.abspath(mem_file_env)
+        elif os.environ.get("NEXUS_TEST_MODE") == "1":
+            raise RuntimeError(
+                "NEXUS_TEST_MODE is active but NEXUS_MEMORY_FILE is not configured. "
+                "Failing closed to protect owner long-term memory."
+            )
+        else:
+            self.storage_path = os.path.abspath(self.DEFAULT_STORAGE_PATH)
         self._lock = threading.RLock()
         
         # Turn-based message history per session: {session_id: [messages]}

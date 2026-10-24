@@ -30,6 +30,11 @@ class CredentialStore:
                 auth_dir_env = os.environ.get("NEXUS_AUTH_DIR")
                 if auth_dir_env:
                     self.data_dir = Path(auth_dir_env)
+                elif os.environ.get("NEXUS_TEST_MODE") == "1":
+                    raise RuntimeError(
+                        "NEXUS_TEST_MODE is active but NEXUS_AUTH_DIR is not configured. "
+                        "Failing closed to protect owner authentication credentials."
+                    )
                 else:
                     self.data_dir = Path(__file__).resolve().parent.parent.parent / "data" / "auth"
             else:
