@@ -28,7 +28,7 @@ from pathlib import Path
 def create_distribution_zip(output_zip_path=None):
     project_root = Path(__file__).resolve().parent.parent
     if output_zip_path is None:
-        output_zip_path = project_root / "NEXUS_Project_under_10MB.zip"
+        output_zip_path = project_root / "NEXUS_Project.zip"
     else:
         output_zip_path = Path(output_zip_path)
 
