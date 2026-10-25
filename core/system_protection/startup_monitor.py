@@ -56,8 +56,10 @@ class StartupMonitor:
     REGISTRY_TARGETS = [
         ("HKCU", winreg.HKEY_CURRENT_USER if winreg else 0, r"Software\Microsoft\Windows\CurrentVersion\Run"),
         ("HKLM", winreg.HKEY_LOCAL_MACHINE if winreg else 0, r"Software\Microsoft\Windows\CurrentVersion\Run"),
+        ("HKLM", winreg.HKEY_LOCAL_MACHINE if winreg else 0, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run"),
         ("HKCU", winreg.HKEY_CURRENT_USER if winreg else 0, r"Software\Microsoft\Windows\CurrentVersion\RunOnce"),
         ("HKLM", winreg.HKEY_LOCAL_MACHINE if winreg else 0, r"Software\Microsoft\Windows\CurrentVersion\RunOnce"),
+        ("HKLM", winreg.HKEY_LOCAL_MACHINE if winreg else 0, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce"),
     ]
 
     def __init__(self, initial_warmup: bool = True):

@@ -33,11 +33,17 @@ from .events import (
     StartupRecord,
     UsbDeviceRecord,
     SessionRecord,
+    TaskRecord,
+    ServiceRecord,
+    TrustedDeviceRecord,
 )
 from .event_store import ShieldEventStore, shield_event_store
 from .process_monitor import ProcessMonitor
 from .startup_monitor import StartupMonitor
+from .task_monitor import TaskMonitor
+from .service_monitor import ServiceMonitor
 from .usb_monitor import UsbMonitor
+from .trusted_devices import TrustedDeviceManager, trusted_device_manager
 from .login_monitor import LoginMonitor
 from .monitor_service import ShieldMonitorService, shield_monitor_service
 
@@ -63,12 +69,19 @@ __all__ = [
     "EventSeverity",
     "ProcessRecord",
     "StartupRecord",
+    "TaskRecord",
+    "ServiceRecord",
+    "TrustedDeviceRecord",
     "UsbDeviceRecord",
     "SessionRecord",
     "ShieldEventStore",
     "ProcessMonitor",
     "StartupMonitor",
+    "TaskMonitor",
+    "ServiceMonitor",
     "UsbMonitor",
+    "TrustedDeviceManager",
+    "trusted_device_manager",
     "LoginMonitor",
     "ShieldMonitorService",
     "shield_monitor_service",

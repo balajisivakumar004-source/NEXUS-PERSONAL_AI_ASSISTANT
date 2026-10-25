@@ -390,6 +390,8 @@ def enforce_security_and_auth():
         "/api/shield/policies/",
         "/api/shield/actions/",
         "/api/shield/trust/",
+        "/api/shield/devices/enroll",
+        "/api/shield/devices/revoke",
         "/api/shield/mode",
         "/api/auth/revoke-all",
     ]
@@ -7625,81 +7627,43 @@ def api_shield_events_recent():
 
 
 @app.route('/api/shield/processes', methods=['GET'])
-
 def api_shield_processes():
-
     from core.system_protection import shield_monitor_service
-
     try:
-
         limit = int(request.args.get('limit', 100))
-
         procs = shield_monitor_service.get_running_processes(limit=limit)
-
-        return jsonify({"success": True, "processes": procs, "count": len(procs)}), 200
-
+        return jsonify({"success": True, "processes": procs, "count": len(procs), "data": {"processes": procs, "count": len(procs)}}), 200
     except Exception as e:
-
         return jsonify({"success": False, "error": str(e)}), 500
-
-
-
 
 
 @app.route('/api/shield/startup', methods=['GET'])
-
 def api_shield_startup():
-
     from core.system_protection import shield_monitor_service
-
     try:
-
         entries = shield_monitor_service.get_startup_entries()
-
-        return jsonify({"success": True, "entries": entries, "count": len(entries)}), 200
-
+        return jsonify({"success": True, "entries": entries, "count": len(entries), "data": {"entries": entries, "count": len(entries)}}), 200
     except Exception as e:
-
         return jsonify({"success": False, "error": str(e)}), 500
-
-
-
 
 
 @app.route('/api/shield/devices', methods=['GET'])
-
 def api_shield_devices():
-
     from core.system_protection import shield_monitor_service
-
     try:
-
         devs = shield_monitor_service.get_connected_devices()
-
-        return jsonify({"success": True, "devices": devs, "count": len(devs)}), 200
-
+        return jsonify({"success": True, "devices": devs, "count": len(devs), "data": {"devices": devs, "count": len(devs)}}), 200
     except Exception as e:
-
         return jsonify({"success": False, "error": str(e)}), 500
 
 
-
-
-
 @app.route('/api/shield/sessions', methods=['GET'])
-
 def api_shield_sessions():
-
     from core.system_protection import shield_monitor_service
-
     try:
-
         sessions = shield_monitor_service.get_recent_sessions()
-
-        return jsonify({"success": True, "sessions": sessions, "count": len(sessions)}), 200
-
+        return jsonify({"success": True, "sessions": sessions, "count": len(sessions), "data": {"sessions": sessions, "count": len(sessions)}}), 200
     except Exception as e:
-
         return jsonify({"success": False, "error": str(e)}), 500
 
 
@@ -7720,6 +7684,91 @@ def api_shield_monitor_health():
 
     except Exception as e:
 
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+
+@app.route('/api/shield/tasks', methods=['GET'])
+def api_shield_tasks():
+    from core.system_protection import shield_monitor_service
+    try:
+        limit = int(request.args.get('limit', 100))
+        tasks = shield_monitor_service.get_scheduled_tasks(limit=limit)
+        return jsonify({"success": True, "tasks": tasks, "count": len(tasks), "data": {"tasks": tasks, "count": len(tasks)}}), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+@app.route('/api/shield/services', methods=['GET'])
+def api_shield_services():
+    from core.system_protection import shield_monitor_service
+    try:
+        limit = int(request.args.get('limit', 100))
+        services = shield_monitor_service.get_services(limit=limit)
+        return jsonify({"success": True, "services": services, "count": len(services), "data": {"services": services, "count": len(services)}}), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+@app.route('/api/shield/devices/trusted', methods=['GET'])
+def api_shield_trusted_devices():
+    from core.system_protection import shield_monitor_service
+    try:
+        devs = shield_monitor_service.get_trusted_devices()
+        return jsonify({"success": True, "trusted_devices": devs, "count": len(devs), "data": {"trusted_devices": devs, "count": len(devs)}}), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+@app.route('/api/shield/devices/enroll', methods=['POST'])
+def api_shield_enroll_device():
+    from core.system_protection import shield_monitor_service
+    try:
+        data = request.get_json(silent=True) or {}
+        device_id = data.get("device_id")
+        if not device_id:
+            return jsonify({"success": False, "error": "device_id is required"}), 400
+        name = data.get("name", "Unknown USB Device")
+        vendor_id = data.get("vendor_id")
+        product_id = data.get("product_id")
+        label = data.get("label")
+        notes = data.get("notes")
+        enrolled_by = request.current_user or "owner"
+
+        ok, msg, dev_dict = shield_monitor_service.enroll_trusted_device(
+            device_id=device_id,
+            name=name,
+            vendor_id=vendor_id,
+            product_id=product_id,
+            label=label,
+            enrolled_by=enrolled_by,
+            notes=notes
+        )
+        status_code = 200 if ok else 400
+        return jsonify({"success": ok, "message": msg, "device": dev_dict}), status_code
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+@app.route('/api/shield/devices/revoke', methods=['POST'])
+def api_shield_revoke_device():
+    from core.system_protection import shield_monitor_service
+    try:
+        data = request.get_json(silent=True) or {}
+        device_id = data.get("device_id")
+        if not device_id:
+            return jsonify({"success": False, "error": "device_id is required"}), 400
+        reason = data.get("reason", "Owner revocation")
+        revoked_by = request.current_user or "owner"
+
+        ok, msg = shield_monitor_service.revoke_trusted_device(
+            device_id=device_id,
+            revoked_by=revoked_by,
+            reason=reason
+        )
+        status_code = 200 if ok else 400
+        return jsonify({"success": ok, "message": msg, "device_id": device_id}), status_code
+    except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
 
 

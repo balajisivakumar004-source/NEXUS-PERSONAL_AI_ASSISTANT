@@ -367,7 +367,7 @@ class TestConcurrencyAndSecurityControls(unittest.TestCase):
             nonlocal call_count
             with call_lock:
                 call_count += 1
-            time.sleep(0.3)
+            time.sleep(0.6)
             return DefenderStatus(available=True, status="ENABLED", antivirus_enabled=True, real_time_protection_enabled=True)
 
         mock_def = MagicMock()

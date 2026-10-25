@@ -4,23 +4,22 @@ NEXUS Shield Phase 2: USB Device Monitoring.
 Observes:
 - USB device connections and disconnections (USB_INSERTED, USB_REMOVED)
 - Device Name, Hardware IDs (VID, PID), and Manufacturer
-- Storage vs Non-Storage classification (e.g. USBSTOR vs HID/Hub)
-- Informational trust classification ("trusted" vs "unknown")
+- Storage vs Non-Storage classification (USBSTOR vs HID/Hub)
+- Informational trust classification ("TRUSTED", "UNKNOWN", "REVOKED")
 - Strict Privacy & Read-Only Safety:
-  - NO blocking of USB devices
+  - NO blocking of USB devices at OS driver level
   - NO mounting or unmounting
   - NO file inspection or content access
-  - Redacted / hashed serial numbers
+  - Deterministic pseudonymized device identity (no raw serial numbers exposed)
 """
 
 import hashlib
 import logging
 import os
 import re
-import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 try:
     import winreg
@@ -29,15 +28,17 @@ except ImportError:
 
 from .events import SecurityEvent, EventType, EventSeverity, UsbDeviceRecord
 from .models import _format_iso_utc
+from .trusted_devices import generate_pseudonymized_device_id, trusted_device_manager
 
 logger = logging.getLogger("nexus.shield.usb")
+
+Tuple_VID_PID = Tuple[Optional[str], Optional[str]]
 
 
 def _clean_device_desc(desc: str) -> str:
     """Removes INF resource tokens from Windows DeviceDesc strings."""
     if not desc:
         return "USB Device"
-    # Format: @usbhub3.inf,%usbhub3.roothubdevicedesc%;USB Root Hub (USB 3.0)
     if ";" in desc:
         desc = desc.split(";")[-1]
     return desc.strip() or "USB Device"
@@ -55,19 +56,17 @@ def _extract_vid_pid(device_id: str) -> Tuple_VID_PID:
         pid = m_pid.group(1).upper()
     return vid, pid
 
-# Type alias helper
-Tuple_VID_PID = tuple[Optional[str], Optional[str]]
-
 
 class UsbMonitor:
-    """Read-only observer for USB device insertions and removals."""
+    """Read-only observer for USB device insertions and removals with privacy preservation."""
 
     def __init__(self, initial_warmup: bool = True):
+        # Key: pseudonymized_id -> UsbDeviceRecord
         self._known_devices: Dict[str, UsbDeviceRecord] = {}
         self._trusted_ids: Set[str] = set()
         self._initialized = False
 
-        if initial_warmup:
+        if initial_warmup and winreg is not None:
             self._warmup_baseline()
 
     def set_trusted_devices(self, device_ids: List[str]) -> None:
@@ -100,10 +99,9 @@ class UsbMonitor:
                                     inst_name = winreg.EnumKey(sub_k, j)
                                     try:
                                         with winreg.OpenKey(sub_k, inst_name, 0, winreg.KEY_READ) as inst_k:
-                                            # Check ConfigFlags: 0 or absent indicates active device
+                                            # Check ConfigFlags
                                             try:
                                                 cfg_flags, _ = winreg.QueryValueEx(inst_k, "ConfigFlags")
-                                                # If ConfigFlags has CONFIGFLAG_FAILEDINSTALL (0x40) or DISABLED (0x01)
                                                 if isinstance(cfg_flags, int) and (cfg_flags & 0x40):
                                                     continue
                                             except Exception:
@@ -131,26 +129,34 @@ class UsbMonitor:
                                             service = ""
                                             try:
                                                 service, _ = winreg.QueryValueEx(inst_k, "Service")
+                                                service = str(service).lower()
                                             except Exception:
                                                 pass
 
                                             vid, pid = _extract_vid_pid(full_id)
                                             is_storage = (
                                                 class_label == "USBSTOR" or
-                                                "usbstor" in str(service).lower() or
-                                                "disk" in str(service).lower()
+                                                "usbstor" in service or
+                                                "disk" in service
                                             )
-                                            is_trusted = (full_id in self._trusted_ids)
 
-                                            records[full_id] = UsbDeviceRecord(
-                                                device_id=full_id,
+                                            # Pseudonymize device identity for privacy
+                                            pseudo_id = generate_pseudonymized_device_id(full_id, vid, pid)
+
+                                            # Determine trust classification
+                                            trust_level = trusted_device_manager.get_device_trust_level(pseudo_id)
+                                            if trust_level == "UNKNOWN" and (full_id in self._trusted_ids or pseudo_id in self._trusted_ids):
+                                                trust_level = "TRUSTED"
+
+                                            records[pseudo_id] = UsbDeviceRecord(
+                                                device_id=pseudo_id,
                                                 name=name,
                                                 pnp_class="DiskDrive" if is_storage else "USBDevice",
                                                 vendor_id=vid,
                                                 product_id=pid,
                                                 manufacturer=mfg,
                                                 is_storage=is_storage,
-                                                trusted_status="trusted" if is_trusted else "unknown",
+                                                trusted_status=trust_level,
                                                 first_seen=now_iso,
                                                 last_seen=now_iso
                                             )
@@ -196,18 +202,24 @@ class UsbMonitor:
 
             vid_pid_str = f" [VID: {rec.vendor_id} | PID: {rec.product_id}]" if rec.vendor_id else ""
             type_str = "USB Mass Storage" if rec.is_storage else "USB Device"
-            # Redact device_id instance portion for privacy if contains serial
-            safe_id = re.sub(r"\\([a-zA-Z0-9_\-\.]{12,})$", r"\[REDACTED_SN]", rec.device_id)
+
+            # Determine severity based on trust level
+            if rec.trusted_status == "REVOKED":
+                sev = EventSeverity.MEDIUM
+            elif rec.trusted_status == "TRUSTED":
+                sev = EventSeverity.INFO
+            else:
+                sev = EventSeverity.LOW
 
             evt = SecurityEvent.create(
                 event_type=EventType.USB_INSERTED,
                 title=f"USB Connected: {rec.name}",
                 description=f"{type_str} '{rec.name}'{vid_pid_str} was connected to the system. Classification: {rec.trusted_status}.",
                 source="usb_monitor",
-                severity=EventSeverity.LOW,
+                severity=sev,
                 subject=rec.name,
                 metadata={
-                    "device_id": safe_id,
+                    "device_id": rec.device_id,
                     "name": rec.name,
                     "vendor_id": rec.vendor_id,
                     "product_id": rec.product_id,
@@ -215,6 +227,7 @@ class UsbMonitor:
                     "trusted_status": rec.trusted_status,
                 },
                 evidence={
+                    "device_id": rec.device_id,
                     "pnp_class": rec.pnp_class,
                     "manufacturer": rec.manufacturer,
                     "detected_at": _format_iso_utc(now_utc),
@@ -226,21 +239,20 @@ class UsbMonitor:
         # 2. Device Disconnected (USB_REMOVED)
         for dev_id in removed_ids:
             old_rec = self._known_devices.pop(dev_id)
-            safe_id = re.sub(r"\\([a-zA-Z0-9_\-\.]{12,})$", r"\[REDACTED_SN]", old_rec.device_id)
-
             evt = SecurityEvent.create(
                 event_type=EventType.USB_REMOVED,
                 title=f"USB Disconnected: {old_rec.name}",
                 description=f"USB device '{old_rec.name}' was disconnected from the system.",
                 source="usb_monitor",
-                severity=EventSeverity.LOW,
+                severity=EventSeverity.INFO,
                 subject=old_rec.name,
                 metadata={
-                    "device_id": safe_id,
+                    "device_id": old_rec.device_id,
                     "name": old_rec.name,
                     "is_storage": old_rec.is_storage,
                 },
                 evidence={
+                    "device_id": old_rec.device_id,
                     "disconnected_at": _format_iso_utc(now_utc)
                 },
                 timestamp_utc=now_utc

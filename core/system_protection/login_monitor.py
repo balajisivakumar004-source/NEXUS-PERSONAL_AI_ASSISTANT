@@ -35,7 +35,7 @@ LOGIN_PS_OPERATIONAL_COMMAND = (
 )
 
 LOGIN_PS_SECURITY_COMMAND = (
-    "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4624,4625,4634,4647,4800,4801} "
+    "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4624,4625,4634,4647,4740,4800,4801} "
     "-MaxEvents 20 -ErrorAction Stop | "
     "Select-Object Id, RecordId, TimeCreated, Message | ConvertTo-Json -Compress"
 )
@@ -54,6 +54,8 @@ class LoginMonitor:
         self._recent_sessions: List[SessionRecord] = []
         self._security_log_accessible: Optional[bool] = None
         self._security_log_error: Optional[str] = None
+        self._last_query_ts: float = 0.0
+        self._cached_raw_results: List[Dict[str, Any]] = []
         self._initialized = False
 
         if initial_warmup:
@@ -74,7 +76,11 @@ class LoginMonitor:
         logger.info(f"LoginMonitor initialized. Baseline record IDs tracked: {len(self._processed_record_ids)}.")
 
     def _query_events_raw(self) -> List[Dict[str, Any]]:
-        """Queries Windows Event Logs safely with fallback."""
+        """Queries Windows Event Logs safely with fallback and throttling."""
+        now_ts = time.time()
+        if (now_ts - self._last_query_ts) < 3.0 and self._cached_raw_results:
+            return self._cached_raw_results
+
         results: List[Dict[str, Any]] = []
 
         # 1. Try Security log first if possible
@@ -85,7 +91,10 @@ class LoginMonitor:
                 data = json.loads(proc.stdout.strip())
                 self._security_log_accessible = True
                 self._security_log_error = None
-                return data if isinstance(data, list) else [data]
+                res = data if isinstance(data, list) else [data]
+                self._last_query_ts = now_ts
+                self._cached_raw_results = res
+                return res
             else:
                 self._security_log_accessible = False
                 self._security_log_error = "Unavailable with current permissions (Elevated access required)"
@@ -99,10 +108,15 @@ class LoginMonitor:
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=5.0)
             if proc.returncode == 0 and proc.stdout.strip():
                 data = json.loads(proc.stdout.strip())
-                return data if isinstance(data, list) else [data]
+                res = data if isinstance(data, list) else [data]
+                self._last_query_ts = now_ts
+                self._cached_raw_results = res
+                return res
         except Exception as e:
             logger.debug(f"TerminalServices log query error: {e}")
 
+        self._last_query_ts = now_ts
+        self._cached_raw_results = results
         return results
 
     def _parse_session_record(self, item: Dict[str, Any]) -> Optional[SessionRecord]:
@@ -126,7 +140,7 @@ class LoginMonitor:
 
         if event_id in (21, 4624):
             event_type_str = EventType.LOGIN_SUCCESS
-        elif event_id == 4625:
+        elif event_id in (4625, 4740):
             event_type_str = EventType.LOGIN_FAILURE
         elif event_id in (23, 4634, 4647):
             event_type_str = EventType.LOGOFF
@@ -202,6 +216,11 @@ class LoginMonitor:
                 sev = EventSeverity.LOW
                 # Record for burst detection
                 self._failed_login_burst_tracker[account].append(now_ts)
+            elif event_id == 4740:
+                mapped_type = EventType.LOGIN_FAILURE
+                title = f"Account Locked Out: {account}"
+                desc = f"Account lockout observed for account '{account}' from {origin} (Event ID 4740)."
+                sev = EventSeverity.HIGH
             elif event_id in (23, 4634, 4647):
                 mapped_type = EventType.LOGOFF
                 title = f"User Logged Off: {account}"

@@ -32,6 +32,14 @@ class EventType:
     SESSION_LOCKED = "SESSION_LOCKED"
     SESSION_UNLOCKED = "SESSION_UNLOCKED"
     REPEATED_LOGIN_FAILURES = "REPEATED_LOGIN_FAILURES"
+    TASK_ADDED = "TASK_ADDED"
+    TASK_REMOVED = "TASK_REMOVED"
+    TASK_CHANGED = "TASK_CHANGED"
+    SERVICE_ADDED = "SERVICE_ADDED"
+    SERVICE_REMOVED = "SERVICE_REMOVED"
+    SERVICE_CHANGED = "SERVICE_CHANGED"
+    TRUSTED_DEVICE_ENROLLED = "TRUSTED_DEVICE_ENROLLED"
+    TRUSTED_DEVICE_REVOKED = "TRUSTED_DEVICE_REVOKED"
     DEFENDER_SCAN_REQUESTED = "DEFENDER_SCAN_REQUESTED"
     DEFENDER_SCAN_COMPLETED = "DEFENDER_SCAN_COMPLETED"
     SECURITY_LOCK_POLICY_TRIGGERED = "SECURITY_LOCK_POLICY_TRIGGERED"
@@ -40,7 +48,10 @@ class EventType:
     ALL = {
         PROCESS_STARTED, PROCESS_STOPPED,
         STARTUP_ADDED, STARTUP_REMOVED, STARTUP_CHANGED,
+        TASK_ADDED, TASK_REMOVED, TASK_CHANGED,
+        SERVICE_ADDED, SERVICE_REMOVED, SERVICE_CHANGED,
         USB_INSERTED, USB_REMOVED,
+        TRUSTED_DEVICE_ENROLLED, TRUSTED_DEVICE_REVOKED,
         LOGIN_SUCCESS, LOGIN_FAILURE, LOGOFF,
         SESSION_LOCKED, SESSION_UNLOCKED,
         REPEATED_LOGIN_FAILURES,
@@ -178,6 +189,8 @@ class ProcessRecord:
     signed_status: str = "Unsigned process"
     hash_sha256: Optional[str] = None
     security_signals: List[str] = field(default_factory=list)
+    create_time_raw: float = 0.0
+    parent_create_time: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -187,6 +200,7 @@ class ProcessRecord:
             "exe": _redact_user_path(self.exe) if self.exe else None,
             "cmdline": _redact_user_path(self.cmdline) if self.cmdline else None,
             "create_time": self.create_time,
+            "parent_create_time": self.parent_create_time,
             "publisher": self.publisher,
             "signed_status": self.signed_status,
             "hash_sha256": self.hash_sha256,
@@ -264,4 +278,93 @@ class SessionRecord:
             "logon_type": self.logon_type,
             "origin": self.origin,
             "session_id": self.session_id,
+        }
+
+
+@dataclass
+class TaskRecord:
+    """Read-only view model for a scheduled task entry."""
+    name: str
+    path: str
+    state: str = "Unknown"
+    enabled: bool = True
+    action_type: str = "Execute"
+    action_path: Optional[str] = None
+    triggers: str = "N/A"
+    principal: str = "SYSTEM"
+    last_run_time: Optional[str] = None
+    next_run_time: Optional[str] = None
+    status: str = "Baseline"
+    first_seen: str = ""
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "name": self.name,
+            "path": self.path,
+            "state": self.state,
+            "enabled": self.enabled,
+            "action_type": self.action_type,
+            "action_path": _redact_user_path(self.action_path) if self.action_path else None,
+            "triggers": self.triggers,
+            "principal": _redact_user_path(self.principal),
+            "last_run_time": self.last_run_time,
+            "next_run_time": self.next_run_time,
+            "status": self.status,
+            "first_seen": self.first_seen,
+        }
+
+
+@dataclass
+class ServiceRecord:
+    """Read-only view model for a Windows service entry."""
+    name: str
+    display_name: str
+    status: str = "Stopped"
+    start_type: str = "Manual"
+    binpath: Optional[str] = None
+    service_type: Optional[str] = None
+    account: Optional[str] = None
+    publisher: Optional[str] = "Unknown publisher"
+    status_detail: str = "Baseline"
+    first_seen: str = ""
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "name": self.name,
+            "display_name": self.display_name,
+            "status": self.status,
+            "start_type": self.start_type,
+            "binpath": _redact_user_path(self.binpath) if self.binpath else None,
+            "service_type": self.service_type,
+            "account": _redact_user_path(self.account) if self.account else None,
+            "publisher": self.publisher,
+            "status_detail": self.status_detail,
+            "first_seen": self.first_seen,
+        }
+
+
+@dataclass
+class TrustedDeviceRecord:
+    """Read-only view model for an enrolled or recognized USB device."""
+    device_id: str
+    name: str
+    vendor_id: Optional[str] = None
+    product_id: Optional[str] = None
+    trust_level: str = "UNKNOWN"
+    enrolled_at: Optional[str] = None
+    enrolled_by: Optional[str] = None
+    label: Optional[str] = None
+    notes: Optional[str] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "device_id": self.device_id,
+            "name": self.name,
+            "vendor_id": self.vendor_id,
+            "product_id": self.product_id,
+            "trust_level": self.trust_level,
+            "enrolled_at": self.enrolled_at,
+            "enrolled_by": self.enrolled_by,
+            "label": self.label,
+            "notes": self.notes,
         }
