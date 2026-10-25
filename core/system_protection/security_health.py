@@ -14,8 +14,10 @@ from .models import (
     DefenderStatus,
     FirewallStatus,
     HealthDeduction,
+    ProtectionTelemetryStatus,
     ShieldHealthEvaluation,
     ShieldHealthState,
+    TelemetryEvidenceLevel,
     ThreatRecord,
     _format_iso_utc,
 )
@@ -79,6 +81,41 @@ class SecurityHealthEvaluator:
         # 1. WINDOWS DEFENDER EVALUATION
         # -------------------------------------------------------------
         if defender and defender.available:
+            # Evidence confidence and unverified effective state check
+            if defender.evidence_level == TelemetryEvidenceLevel.CONFIGURATION_ONLY.value:
+                score -= 25
+                is_attention_needed = True
+                deductions.append(HealthDeduction(
+                    reason="Defender effective real-time protection is unverified (Registry configuration only)",
+                    points=25,
+                    category="telemetry_confidence"
+                ))
+                warnings.append({
+                    "issue": "Unverified Defender Effective Protection",
+                    "severity": "MEDIUM",
+                    "detected": "Defender telemetry is derived from registry configuration; runtime service execution is unverified.",
+                    "why_it_matters": "Registry values show configuration, but effective real-time scanning cannot be confirmed without authoritative access.",
+                    "nexus_action": "None. Phase 1 is monitoring only.",
+                    "nexus_non_action": "NEXUS Shield does not alter your antivirus settings."
+                })
+
+            if defender.conflict_detected:
+                score -= 10
+                is_attention_needed = True
+                deductions.append(HealthDeduction(
+                    reason=f"Defender telemetry conflict: {defender.conflict_details or 'Contradictory observations'}",
+                    points=10,
+                    category="telemetry_conflict"
+                ))
+                warnings.append({
+                    "issue": "Defender Telemetry Conflict",
+                    "severity": "MEDIUM",
+                    "detected": defender.conflict_details or "Conflicting observations detected between telemetry channels.",
+                    "why_it_matters": "Inconsistent telemetry sources may indicate passive mode or policy override.",
+                    "nexus_action": "None. Phase 1 is monitoring only.",
+                    "nexus_non_action": "NEXUS Shield does not modify system settings."
+                })
+
             # Real-time protection check (Critical)
             if defender.real_time_protection_enabled is False:
                 score -= 25
@@ -190,6 +227,41 @@ class SecurityHealthEvaluator:
         # 2. WINDOWS FIREWALL EVALUATION
         # -------------------------------------------------------------
         if firewall and firewall.available:
+            # Evidence confidence and unverified effective policy check
+            if firewall.evidence_level == TelemetryEvidenceLevel.CONFIGURATION_ONLY.value:
+                score -= 15
+                is_attention_needed = True
+                deductions.append(HealthDeduction(
+                    reason="Firewall effective policy is unverified (Registry configuration only)",
+                    points=15,
+                    category="telemetry_confidence"
+                ))
+                warnings.append({
+                    "issue": "Unverified Firewall Effective Policy",
+                    "severity": "LOW",
+                    "detected": "Firewall status is derived from local registry; active network filtering policy is unverified.",
+                    "why_it_matters": "Local registry values may be overridden by Group Policy or inactive service.",
+                    "nexus_action": "None. Phase 1 is monitoring only.",
+                    "nexus_non_action": "NEXUS Shield does not modify firewall rules."
+                })
+
+            if firewall.conflict_detected:
+                score -= 10
+                is_attention_needed = True
+                deductions.append(HealthDeduction(
+                    reason=f"Firewall telemetry conflict: {firewall.conflict_details or 'Contradictory observations'}",
+                    points=10,
+                    category="telemetry_conflict"
+                ))
+                warnings.append({
+                    "issue": "Firewall Telemetry Conflict",
+                    "severity": "MEDIUM",
+                    "detected": firewall.conflict_details or "Conflicting firewall configuration observations detected.",
+                    "why_it_matters": "One or more profiles conflict or are overridden by policy.",
+                    "nexus_action": "None. Phase 1 is monitoring only.",
+                    "nexus_non_action": "NEXUS Shield does not modify firewall rules."
+                })
+
             # Public profile disabled (Critical on untrusted networks)
             if firewall.public_enabled is False:
                 score -= 10

@@ -18,7 +18,7 @@ from .defender_monitor import _parse_ps_date
 
 logger = logging.getLogger("nexus.shield.threats")
 
-DEFAULT_THREAT_TIMEOUT_SEC = 15.0
+DEFAULT_THREAT_TIMEOUT_SEC = 8.0
 
 THREAT_PS_COMMAND = (
     "try { "

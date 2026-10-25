@@ -27,6 +27,14 @@ class ProtectionTelemetryStatus(str, Enum):
     COLLECTION_ERROR = "COLLECTION_ERROR"
 
 
+class TelemetryEvidenceLevel(str, Enum):
+    AUTHORITATIVE_EFFECTIVE_STATE = "AUTHORITATIVE_EFFECTIVE_STATE"
+    CACHED_AUTHORITATIVE = "CACHED_AUTHORITATIVE"
+    CONFIGURATION_ONLY = "CONFIGURATION_ONLY"
+    COLLECTION_ERROR = "COLLECTION_ERROR"
+    UNAVAILABLE = "UNAVAILABLE"
+
+
 def _format_iso_utc(dt: Optional[datetime]) -> Optional[str]:
     """Helper to convert datetime into canonical ISO 8601 UTC string."""
     if dt is None:
@@ -84,6 +92,13 @@ class DefenderStatus:
     error: Optional[str] = None
     duration_ms: float = 0.0
     status: str = ProtectionTelemetryStatus.UNKNOWN.value
+    collected_at: Optional[str] = None
+    evidence_level: str = TelemetryEvidenceLevel.UNAVAILABLE.value
+    confidence_score: float = 0.0
+    effective_state_verified: bool = False
+    raw_configuration: Optional[Dict[str, Any]] = None
+    conflict_detected: bool = False
+    conflict_details: Optional[str] = None
 
     @property
     def definitions_outdated(self) -> bool:
@@ -95,6 +110,13 @@ class DefenderStatus:
             return ProtectionTelemetryStatus.COLLECTION_ERROR.value
         if not self.available:
             return ProtectionTelemetryStatus.UNKNOWN.value
+        # If evidence is configuration-only, it cannot confirm effective real-time protection
+        if self.evidence_level == TelemetryEvidenceLevel.CONFIGURATION_ONLY.value:
+            if self.antivirus_enabled is False or self.real_time_protection_enabled is False:
+                return ProtectionTelemetryStatus.DISABLED.value
+            # Configuration may show enabled, but effective runtime is unverified:
+            return ProtectionTelemetryStatus.UNKNOWN.value
+
         if self.antivirus_enabled is True and self.real_time_protection_enabled is True:
             return ProtectionTelemetryStatus.ENABLED.value
         if self.antivirus_enabled is False or self.real_time_protection_enabled is False:
@@ -124,6 +146,13 @@ class DefenderStatus:
             "source": self.source,
             "error": self.error,
             "duration_ms": self.duration_ms,
+            "collected_at": self.collected_at,
+            "evidence_level": self.evidence_level,
+            "confidence_score": self.confidence_score,
+            "effective_state_verified": self.effective_state_verified,
+            "raw_configuration": self.raw_configuration,
+            "conflict_detected": self.conflict_detected,
+            "conflict_details": self.conflict_details,
         }
 
 
@@ -134,6 +163,9 @@ class FirewallProfileStatus:
     enabled: Optional[bool] = None
     default_inbound_action: Optional[str] = None
     default_outbound_action: Optional[str] = None
+    evidence_level: str = TelemetryEvidenceLevel.UNAVAILABLE.value
+    raw_configuration: Optional[Dict[str, Any]] = None
+    effective_state_verified: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -141,6 +173,9 @@ class FirewallProfileStatus:
             "enabled": self.enabled,
             "default_inbound_action": self.default_inbound_action,
             "default_outbound_action": self.default_outbound_action,
+            "evidence_level": self.evidence_level,
+            "raw_configuration": self.raw_configuration,
+            "effective_state_verified": self.effective_state_verified,
         }
 
 
@@ -156,6 +191,13 @@ class FirewallStatus:
     error: Optional[str] = None
     duration_ms: float = 0.0
     status: str = ProtectionTelemetryStatus.UNKNOWN.value
+    collected_at: Optional[str] = None
+    evidence_level: str = TelemetryEvidenceLevel.UNAVAILABLE.value
+    confidence_score: float = 0.0
+    effective_state_verified: bool = False
+    raw_configuration: Optional[Dict[str, Any]] = None
+    conflict_detected: bool = False
+    conflict_details: Optional[str] = None
 
     @property
     def all_profiles_active(self) -> bool:
@@ -195,6 +237,15 @@ class FirewallStatus:
             return ProtectionTelemetryStatus.COLLECTION_ERROR.value
         if not self.available:
             return ProtectionTelemetryStatus.UNKNOWN.value
+        # If evidence is configuration-only, cannot confirm effective packet filtering policy
+        if self.evidence_level == TelemetryEvidenceLevel.CONFIGURATION_ONLY.value:
+            if self.domain_enabled is False and self.private_enabled is False and self.public_enabled is False:
+                return ProtectionTelemetryStatus.DISABLED.value
+            if self.domain_enabled is False or self.private_enabled is False or self.public_enabled is False:
+                return ProtectionTelemetryStatus.PARTIAL.value
+            # All local profiles configured enabled, but effective policy unverified:
+            return ProtectionTelemetryStatus.UNKNOWN.value
+
         if self.all_profiles_active:
             return ProtectionTelemetryStatus.ENABLED.value
         if self.domain_enabled is False and self.private_enabled is False and self.public_enabled is False:
@@ -217,6 +268,13 @@ class FirewallStatus:
             "source": self.source,
             "error": self.error,
             "duration_ms": self.duration_ms,
+            "collected_at": self.collected_at,
+            "evidence_level": self.evidence_level,
+            "confidence_score": self.confidence_score,
+            "effective_state_verified": self.effective_state_verified,
+            "raw_configuration": self.raw_configuration,
+            "conflict_detected": self.conflict_detected,
+            "conflict_details": self.conflict_details,
         }
 
 
@@ -295,6 +353,8 @@ class SecuritySnapshot:
     stale: bool = False
     timings_ms: Dict[str, float] = field(default_factory=dict)
     error: Optional[str] = None
+    evidence_level: str = TelemetryEvidenceLevel.UNAVAILABLE.value
+    evidence_confidence: float = 0.0
 
     @property
     def timestamp_utc(self) -> datetime:
@@ -328,4 +388,6 @@ class SecuritySnapshot:
             "stale": self.stale,
             "timings_ms": self.timings_ms,
             "error": self.error,
+            "evidence_level": self.evidence_level,
+            "evidence_confidence": self.evidence_confidence,
         }

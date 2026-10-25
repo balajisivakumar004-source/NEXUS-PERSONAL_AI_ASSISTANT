@@ -1,0 +1,31 @@
+{
+  "timestamp": "2026-10-25T08:08:10.211954+00:00",
+  "defender": {
+    "min_ms": 3301.73,
+    "median_ms": 3327.52,
+    "p95_ms": 4459.16,
+    "max_ms": 4459.16,
+    "avg_parent_cpu_ms": 12.5
+  },
+  "firewall": {
+    "min_ms": 5513.89,
+    "median_ms": 5758.88,
+    "p95_ms": 6395.48,
+    "max_ms": 6395.48,
+    "avg_parent_cpu_ms": 0.0
+  },
+  "concurrent_snapshot": {
+    "min_ms": 6159.45,
+    "median_ms": 7013.95,
+    "p95_ms": 338737.61,
+    "max_ms": 338737.61,
+    "avg_parent_cpu_ms": 31.25
+  },
+  "cached_hit": {
+    "min_ms": 0.04,
+    "median_ms": 0.05,
+    "p95_ms": 0.1,
+    "max_ms": 0.1,
+    "avg_parent_cpu_ms": 0.0
+  }
+}

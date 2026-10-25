@@ -7355,6 +7355,9 @@ def api_shield_status():
 
         data["active_threat_count"] = len([t for t in data["threats"] if t.get("status") in ("Active", "Detected")])
 
+        rate_limited = bool(snapshot.timings_ms.get("rate_limited", False))
+        data["rate_limited"] = rate_limited
+
         return jsonify({
 
             "success": True,
@@ -7362,6 +7365,8 @@ def api_shield_status():
             "status": snapshot.status,
 
             "cached": snapshot.cache_hit,
+
+            "rate_limited": rate_limited,
 
             "data": data,
 

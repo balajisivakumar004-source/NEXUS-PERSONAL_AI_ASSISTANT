@@ -14858,9 +14858,25 @@
 
             if (cacheIndicator) {
 
-                cacheIndicator.textContent = isCached ? '● Telemetry (Cached 10s)' : '● Telemetry Live';
+                if (snapshot.evidence_level === 'CONFIGURATION_ONLY') {
 
-                cacheIndicator.style.color = isCached ? 'var(--neon-cyan)' : 'var(--neon-emerald)';
+                    cacheIndicator.textContent = '● Registry Config (Unverified Effective State)';
+
+                    cacheIndicator.style.color = '#38bdf8';
+
+                } else if (isCached) {
+
+                    cacheIndicator.textContent = '● Cached Authoritative Telemetry';
+
+                    cacheIndicator.style.color = 'var(--neon-cyan)';
+
+                } else {
+
+                    cacheIndicator.textContent = '● Live Authoritative Telemetry';
+
+                    cacheIndicator.style.color = 'var(--neon-emerald)';
+
+                }
 
             }
 
@@ -14923,6 +14939,28 @@
                     defStatusBadge.textContent = isTimeout ? 'TIMEOUT / RETRYING' : 'TELEMETRY UNKNOWN';
 
                     defStatusBadge.style.color = 'var(--text-dim)';
+
+                } else if (def.evidence_level === 'CONFIGURATION_ONLY') {
+
+                    if (def.status === 'DISABLED') {
+
+                        defStatusBadge.textContent = 'DISABLED (CONFIG)';
+
+                        defStatusBadge.style.color = '#ef4444';
+
+                    } else if (def.status === 'PARTIAL') {
+
+                        defStatusBadge.textContent = 'PASSIVE / PARTIAL';
+
+                        defStatusBadge.style.color = '#f59e0b';
+
+                    } else {
+
+                        defStatusBadge.textContent = 'CONFIG ONLY (UNVERIFIED)';
+
+                        defStatusBadge.style.color = '#38bdf8';
+
+                    }
 
                 } else if (def.antivirus_enabled && def.real_time_protection_enabled) {
 
@@ -15017,6 +15055,28 @@
                     fwStatusBadge.textContent = isTimeout ? 'TIMEOUT / RETRYING' : 'TELEMETRY UNKNOWN';
 
                     fwStatusBadge.style.color = 'var(--text-dim)';
+
+                } else if (fw.evidence_level === 'CONFIGURATION_ONLY') {
+
+                    if (fw.status === 'DISABLED') {
+
+                        fwStatusBadge.textContent = 'DISABLED (CONFIG)';
+
+                        fwStatusBadge.style.color = '#ef4444';
+
+                    } else if (fw.status === 'PARTIAL') {
+
+                        fwStatusBadge.textContent = 'PARTIAL (CONFIG)';
+
+                        fwStatusBadge.style.color = '#f59e0b';
+
+                    } else {
+
+                        fwStatusBadge.textContent = 'LOCAL CONFIG (UNVERIFIED)';
+
+                        fwStatusBadge.style.color = '#38bdf8';
+
+                    }
 
                 } else if (allActive) {
 
