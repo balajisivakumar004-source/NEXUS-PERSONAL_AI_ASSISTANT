@@ -333,10 +333,8 @@ class BrainManager:
                 on_chunk=on_chunk
             )
             reply = research_result.get("reply", "").strip()
-            res_stat = research_result.get("status", "success")
-            if reply and res_stat not in ["quota_exceeded", "search_failed", "error"] and "Live web search is temporarily unavailable" not in reply:
+            if reply:
                 return reply
-            # Fall through to ModelRouter on search failure or quota exhaustion
 
         # 2. Intelligent Model Router Multi-Provider Selection & Failover
         from core.routing import model_router

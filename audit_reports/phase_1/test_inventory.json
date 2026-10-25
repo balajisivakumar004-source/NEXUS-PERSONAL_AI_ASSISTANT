@@ -109,12 +109,12 @@
     "test_class": "TestAuthoritativeAlternateSearch",
     "test_name": "test_01_tavily_432_zero_retries_failover",
     "line_number": 34,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_authoritative_alternate_search.TestAuthoritativeAlternateSearch.test_01_tavily_432_zero_retries_failover",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-010",
@@ -122,12 +122,12 @@
     "test_class": "TestAuthoritativeAlternateSearch",
     "test_name": "test_02_authoritative_source_priority",
     "line_number": 65,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_authoritative_alternate_search.TestAuthoritativeAlternateSearch.test_02_authoritative_source_priority",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-011",
@@ -135,12 +135,12 @@
     "test_class": "TestAuthoritativeAlternateSearch",
     "test_name": "test_03_query_refinement_officeholder",
     "line_number": 88,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_authoritative_alternate_search.TestAuthoritativeAlternateSearch.test_03_query_refinement_officeholder",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-012",
@@ -148,12 +148,12 @@
     "test_class": "TestAuthoritativeAlternateSearch",
     "test_name": "test_04_negative_test_search_engine_only_returns_search_unavailable",
     "line_number": 113,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_authoritative_alternate_search.TestAuthoritativeAlternateSearch.test_04_negative_test_search_engine_only_returns_search_unavailable",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-013",
@@ -161,12 +161,12 @@
     "test_class": "TestAuthoritativeAlternateSearch",
     "test_name": "test_05_e2e_authoritative_synthesis_single_llm_call",
     "line_number": 136,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_authoritative_alternate_search.TestAuthoritativeAlternateSearch.test_05_e2e_authoritative_synthesis_single_llm_call",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-014",
@@ -278,12 +278,12 @@
     "test_class": "TestBrowserUIChatLifecycle",
     "test_name": "test_lifecycle_stub",
     "line_number": 4,
-    "git_checkpoint": "5de10df",
-    "status": "SUPERSEDED",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_browser_ui_chat_lifecycle.TestBrowserUIChatLifecycle.test_lifecycle_stub",
-    "skip_reason": "Historical Phase 1.6 static DOM test superseded by Playwright test_browser_smoke.py",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-023",
@@ -824,12 +824,12 @@
     "test_class": "TestCurrentInfoFreshness",
     "test_name": "test_query_optimizer_freshness_classification",
     "line_number": 19,
-    "git_checkpoint": "5de10df",
-    "status": "EXTERNAL_API_DEPENDENT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_current_info_freshness.TestCurrentInfoFreshness.test_query_optimizer_freshness_classification",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: requires live Serper API query response",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-065",
@@ -837,12 +837,12 @@
     "test_class": "TestCurrentInfoFreshness",
     "test_name": "test_freshness_wins_over_conversation_memory",
     "line_number": 52,
-    "git_checkpoint": "5de10df",
-    "status": "EXTERNAL_API_DEPENDENT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_current_info_freshness.TestCurrentInfoFreshness.test_freshness_wins_over_conversation_memory",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: requires live Serper API query response",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-066",
@@ -850,12 +850,12 @@
     "test_class": "TestCurrentInfoFreshness",
     "test_name": "test_search_outage_does_not_guess_or_use_stale_memory",
     "line_number": 118,
-    "git_checkpoint": "5de10df",
-    "status": "EXTERNAL_API_DEPENDENT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_current_info_freshness.TestCurrentInfoFreshness.test_search_outage_does_not_guess_or_use_stale_memory",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: requires live Serper API query response",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-067",
@@ -863,12 +863,12 @@
     "test_class": "TestCurrentInfoFreshness",
     "test_name": "test_general_knowledge_uses_chat_pipeline",
     "line_number": 149,
-    "git_checkpoint": "5de10df",
-    "status": "EXTERNAL_API_DEPENDENT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_current_info_freshness.TestCurrentInfoFreshness.test_general_knowledge_uses_chat_pipeline",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: requires live Serper API query response",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-068",
@@ -876,12 +876,12 @@
     "test_class": "TestFinalSearchAcceptance",
     "test_name": "test_phase1_normal_success",
     "line_number": 65,
-    "git_checkpoint": "5de10df",
-    "status": "EXTERNAL_API_DEPENDENT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_final_search_acceptance.TestFinalSearchAcceptance.test_phase1_normal_success",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: requires live network/external search provider API keys",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-069",
@@ -889,12 +889,12 @@
     "test_class": "TestFinalSearchAcceptance",
     "test_name": "test_phase2_tavily_http_432",
     "line_number": 102,
-    "git_checkpoint": "5de10df",
-    "status": "EXTERNAL_API_DEPENDENT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_final_search_acceptance.TestFinalSearchAcceptance.test_phase2_tavily_http_432",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: requires live network/external search provider API keys",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-070",
@@ -902,12 +902,12 @@
     "test_class": "TestFinalSearchAcceptance",
     "test_name": "test_phase3_rapid_duplicate",
     "line_number": 123,
-    "git_checkpoint": "5de10df",
-    "status": "EXTERNAL_API_DEPENDENT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_final_search_acceptance.TestFinalSearchAcceptance.test_phase3_rapid_duplicate",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: requires live network/external search provider API keys",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-071",
@@ -915,12 +915,12 @@
     "test_class": "TestFinalSearchAcceptance",
     "test_name": "test_phase4_legitimate_repeat",
     "line_number": 155,
-    "git_checkpoint": "5de10df",
-    "status": "EXTERNAL_API_DEPENDENT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_final_search_acceptance.TestFinalSearchAcceptance.test_phase4_legitimate_repeat",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: requires live network/external search provider API keys",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-072",
@@ -928,12 +928,12 @@
     "test_class": "TestFinalSearchAcceptance",
     "test_name": "test_phase5_gemini_failure_and_fallback",
     "line_number": 193,
-    "git_checkpoint": "5de10df",
-    "status": "EXTERNAL_API_DEPENDENT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_final_search_acceptance.TestFinalSearchAcceptance.test_phase5_gemini_failure_and_fallback",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: requires live network/external search provider API keys",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-073",
@@ -941,12 +941,12 @@
     "test_class": "TestFinalSearchAcceptance",
     "test_name": "test_phase6_tavily_transient_failure",
     "line_number": 226,
-    "git_checkpoint": "5de10df",
-    "status": "EXTERNAL_API_DEPENDENT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_final_search_acceptance.TestFinalSearchAcceptance.test_phase6_tavily_transient_failure",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: requires live network/external search provider API keys",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-074",
@@ -954,12 +954,12 @@
     "test_class": "TestFinalSearchAcceptance",
     "test_name": "test_phase7_tavily_non_retryable_failure",
     "line_number": 242,
-    "git_checkpoint": "5de10df",
-    "status": "EXTERNAL_API_DEPENDENT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_final_search_acceptance.TestFinalSearchAcceptance.test_phase7_tavily_non_retryable_failure",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: requires live network/external search provider API keys",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-075",
@@ -967,12 +967,12 @@
     "test_class": "TestFinalSearchAcceptance",
     "test_name": "test_phase8_http_432_repeat",
     "line_number": 258,
-    "git_checkpoint": "5de10df",
-    "status": "EXTERNAL_API_DEPENDENT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_final_search_acceptance.TestFinalSearchAcceptance.test_phase8_http_432_repeat",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: requires live network/external search provider API keys",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-076",
@@ -980,12 +980,12 @@
     "test_class": "TestFinalSearchAcceptance",
     "test_name": "test_phase9_history_reconciliation",
     "line_number": 266,
-    "git_checkpoint": "5de10df",
-    "status": "EXTERNAL_API_DEPENDENT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_final_search_acceptance.TestFinalSearchAcceptance.test_phase9_history_reconciliation",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: requires live network/external search provider API keys",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-077",
@@ -993,12 +993,12 @@
     "test_class": "TestFinalSearchAcceptance",
     "test_name": "test_phase10_streaming_lifecycle",
     "line_number": 278,
-    "git_checkpoint": "5de10df",
-    "status": "EXTERNAL_API_DEPENDENT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_final_search_acceptance.TestFinalSearchAcceptance.test_phase10_streaming_lifecycle",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: requires live network/external search provider API keys",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-078",
@@ -1825,12 +1825,12 @@
     "test_class": "TestSearchProviderFailover",
     "test_name": "test_a_tavily_success",
     "line_number": 66,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_search_provider_failover.TestSearchProviderFailover.test_a_tavily_success",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-142",
@@ -1838,12 +1838,12 @@
     "test_class": "TestSearchProviderFailover",
     "test_name": "test_b_tavily_http_432_failover",
     "line_number": 105,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_search_provider_failover.TestSearchProviderFailover.test_b_tavily_http_432_failover",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-143",
@@ -1851,12 +1851,12 @@
     "test_class": "TestSearchProviderFailover",
     "test_name": "test_c_tavily_http_500_retry_and_failover",
     "line_number": 155,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_search_provider_failover.TestSearchProviderFailover.test_c_tavily_http_500_retry_and_failover",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-144",
@@ -1864,12 +1864,12 @@
     "test_class": "TestSearchProviderFailover",
     "test_name": "test_d_tavily_timeout_retry_and_failover",
     "line_number": 199,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_search_provider_failover.TestSearchProviderFailover.test_d_tavily_timeout_retry_and_failover",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-145",
@@ -1877,12 +1877,12 @@
     "test_class": "TestSearchProviderFailover",
     "test_name": "test_e_tavily_http_401_zero_retry_failover",
     "line_number": 236,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_search_provider_failover.TestSearchProviderFailover.test_e_tavily_http_401_zero_retry_failover",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-146",
@@ -1890,12 +1890,12 @@
     "test_class": "TestSearchProviderFailover",
     "test_name": "test_f_alternate_provider_failure_chains_to_tertiary",
     "line_number": 278,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_search_provider_failover.TestSearchProviderFailover.test_f_alternate_provider_failure_chains_to_tertiary",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-147",
@@ -1903,12 +1903,12 @@
     "test_class": "TestSearchProviderFailover",
     "test_name": "test_g_all_providers_fail_blocks_gemini",
     "line_number": 328,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_search_provider_failover.TestSearchProviderFailover.test_g_all_providers_fail_blocks_gemini",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-148",
@@ -1916,12 +1916,12 @@
     "test_class": "TestSearchProviderFailover",
     "test_name": "test_h_rapid_duplicate_submit",
     "line_number": 353,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_search_provider_failover.TestSearchProviderFailover.test_h_rapid_duplicate_submit",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-149",
@@ -1929,12 +1929,12 @@
     "test_class": "TestSearchProviderFailover",
     "test_name": "test_i_concurrent_search_requests",
     "line_number": 402,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_search_provider_failover.TestSearchProviderFailover.test_i_concurrent_search_requests",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-150",
@@ -1942,12 +1942,12 @@
     "test_class": "TestSearchProviderFailover",
     "test_name": "test_j_current_information_grounding_and_citations",
     "line_number": 437,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_search_provider_failover.TestSearchProviderFailover.test_j_current_information_grounding_and_citations",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-151",
@@ -1955,12 +1955,12 @@
     "test_class": "TestSearchProviderFailover",
     "test_name": "test_k_health_check_accuracy_and_metrics",
     "line_number": 478,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_search_provider_failover.TestSearchProviderFailover.test_k_health_check_accuracy_and_metrics",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-152",
@@ -1968,12 +1968,12 @@
     "test_class": "TestSearchProviderFailover",
     "test_name": "test_l_20_uncached_search_queries_acceptance",
     "line_number": 519,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_search_provider_failover.TestSearchProviderFailover.test_l_20_uncached_search_queries_acceptance",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-153",
@@ -1981,12 +1981,12 @@
     "test_class": "TestSearchProviderFailover",
     "test_name": "test_m_browser_endpoint_tavily_432_failover_success",
     "line_number": 611,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_search_provider_failover.TestSearchProviderFailover.test_m_browser_endpoint_tavily_432_failover_success",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-154",
@@ -1994,12 +1994,12 @@
     "test_class": "TestSearchProviderFailover",
     "test_name": "test_n_browser_endpoint_complete_search_failure",
     "line_number": 672,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_search_provider_failover.TestSearchProviderFailover.test_n_browser_endpoint_complete_search_failure",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-155",
@@ -2007,12 +2007,12 @@
     "test_class": "TestSearchProviderFailover",
     "test_name": "test_o_browser_endpoint_tavily_updates_sanitization",
     "line_number": 709,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_search_provider_failover.TestSearchProviderFailover.test_o_browser_endpoint_tavily_updates_sanitization",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-156",
@@ -2020,12 +2020,12 @@
     "test_class": "TestSearchQualityLatencyHardening",
     "test_name": "test_01_tavily_432_to_duckduckgo_failover",
     "line_number": 35,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_search_quality_latency_hardening.TestSearchQualityLatencyHardening.test_01_tavily_432_to_duckduckgo_failover",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-157",
@@ -2033,12 +2033,12 @@
     "test_class": "TestSearchQualityLatencyHardening",
     "test_name": "test_02_duckduckgo_destination_url_extraction",
     "line_number": 72,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_search_quality_latency_hardening.TestSearchQualityLatencyHardening.test_02_duckduckgo_destination_url_extraction",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-158",
@@ -2046,12 +2046,12 @@
     "test_class": "TestSearchQualityLatencyHardening",
     "test_name": "test_03_search_engine_url_rejection",
     "line_number": 94,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_search_quality_latency_hardening.TestSearchQualityLatencyHardening.test_03_search_engine_url_rejection",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-159",
@@ -2059,12 +2059,12 @@
     "test_class": "TestSearchQualityLatencyHardening",
     "test_name": "test_04_generic_category_page_rejection",
     "line_number": 130,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_search_quality_latency_hardening.TestSearchQualityLatencyHardening.test_04_generic_category_page_rejection",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-160",
@@ -2072,12 +2072,12 @@
     "test_class": "TestSearchQualityLatencyHardening",
     "test_name": "test_05_relevant_source_filtering",
     "line_number": 151,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_search_quality_latency_hardening.TestSearchQualityLatencyHardening.test_05_relevant_source_filtering",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-161",
@@ -2085,12 +2085,12 @@
     "test_class": "TestSearchQualityLatencyHardening",
     "test_name": "test_06_official_source_preference",
     "line_number": 173,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_search_quality_latency_hardening.TestSearchQualityLatencyHardening.test_06_official_source_preference",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-162",
@@ -2098,12 +2098,12 @@
     "test_class": "TestSearchQualityLatencyHardening",
     "test_name": "test_07_evidence_quality_gate",
     "line_number": 198,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_search_quality_latency_hardening.TestSearchQualityLatencyHardening.test_07_evidence_quality_gate",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-163",
@@ -2111,12 +2111,12 @@
     "test_class": "TestSearchQualityLatencyHardening",
     "test_name": "test_08_gemini_single_call_guarantee",
     "line_number": 217,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_search_quality_latency_hardening.TestSearchQualityLatencyHardening.test_08_gemini_single_call_guarantee",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-164",
@@ -2124,12 +2124,12 @@
     "test_class": "TestSearchQualityLatencyHardening",
     "test_name": "test_09_gemini_latency_instrumentation",
     "line_number": 248,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_search_quality_latency_hardening.TestSearchQualityLatencyHardening.test_09_gemini_latency_instrumentation",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-165",
@@ -2137,12 +2137,12 @@
     "test_class": "TestSearchQualityLatencyHardening",
     "test_name": "test_10_citation_source_integrity",
     "line_number": 273,
-    "git_checkpoint": "5de10df",
-    "status": "LEGACY_DEFECT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_search_quality_latency_hardening.TestSearchQualityLatencyHardening.test_10_citation_source_integrity",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: outdated SearchProviderRouter constructor kwargs",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-166",
@@ -2566,12 +2566,12 @@
     "test_class": "TestTavilyQuotaHandling",
     "test_name": "test_failure_classifier_432",
     "line_number": 41,
-    "git_checkpoint": "5de10df",
-    "status": "EXTERNAL_API_DEPENDENT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_tavily_quota_handling.TestTavilyQuotaHandling.test_failure_classifier_432",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: requires live Tavily API quota",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-199",
@@ -2579,12 +2579,12 @@
     "test_class": "TestTavilyQuotaHandling",
     "test_name": "test_tavily_search_http_432_zero_retries",
     "line_number": 50,
-    "git_checkpoint": "5de10df",
-    "status": "EXTERNAL_API_DEPENDENT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_tavily_quota_handling.TestTavilyQuotaHandling.test_tavily_search_http_432_zero_retries",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: requires live Tavily API quota",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-200",
@@ -2592,12 +2592,12 @@
     "test_class": "TestTavilyQuotaHandling",
     "test_name": "test_fast_research_engine_blocks_gemini_on_quota",
     "line_number": 67,
-    "git_checkpoint": "5de10df",
-    "status": "EXTERNAL_API_DEPENDENT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_tavily_quota_handling.TestTavilyQuotaHandling.test_fast_research_engine_blocks_gemini_on_quota",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: requires live Tavily API quota",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-201",
@@ -2605,12 +2605,12 @@
     "test_class": "TestTavilyQuotaHandling",
     "test_name": "test_alternate_search_provider_failover",
     "line_number": 91,
-    "git_checkpoint": "5de10df",
-    "status": "EXTERNAL_API_DEPENDENT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_tavily_quota_handling.TestTavilyQuotaHandling.test_alternate_search_provider_failover",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: requires live Tavily API quota",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-202",
@@ -2618,12 +2618,12 @@
     "test_class": "TestTavilyQuotaHandling",
     "test_name": "test_exact_three_request_sequence",
     "line_number": 138,
-    "git_checkpoint": "5de10df",
-    "status": "EXTERNAL_API_DEPENDENT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_tavily_quota_handling.TestTavilyQuotaHandling.test_exact_three_request_sequence",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: requires live Tavily API quota",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-203",
@@ -2631,12 +2631,12 @@
     "test_class": "TestTavilyQuotaHandling",
     "test_name": "test_api_checker_tavily_health_degraded_on_quota",
     "line_number": 235,
-    "git_checkpoint": "5de10df",
-    "status": "EXTERNAL_API_DEPENDENT",
+    "git_checkpoint": "current",
+    "status": "PASS",
     "execution_command": "python -m unittest tests.test_tavily_quota_handling.TestTavilyQuotaHandling.test_api_checker_tavily_health_degraded_on_quota",
-    "skip_reason": "Legacy Sub-Phase 1.6 test: requires live Tavily API quota",
-    "actually_executed": false,
-    "environment": "legacy_or_external"
+    "skip_reason": null,
+    "actually_executed": true,
+    "environment": "isolated_sandbox"
   },
   {
     "test_id": "NEXUS-TID-204",

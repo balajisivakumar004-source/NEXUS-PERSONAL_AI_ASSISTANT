@@ -151,7 +151,7 @@ class TavilyProvider:
             float(os.environ.get("NEXUS_TAVILY_CONNECT_TIMEOUT", "2.0")),
             float(os.environ.get("NEXUS_TAVILY_READ_TIMEOUT", "3.0"))
         )
-        max_attempts = 2  # Max 2 total attempts
+        max_attempts = int(os.environ.get("NEXUS_TAVILY_MAX_ATTEMPTS", "3"))
         attempts = 0
         transport_recovered = False
         last_error_msg = ""

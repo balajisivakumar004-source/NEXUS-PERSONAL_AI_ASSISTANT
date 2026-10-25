@@ -15,6 +15,7 @@ and explainability across:
 
 import json
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 import subprocess
 
@@ -54,7 +55,7 @@ class TestShieldStatusAccuracy(unittest.TestCase):
             "IsTamperProtected": True,
             "AMEngineVersion": "1.1.26090.9",
             "AntivirusSignatureVersion": "1.461.145.0",
-            "AntivirusSignatureLastUpdated": "2026-10-22T00:00:00Z",
+            "AntivirusSignatureLastUpdated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
         def_status = def_monitor.collect(mock_output=mock_def)
         self.assertTrue(def_status.available)

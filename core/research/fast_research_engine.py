@@ -68,7 +68,7 @@ class FastResearchEngine:
         # 3. Web Search Execution via Search Provider Router
         t0 = time.perf_counter()
         raw_results = []
-        single_res = self.provider_manager.search_web(optimized_query, max_results=max_sources) if hasattr(self.provider_manager, "search_web") else self.provider_manager.tavily.search_web(optimized_query, max_results=max_sources)
+        single_res = self.provider_manager.search_web(optimized_query, max_results=max_sources, bypass_cache=bypass_cache) if hasattr(self.provider_manager, "search_web") else self.provider_manager.tavily.search_web(optimized_query, max_results=max_sources)
         if single_res.get("success") and single_res.get("results"):
             raw_results.extend(single_res["results"])
 
@@ -82,6 +82,10 @@ class FastResearchEngine:
                 search_stat = "QUOTA_EXCEEDED"
                 error_cat = "quota_exceeded"
                 err_msg = single_res.get("error") or "Live web search is temporarily unavailable because the search provider usage limit has been reached."
+            elif search_stat == "SEARCH_EMPTY":
+                search_stat = "SEARCH_EMPTY"
+                error_cat = "search_empty"
+                err_msg = "Live web search is temporarily unavailable. No verified real-time sources were found for that query."
             else:
                 err_msg = single_res.get("error") or "Live web search is temporarily unavailable. Please try again later."
             return {
@@ -119,7 +123,7 @@ class FastResearchEngine:
             clean_q = user_question.strip('? ')
             refine_query = f"current {clean_q}"
 
-            refine_res = self.provider_manager.search_web(refine_query, max_results=max_sources) if hasattr(self.provider_manager, "search_web") else self.provider_manager.tavily.search_web(refine_query, max_results=max_sources)
+            refine_res = self.provider_manager.search_web(refine_query, max_results=max_sources, bypass_cache=bypass_cache) if hasattr(self.provider_manager, "search_web") else self.provider_manager.tavily.search_web(refine_query, max_results=max_sources)
             if refine_res.get("success") and refine_res.get("results"):
                 refined_sources = SourceQualityScorer.score_and_filter(refine_res["results"], refine_query)
                 if refined_sources:
@@ -136,7 +140,7 @@ class FastResearchEngine:
                 "status": "SEARCH_EMPTY",
                 "status_code": 200,
                 "error_category": "search_empty",
-                "error": "Live web search is temporarily unavailable. Please try again later.",
+                "error": "Live web search is temporarily unavailable. No verified real-time sources were found for that query.",
                 "sources": [],
                 "from_cache": False,
                 "cache_status": "MISS",
@@ -308,10 +312,22 @@ class FastResearchEngine:
 
             if not search_pack.get("success") or not search_pack.get("sources"):
                 is_quota = (search_pack.get("status") == "QUOTA_EXCEEDED" or search_pack.get("status_code") == 432 or search_pack.get("error_category") == "quota_exceeded")
-                reply_text = search_pack.get("error") or ("Live web search is temporarily unavailable because the search provider usage limit has been reached." if is_quota else "Live web search is temporarily unavailable. Please try again later.")
-                stage_name = "search_quota_exceeded" if is_quota else "search_unavailable_fallback"
-                status_name = "quota_exceeded" if is_quota else "completed_ungrounded_prevention"
-                category_name = "quota_exceeded" if is_quota else "search_failure"
+                is_empty = (search_pack.get("status") == "SEARCH_EMPTY" or search_pack.get("error_category") == "search_empty")
+                if is_quota:
+                    reply_text = search_pack.get("error") or "Live web search is temporarily unavailable because the search provider usage limit has been reached."
+                    stage_name = "search_quota_exceeded"
+                    status_name = "quota_exceeded"
+                    category_name = "quota_exceeded"
+                elif is_empty:
+                    reply_text = search_pack.get("error") or "Live web search is temporarily unavailable. No verified real-time sources were found for that query."
+                    stage_name = "search_empty_results"
+                    status_name = "empty_search"
+                    category_name = "search_empty"
+                else:
+                    reply_text = search_pack.get("error") or "Live web search is temporarily unavailable. Please try again later."
+                    stage_name = "search_unavailable_fallback"
+                    status_name = "completed_ungrounded_prevention"
+                    category_name = "search_failure"
 
                 total_err_ms = round((time.perf_counter() - t_req_start) * 1000, 2)
                 trace.total_ms = total_err_ms

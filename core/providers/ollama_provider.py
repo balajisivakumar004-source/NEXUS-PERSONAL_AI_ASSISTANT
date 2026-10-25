@@ -1,8 +1,6 @@
 import os
 import json
 import time
-import urllib.request
-import urllib.error
 from typing import Dict, Any, Optional, List, Callable
 from core.providers.base import BaseLLMProvider
 
@@ -27,12 +25,33 @@ class OllamaProvider(BaseLLMProvider):
         self.last_success_time: Optional[float] = None
         self.last_error: Optional[str] = None
         self.is_online_cached: bool = False
+        self._session = None
 
     @property
     def base_url(self) -> str:
         return f"http://{self.host}:{self.port}"
 
+    def _get_session(self):
+        if self._session is None:
+            import requests
+            from requests.adapters import HTTPAdapter
+            session = requests.Session()
+            adapter = HTTPAdapter(pool_connections=5, pool_maxsize=5)
+            session.mount("http://", adapter)
+            session.mount("https://", adapter)
+            self._session = session
+        return self._session
+
+    def _reset_session(self):
+        if self._session is not None:
+            try:
+                self._session.close()
+            except Exception:
+                pass
+            self._session = None
+
     def reload_config(self, host: Optional[str] = None, port: Optional[int] = None, model: Optional[str] = None):
+        self._reset_session()
         if host is not None:
             self.host = host.strip()
         else:
@@ -50,10 +69,10 @@ class OllamaProvider(BaseLLMProvider):
 
     def is_available(self) -> bool:
         try:
-            req = urllib.request.Request(f"{self.base_url}/", method="GET")
-            with urllib.request.urlopen(req, timeout=1.5) as res:
-                self.is_online_cached = (res.status == 200)
-                return self.is_online_cached
+            session = self._get_session()
+            res = session.get(f"{self.base_url}/", timeout=1.5)
+            self.is_online_cached = (res.status_code == 200)
+            return self.is_online_cached
         except Exception:
             self.is_online_cached = False
             return False
@@ -111,17 +130,18 @@ class OllamaProvider(BaseLLMProvider):
             }
         }
 
-        data_bytes = json.dumps(payload).encode("utf-8")
         url = f"{self.base_url}/api/chat"
         start_time = time.time()
 
         try:
             req_timeout = float(os.environ.get("NEXUS_OLLAMA_TIMEOUT", "6.0"))
-            req = urllib.request.Request(url, data=data_bytes, headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=req_timeout) as res:
-                body = json.loads(res.read().decode("utf-8"))
+            session = self._get_session()
+            res = session.post(url, json=payload, headers={"Content-Type": "application/json"}, timeout=req_timeout)
+            if res.status_code == 200:
+                body = res.json()
                 from core.providers.base import clean_ai_response_text
-                text = clean_ai_response_text(text)
+                raw_text = body.get("message", {}).get("content", "") or body.get("response", "")
+                text = clean_ai_response_text(raw_text)
                 if on_chunk and text:
                     on_chunk(text)
                 elapsed_ms = round((time.time() - start_time) * 1000, 2)
@@ -130,9 +150,9 @@ class OllamaProvider(BaseLLMProvider):
                 self.last_error = None
                 self.is_online_cached = True
                 return text.strip()
-        except urllib.error.HTTPError as e:
-            self.last_error = f"Ollama HTTP {e.code}: {e.reason}"
-            return f"Ollama engine error: {self.last_error}"
+            else:
+                self.last_error = f"Ollama HTTP {res.status_code}: {res.text}"
+                return f"Ollama engine error: {self.last_error}"
         except Exception as e:
             self.last_error = str(e)
             self.is_online_cached = False
@@ -141,22 +161,34 @@ class OllamaProvider(BaseLLMProvider):
     def health_check(self) -> Dict[str, Any]:
         start = time.time()
         try:
-            req = urllib.request.Request(f"{self.base_url}/", method="GET")
-            with urllib.request.urlopen(req, timeout=2) as res:
-                latency = round((time.time() - start) * 1000, 2)
-                if res.status == 200:
-                    self.last_latency_ms = latency
-                    self.last_success_time = time.time()
-                    self.is_online_cached = True
-                    return {
-                        "provider": "Ollama",
-                        "status": "HEALTHY",
-                        "endpoint": self.base_url,
-                        "model": self.get_model(),
-                        "latency_ms": latency,
-                        "last_successful_request": time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(self.last_success_time)),
-                        "last_error": None
-                    }
+            session = self._get_session()
+            res = session.get(f"{self.base_url}/", timeout=2)
+            latency = round((time.time() - start) * 1000, 2)
+            if res.status_code == 200:
+                self.last_latency_ms = latency
+                self.last_success_time = time.time()
+                self.is_online_cached = True
+                return {
+                    "provider": "Ollama",
+                    "status": "HEALTHY",
+                    "endpoint": self.base_url,
+                    "model": self.get_model(),
+                    "latency_ms": latency,
+                    "last_successful_request": time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(self.last_success_time)),
+                    "last_error": None
+                }
+            else:
+                self.is_online_cached = False
+                self.last_error = f"HTTP {res.status_code}"
+                return {
+                    "provider": "Ollama",
+                    "status": "OFFLINE",
+                    "endpoint": self.base_url,
+                    "model": self.get_model(),
+                    "latency_ms": latency,
+                    "last_successful_request": time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(self.last_success_time)) if self.last_success_time else None,
+                    "last_error": self.last_error
+                }
         except Exception as e:
             self.is_online_cached = False
             self.last_error = str(e)

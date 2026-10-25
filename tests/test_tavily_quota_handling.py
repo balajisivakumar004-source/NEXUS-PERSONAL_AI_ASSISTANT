@@ -21,22 +21,54 @@ class TestTavilyQuotaHandling(unittest.TestCase):
     def setUpClass(cls):
         import tempfile
         cls.temp_dir = tempfile.mkdtemp()
+        cls.auth_dir = os.path.join(cls.temp_dir, 'auth')
+        os.makedirs(cls.auth_dir, exist_ok=True)
+        cls.mem_file = os.path.join(cls.temp_dir, 'nexus_memory.json')
+        cls.shield_dir = os.path.join(cls.temp_dir, 'shield')
+        os.makedirs(cls.shield_dir, exist_ok=True)
         cls.test_conv_file = os.path.join(cls.temp_dir, 'conversations.json')
         with open(cls.test_conv_file, 'w', encoding='utf-8') as f:
             f.write("{}")
         os.environ['NEXUS_TEST_MODE'] = '1'
+        os.environ['NEXUS_AUTH_DIR'] = cls.auth_dir
+        os.environ['NEXUS_MEMORY_FILE'] = cls.mem_file
+        os.environ['NEXUS_SHIELD_DIR'] = cls.shield_dir
         os.environ['NEXUS_CONVERSATIONS_FILE'] = cls.test_conv_file
+        from core.auth.decorators import reset_auth_singletons
+        from pathlib import Path
+        reset_auth_singletons(Path(cls.auth_dir))
 
     @classmethod
     def tearDownClass(cls):
         import shutil
         os.environ.pop('NEXUS_TEST_MODE', None)
         os.environ.pop('NEXUS_CONVERSATIONS_FILE', None)
+        os.environ.pop('NEXUS_AUTH_DIR', None)
+        os.environ.pop('NEXUS_MEMORY_FILE', None)
+        os.environ.pop('NEXUS_SHIELD_DIR', None)
         shutil.rmtree(cls.temp_dir, ignore_errors=True)
 
     def setUp(self):
         self.tavily = TavilyProvider(api_key='tvly-mock-test-key-12345678')
         self.engine = FastResearchEngine()
+        self._orig_nvidia_avail = provider_manager.nvidia.is_available
+        provider_manager.nvidia.is_available = lambda: False
+        router = provider_manager.search_router
+        self._orig_router_state = (router.brave, router.serper, router.duckduckgo, router.searxng)
+        router.brave = None
+        router.serper = None
+        router.duckduckgo = None
+        router.searxng = None
+        try:
+            self.engine.cache.clear()
+            provider_manager.search_router.cache.clear()
+        except Exception:
+            pass
+
+    def tearDown(self):
+        provider_manager.nvidia.is_available = self._orig_nvidia_avail
+        router = provider_manager.search_router
+        router.brave, router.serper, router.duckduckgo, router.searxng = self._orig_router_state
 
     def test_failure_classifier_432(self):
         err_type, retryable, reason = FailureClassifier.classify('Quota limit', status_code=432)
@@ -110,6 +142,8 @@ class TestTavilyQuotaHandling(unittest.TestCase):
         mock_tavily_response.text = json.dumps({'detail': {'error': 'Usage limit exceeded'}})
 
         provider_manager.alternate_search = mock_alt_provider
+        provider_manager.search_router.alternate_search = mock_alt_provider
+        provider_manager.search_router.alternate_provider = mock_alt_provider
 
         try:
             with patch.object(requests.Session, 'post', return_value=mock_tavily_response):
@@ -134,6 +168,8 @@ class TestTavilyQuotaHandling(unittest.TestCase):
                     self.assertIn('M. K. Stalin', res.get('reply'))
         finally:
             provider_manager.alternate_search = None
+            provider_manager.search_router.alternate_search = None
+            provider_manager.search_router.alternate_provider = None
 
     def test_exact_three_request_sequence(self):
         """

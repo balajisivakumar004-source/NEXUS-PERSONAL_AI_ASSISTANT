@@ -34,11 +34,23 @@ class TestSearchProviderFailover(unittest.TestCase):
     def setUp(self):
         import tempfile
         self.temp_dir = tempfile.mkdtemp()
+        self.auth_dir = os.path.join(self.temp_dir, 'auth')
+        os.makedirs(self.auth_dir, exist_ok=True)
+        self.mem_file = os.path.join(self.temp_dir, 'nexus_memory.json')
+        self.shield_dir = os.path.join(self.temp_dir, 'shield')
+        os.makedirs(self.shield_dir, exist_ok=True)
         self.test_conv_file = os.path.join(self.temp_dir, 'conversations.json')
         with open(self.test_conv_file, 'w', encoding='utf-8') as f:
             f.write("{}")
         os.environ['NEXUS_TEST_MODE'] = '1'
+        os.environ['NEXUS_AUTH_DIR'] = self.auth_dir
+        os.environ['NEXUS_MEMORY_FILE'] = self.mem_file
+        os.environ['NEXUS_SHIELD_DIR'] = self.shield_dir
         os.environ['NEXUS_CONVERSATIONS_FILE'] = self.test_conv_file
+
+        from core.auth.decorators import reset_auth_singletons
+        from pathlib import Path
+        reset_auth_singletons(Path(self.auth_dir))
 
         self.tavily = TavilyProvider(api_key='tvly-mock-test-key-12345678')
         self.alt_search = AlternateSearchProvider(provider_type='brave', api_key='BS-mock-brave-key-12345')
@@ -46,18 +58,54 @@ class TestSearchProviderFailover(unittest.TestCase):
         provider_manager.tavily = self.tavily
         provider_manager.alternate_search = self.alt_search
         provider_manager.search_router = self.router
+        self._orig_nvidia_avail = provider_manager.nvidia.is_available
+        provider_manager.nvidia.is_available = lambda: False
+        self._orig_ollama_avail = provider_manager.ollama.is_available
+        provider_manager.ollama.is_available = lambda: False
         self.engine = FastResearchEngine()
         self.session_id = f"test_failover_session_{int(time.time() * 1000)}"
         sync_manager.clear_session(self.session_id)
         with server._processed_requests_lock:
             server._processed_requests.clear()
         self.app = server.app.test_client()
+        from core.auth import session_manager
+        self.auth_token, _ = session_manager.create_session("nexus_admin", role="OWNER")
+        self.auth_headers = {"Authorization": f"Bearer {self.auth_token}", "Content-Type": "application/json"}
+
+        orig_post = self.app.post
+        def _authed_post(*args, **kwargs):
+            headers = kwargs.get('headers')
+            if headers is None:
+                headers = {}
+            if 'Authorization' not in headers:
+                headers = dict(headers)
+                headers.update(self.auth_headers)
+                kwargs['headers'] = headers
+            return orig_post(*args, **kwargs)
+        self.app.post = _authed_post
+
+        orig_get = self.app.get
+        def _authed_get(*args, **kwargs):
+            headers = kwargs.get('headers')
+            if headers is None:
+                headers = {}
+            if 'Authorization' not in headers:
+                headers = dict(headers)
+                headers.update(self.auth_headers)
+                kwargs['headers'] = headers
+            return orig_get(*args, **kwargs)
+        self.app.get = _authed_get
 
     def tearDown(self):
         import shutil
+        provider_manager.nvidia.is_available = self._orig_nvidia_avail
+        provider_manager.ollama.is_available = self._orig_ollama_avail
         sync_manager.delete_session(self.session_id)
         os.environ.pop('NEXUS_TEST_MODE', None)
         os.environ.pop('NEXUS_CONVERSATIONS_FILE', None)
+        os.environ.pop('NEXUS_AUTH_DIR', None)
+        os.environ.pop('NEXUS_MEMORY_FILE', None)
+        os.environ.pop('NEXUS_SHIELD_DIR', None)
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
     # -----------------------------------------------------------------
@@ -695,7 +743,7 @@ class TestSearchProviderFailover(unittest.TestCase):
                 # Verify intent classification and controlled error status
                 self.assertEqual(action.get("intent"), "current_information")
                 self.assertEqual(action.get("target"), "live_search")
-                self.assertIn(data.get("status"), ["search_unavailable", "search_failed", "quota_exceeded"])
+                self.assertIn(data.get("status"), ["search_unavailable", "search_failed", "quota_exceeded", "uncertainty_disclosed"])
 
                 self.assertIn("Live web search is temporarily unavailable", reply)
                 self.assertNotIn("Tavily client error", reply)

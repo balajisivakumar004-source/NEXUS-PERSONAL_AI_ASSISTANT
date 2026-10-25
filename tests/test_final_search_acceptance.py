@@ -34,11 +34,23 @@ class TestFinalSearchAcceptance(unittest.TestCase):
     def setUp(self):
         import tempfile
         self.temp_dir = tempfile.mkdtemp()
+        self.auth_dir = os.path.join(self.temp_dir, 'auth')
+        os.makedirs(self.auth_dir, exist_ok=True)
+        self.mem_file = os.path.join(self.temp_dir, 'nexus_memory.json')
+        self.shield_dir = os.path.join(self.temp_dir, 'shield')
+        os.makedirs(self.shield_dir, exist_ok=True)
         self.test_conv_file = os.path.join(self.temp_dir, 'conversations.json')
         with open(self.test_conv_file, 'w', encoding='utf-8') as f:
             f.write("{}")
         os.environ['NEXUS_TEST_MODE'] = '1'
+        os.environ['NEXUS_AUTH_DIR'] = self.auth_dir
+        os.environ['NEXUS_MEMORY_FILE'] = self.mem_file
+        os.environ['NEXUS_SHIELD_DIR'] = self.shield_dir
         os.environ['NEXUS_CONVERSATIONS_FILE'] = self.test_conv_file
+
+        from core.auth.decorators import reset_auth_singletons
+        from pathlib import Path
+        reset_auth_singletons(Path(self.auth_dir))
 
         self.tavily = TavilyProvider(api_key='tvly-mock-test-key-12345678')
         self.engine = FastResearchEngine()
@@ -48,18 +60,57 @@ class TestFinalSearchAcceptance(unittest.TestCase):
         provider_manager.alternate_search = self.alt_disabled
         self.engine.provider_manager.tavily = self.tavily
         self.engine.provider_manager.alternate_search = self.alt_disabled
-        self.engine.provider_manager.search_router.alternate_search = self.alt_disabled
+        
+        router = self.engine.provider_manager.search_router
+        self._orig_router_state = (router.brave, router.serper, router.duckduckgo, router.searxng, getattr(router, "alternate_search", None), getattr(router, "alternate_provider", None))
+        router.brave = None
+        router.serper = None
+        router.duckduckgo = None
+        router.searxng = None
+        router.alternate_search = self.alt_disabled
+        router.alternate_provider = self.alt_disabled
+
+        self._orig_nvidia_avail = provider_manager.nvidia.is_available
+        provider_manager.nvidia.is_available = lambda: False
+
         self.session_id = f"test_acceptance_{int(time.time() * 1000)}"
         sync_manager.clear_session(self.session_id)
         with server._processed_requests_lock:
             server._processed_requests.clear()
         self.app = server.app.test_client()
 
+        from core.auth import session_manager
+        self.auth_token, _ = session_manager.create_session("nexus_admin", role="OWNER")
+        self.auth_headers = {"Authorization": f"Bearer {self.auth_token}", "Content-Type": "application/json"}
+        try:
+            self.engine.provider_manager.search_router.cache.clear()
+            self.engine.cache.clear()
+        except Exception:
+            pass
+
+        orig_post = self.app.post
+        def _authed_post(*args, **kwargs):
+            headers = kwargs.get('headers')
+            if headers is None:
+                headers = {}
+            if 'Authorization' not in headers:
+                headers = dict(headers)
+                headers.update(self.auth_headers)
+                kwargs['headers'] = headers
+            return orig_post(*args, **kwargs)
+        self.app.post = _authed_post
+
     def tearDown(self):
         import shutil
+        provider_manager.nvidia.is_available = self._orig_nvidia_avail
+        router = self.engine.provider_manager.search_router
+        router.brave, router.serper, router.duckduckgo, router.searxng, router.alternate_search, router.alternate_provider = self._orig_router_state
         sync_manager.delete_session(self.session_id)
         os.environ.pop('NEXUS_TEST_MODE', None)
         os.environ.pop('NEXUS_CONVERSATIONS_FILE', None)
+        os.environ.pop('NEXUS_AUTH_DIR', None)
+        os.environ.pop('NEXUS_MEMORY_FILE', None)
+        os.environ.pop('NEXUS_SHIELD_DIR', None)
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
     def test_phase1_normal_success(self):

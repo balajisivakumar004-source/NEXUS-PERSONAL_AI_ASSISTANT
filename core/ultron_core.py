@@ -266,7 +266,7 @@ class UltronCore:
                 if is_fresh:
                     verification_date = time.strftime('%B %d, %Y')
                     reply = (
-                        f"Real-time web verification is currently unavailable (network or search offline as of {verification_date}). "
+                        f"Live web search is temporarily unavailable. Real-time web verification is currently unavailable (network or search offline as of {verification_date}). "
                         f"Unable to independently verify current officeholders or real-time information with authoritative primary sources. "
                         f"Please consult official government records or authoritative news sources directly."
                     )

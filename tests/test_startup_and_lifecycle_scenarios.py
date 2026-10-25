@@ -136,8 +136,13 @@ class TestWindowsStartupAndShutdownScenarios(unittest.TestCase):
         with open(orphaned_pid_file, 'w') as f:
             f.write(str(proc.pid))
 
-        # Forcefully kill the process with taskkill /F /PID
-        subprocess.run(["taskkill", "/F", "/PID", str(proc.pid)], capture_output=True)
+        # Forcefully kill the process with taskkill /F /PID or TerminateProcess (proc.kill)
+        try:
+            res = subprocess.run(["taskkill", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=2)
+        except Exception:
+            proc.kill()
+        if proc.poll() is None:
+            proc.kill()
         time.sleep(0.5)
 
         # Verify process is dead
