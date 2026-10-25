@@ -37,10 +37,17 @@ class SignalEngine:
         SignalType.HASH_CHANGED: 20,
         SignalType.NEW_STARTUP_ENTRY: 20,
         SignalType.STARTUP_TARGET_CHANGED: 15,
+        SignalType.NEW_SCHEDULED_TASK: 15,
+        SignalType.SCHEDULED_TASK_MODIFIED: 15,
+        SignalType.NEW_SERVICE_REGISTERED: 15,
+        SignalType.SERVICE_TARGET_MODIFIED: 20,
         SignalType.UNKNOWN_USB_INSERTED: 5,
+        SignalType.REVOKED_USB_CONNECTED: 20,
         SignalType.REMOVABLE_MEDIA_EXECUTION: 12,
         SignalType.REPEATED_LOGIN_FAILURES: 25,
+        SignalType.ACCOUNT_LOCKED_OUT: 20,
         SignalType.SUSPICIOUS_SESSION_UNLOCK: 15,
+        SignalType.COLLECTOR_HEALTH_WARNING: 5,
         SignalType.DEFENDER_RTP_DISABLED: 25,
         SignalType.DEFENDER_AV_DISABLED: 25,
         SignalType.DEFENDER_BEHAVIOR_MON_DISABLED: 20,
@@ -286,14 +293,177 @@ class SignalEngine:
             ))
 
         # ---------------------------------------------------------------------
-        # C. USB & Peripheral Events (USB_INSERTED)
+        # C. Scheduled Task Events (TASK_ADDED / TASK_CHANGED)
+        # ---------------------------------------------------------------------
+        elif ev_type == EventType.TASK_ADDED:
+            task_name = event.subject or meta.get("name") or "ScheduledTask"
+            task_path = meta.get("path") or ""
+            action_path = meta.get("action_path") or (event.evidence or {}).get("action") or ""
+            subject_id = action_path or task_path or task_name
+
+            signals.append(SecuritySignal.create(
+                signal_type=SignalType.NEW_SCHEDULED_TASK,
+                severity="LOW",
+                weight=self.WEIGHTS[SignalType.NEW_SCHEDULED_TASK],
+                subject_type="task",
+                subject_id=subject_id,
+                description=f"New Scheduled Task '{task_name}' registered. Action: '{action_path or 'N/A'}'.",
+                evidence_event_ids=[ev_id],
+                metadata={
+                    "name": task_name,
+                    "path": task_path,
+                    "action_path": action_path,
+                    "principal": meta.get("principal"),
+                },
+                timestamp_utc=ts
+            ))
+
+            if action_path and ("\\temp\\" in action_path.lower() or "\\appdata\\local\\temp" in action_path.lower()):
+                signals.append(SecuritySignal.create(
+                    signal_type=SignalType.TEMP_PATH_EXECUTION,
+                    severity="MEDIUM",
+                    weight=self.WEIGHTS[SignalType.TEMP_PATH_EXECUTION],
+                    subject_type="task",
+                    subject_id=subject_id,
+                    description=f"Scheduled Task '{task_name}' action targets executable in Temp directory: '{action_path}'.",
+                    evidence_event_ids=[ev_id],
+                    metadata={"task_name": task_name, "action": action_path},
+                    timestamp_utc=ts
+                ))
+
+        elif ev_type == EventType.TASK_CHANGED:
+            task_name = event.subject or meta.get("name") or "ScheduledTask"
+            task_path = meta.get("path") or ""
+            action_path = meta.get("action_path") or (event.evidence or {}).get("action") or ""
+            subject_id = action_path or task_path or task_name
+
+            signals.append(SecuritySignal.create(
+                signal_type=SignalType.SCHEDULED_TASK_MODIFIED,
+                severity="LOW",
+                weight=self.WEIGHTS[SignalType.SCHEDULED_TASK_MODIFIED],
+                subject_type="task",
+                subject_id=subject_id,
+                description=f"Scheduled Task '{task_name}' configuration was modified.",
+                evidence_event_ids=[ev_id],
+                metadata={
+                    "name": task_name,
+                    "path": task_path,
+                    "action_path": action_path,
+                },
+                timestamp_utc=ts
+            ))
+
+            if action_path and ("\\temp\\" in action_path.lower() or "\\appdata\\local\\temp" in action_path.lower()):
+                signals.append(SecuritySignal.create(
+                    signal_type=SignalType.TEMP_PATH_EXECUTION,
+                    severity="MEDIUM",
+                    weight=self.WEIGHTS[SignalType.TEMP_PATH_EXECUTION],
+                    subject_type="task",
+                    subject_id=subject_id,
+                    description=f"Modified Scheduled Task '{task_name}' points to Temp directory: '{action_path}'.",
+                    evidence_event_ids=[ev_id],
+                    metadata={"task_name": task_name, "action": action_path},
+                    timestamp_utc=ts
+                ))
+
+        # ---------------------------------------------------------------------
+        # D. Windows Service Events (SERVICE_ADDED / SERVICE_CHANGED)
+        # ---------------------------------------------------------------------
+        elif ev_type == EventType.SERVICE_ADDED:
+            svc_name = event.subject or meta.get("name") or "WindowsService"
+            display_name = meta.get("display_name") or svc_name
+            binpath = meta.get("binpath") or (event.evidence or {}).get("new_binpath") or ""
+            subject_id = binpath or svc_name
+
+            signals.append(SecuritySignal.create(
+                signal_type=SignalType.NEW_SERVICE_REGISTERED,
+                severity="LOW",
+                weight=self.WEIGHTS[SignalType.NEW_SERVICE_REGISTERED],
+                subject_type="service",
+                subject_id=subject_id,
+                description=f"New Windows service registered: '{svc_name}' ({display_name}). Binpath: '{binpath or 'N/A'}'.",
+                evidence_event_ids=[ev_id],
+                metadata={
+                    "name": svc_name,
+                    "display_name": display_name,
+                    "binpath": binpath,
+                    "start_type": meta.get("start_type"),
+                },
+                timestamp_utc=ts
+            ))
+
+            if binpath and ("\\temp\\" in binpath.lower() or "\\appdata\\local\\temp" in binpath.lower()):
+                signals.append(SecuritySignal.create(
+                    signal_type=SignalType.TEMP_PATH_EXECUTION,
+                    severity="HIGH",
+                    weight=self.WEIGHTS[SignalType.TEMP_PATH_EXECUTION],
+                    subject_type="service",
+                    subject_id=subject_id,
+                    description=f"Windows service '{svc_name}' binary is located in Temp directory: '{binpath}'.",
+                    evidence_event_ids=[ev_id],
+                    metadata={"service_name": svc_name, "binpath": binpath},
+                    timestamp_utc=ts
+                ))
+
+        elif ev_type == EventType.SERVICE_CHANGED:
+            svc_name = event.subject or meta.get("name") or "WindowsService"
+            binpath_changed = meta.get("binpath_changed", False)
+            new_binpath = (event.evidence or {}).get("new_binpath") or meta.get("binpath") or ""
+            subject_id = new_binpath or svc_name
+
+            if binpath_changed:
+                signals.append(SecuritySignal.create(
+                    signal_type=SignalType.SERVICE_TARGET_MODIFIED,
+                    severity="HIGH",
+                    weight=self.WEIGHTS[SignalType.SERVICE_TARGET_MODIFIED],
+                    subject_type="service",
+                    subject_id=subject_id,
+                    description=f"Binary path changed for service '{svc_name}' to '{new_binpath}'.",
+                    evidence_event_ids=[ev_id],
+                    metadata={"service_name": svc_name, "new_binpath": new_binpath},
+                    timestamp_utc=ts
+                ))
+            else:
+                signals.append(SecuritySignal.create(
+                    signal_type=SignalType.SERVICE_TARGET_MODIFIED,
+                    severity="LOW",
+                    weight=10,
+                    subject_type="service",
+                    subject_id=subject_id,
+                    description=f"Configuration modified for service '{svc_name}'.",
+                    evidence_event_ids=[ev_id],
+                    metadata={"service_name": svc_name},
+                    timestamp_utc=ts
+                ))
+
+        # ---------------------------------------------------------------------
+        # E. USB & Peripheral Events (USB_INSERTED)
         # ---------------------------------------------------------------------
         elif ev_type == EventType.USB_INSERTED:
             dev_name = event.subject or meta.get("name") or "USB Device"
             is_storage = meta.get("is_storage", False)
-            trusted = meta.get("trusted_status", "unknown")
+            trusted = str(meta.get("trusted_status", "unknown")).lower()
 
-            if trusted != "trusted":
+            if trusted == "revoked":
+                signals.append(SecuritySignal.create(
+                    signal_type=SignalType.REVOKED_USB_CONNECTED,
+                    severity="MEDIUM",
+                    weight=self.WEIGHTS[SignalType.REVOKED_USB_CONNECTED],
+                    subject_type="device",
+                    subject_id=meta.get("device_id") or dev_name,
+                    description=f"Explicitly revoked USB device connected: '{dev_name}' (ID: {meta.get('device_id')}).",
+                    evidence_event_ids=[ev_id],
+                    metadata={
+                        "device_name": dev_name,
+                        "device_id": meta.get("device_id"),
+                        "vid": meta.get("vendor_id"),
+                        "pid": meta.get("product_id"),
+                        "is_storage": is_storage,
+                        "trust_status": "REVOKED"
+                    },
+                    timestamp_utc=ts
+                ))
+            elif trusted != "trusted":
                 signals.append(SecuritySignal.create(
                     signal_type=SignalType.UNKNOWN_USB_INSERTED,
                     severity="INFO",
@@ -312,7 +482,7 @@ class SignalEngine:
                 ))
 
         # ---------------------------------------------------------------------
-        # D. Authentication & Login Events (REPEATED_LOGIN_FAILURES)
+        # F. Authentication & Login Events (REPEATED_LOGIN_FAILURES / LOGIN_FAILURE)
         # ---------------------------------------------------------------------
         elif ev_type == EventType.REPEATED_LOGIN_FAILURES:
             acct = event.subject or meta.get("account") or "User"
@@ -329,6 +499,28 @@ class SignalEngine:
                 metadata={"account": acct, "failure_count": fail_count},
                 timestamp_utc=ts
             ))
+
+        elif ev_type == EventType.LOGIN_FAILURE:
+            acct = event.subject or meta.get("account") or "User"
+            ev_desc = (event.description or "").lower()
+            is_lockout = (
+                meta.get("event_id") == 4740 or
+                meta.get("is_lockout") or
+                "locked out" in ev_desc or
+                "lockout" in ev_desc
+            )
+            if is_lockout:
+                signals.append(SecuritySignal.create(
+                    signal_type=SignalType.ACCOUNT_LOCKED_OUT,
+                    severity="MEDIUM",
+                    weight=self.WEIGHTS[SignalType.ACCOUNT_LOCKED_OUT],
+                    subject_type="account",
+                    subject_id=acct,
+                    description=f"Account '{acct}' was locked out following authentication failures.",
+                    evidence_event_ids=[ev_id],
+                    metadata={"account": acct, "event_id": 4740},
+                    timestamp_utc=ts
+                ))
 
         return signals
 

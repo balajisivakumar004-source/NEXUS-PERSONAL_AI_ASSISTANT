@@ -24,6 +24,8 @@ from .threat_models import (
     ThreatAssessment,
     SecurityAlert,
     ThreatLevel,
+    AlertCategory,
+    SignalType,
 )
 from .threat_store import ThreatStore
 
@@ -48,8 +50,12 @@ class AlertEngine:
         and passes rate-limiting/escalation checks, creates and persists a SecurityAlert.
         """
         level = assessment.level
-        if level in (ThreatLevel.INFO, ThreatLevel.LOW):
-            # No alert generated for informational/low-risk observations
+        sig_types = {s.signal_type for s in assessment.signals}
+        is_policy_warning = SignalType.REVOKED_USB_CONNECTED in sig_types
+        is_health_warning = SignalType.COLLECTOR_HEALTH_WARNING in sig_types
+
+        if level in (ThreatLevel.INFO, ThreatLevel.LOW) and not (is_policy_warning or is_health_warning):
+            # No alert generated for routine informational/low-risk observations
             return None
 
         subject_key = assessment.subject_id or assessment.id
@@ -77,18 +83,29 @@ class AlertEngine:
         window_epoch = int(now_ts // 600)
         alert_key = f"{subject_key}:{level}:{window_epoch}"
 
-        # 3. Construct Alert Title and Message (Section 20, 21, 41)
-        if level == ThreatLevel.CRITICAL:
+        # 3. Determine Category & Construct Alert Title and Message
+        sig_types = {s.signal_type for s in assessment.signals}
+        if SignalType.COLLECTOR_HEALTH_WARNING in sig_types:
+            category = AlertCategory.MONITOR_HEALTH_WARNING
+            title = f"MONITOR HEALTH WARNING: {assessment.subject_label}"
+        elif SignalType.REVOKED_USB_CONNECTED in sig_types:
+            category = AlertCategory.POLICY_WARNING
+            title = f"POLICY WARNING: Revoked Device Connected ({assessment.subject_label})"
+        elif level == ThreatLevel.CRITICAL:
+            category = AlertCategory.SECURITY_THREAT_ALERT
             title = f"CRITICAL SECURITY ALERT: {assessment.subject_label}"
         elif level == ThreatLevel.HIGH:
+            category = AlertCategory.SECURITY_THREAT_ALERT
             title = f"HIGH RISK ACTIVITY DETECTED: {assessment.subject_label}"
         else:
+            category = AlertCategory.SECURITY_THREAT_ALERT
             title = f"Security Observation: {assessment.subject_label}"
 
         # Build informative explanation
         top_reasons = "\n• ".join(assessment.reasons[:3]) if assessment.reasons else "Multiple signals observed"
         msg = (
             f"Risk Score: {assessment.score} / 100 ({level})\n"
+            f"Category: {category}\n"
             f"Confidence: {assessment.confidence}\n"
             f"Signals:\n• {top_reasons}\n\n"
             "NEXUS Action: None. Monitoring and alerting only."
@@ -103,9 +120,12 @@ class AlertEngine:
             title=title,
             message=msg,
             dispatched_notification=should_dispatch_toast,
+            category=category,
             evidence_summary={
                 "score": assessment.score,
                 "confidence": assessment.confidence,
+                "category": category,
+                "evidence_semantic": getattr(assessment, "evidence_semantic", "SUSPICIOUS_INDICATOR"),
                 "signals_count": len(assessment.signals),
                 "reasons": assessment.reasons,
                 "evidence_events": assessment.evidence_event_ids,

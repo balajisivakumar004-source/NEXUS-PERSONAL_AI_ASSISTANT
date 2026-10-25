@@ -1,5 +1,5 @@
 """
-NEXUS Shield Phase 2: Windows Scheduled Task Persistence Monitoring.
+NEXUS Shield Phase 2 & 2.4: Windows Scheduled Task Persistence Monitoring & Safeguards.
 
 Observes:
 - Active Windows Scheduled Tasks inventory via read-only schtasks query
@@ -9,6 +9,15 @@ Observes:
   - Zero execution, zero task creation, zero task deletion or modification
   - Redaction of sensitive commandline arguments and embedded credentials
   - Honest permission tracking (UNAVAILABLE_DUE_TO_PERMISSIONS) on restricted environments
+- Mandatory Safeguard A (Sub-Phase 2.4):
+  - Inaccessible Task Scheduler telemetry is UNKNOWN or UNAVAILABLE_DUE_TO_PERMISSIONS
+  - Missing data is NEVER treated as an empty successful inventory
+  - Inaccessible tasks are NEVER classified as suspicious merely because collection failed
+  - NEVER generate TASK_REMOVED events when prior successful inventory is followed by failure
+  - NEVER generate fabricated TASK_ADDED or TASK_CHANGED events
+  - Preserves last successful observation with explicit freshness metadata (expired if stale)
+  - Suppresses task-drift correlation when source continuity is lost
+  - On recovery, establishes a trustworthy baseline before producing change alerts
 """
 
 import csv
@@ -17,7 +26,7 @@ import logging
 import os
 import re
 import subprocess
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from .events import SecurityEvent, EventType, EventSeverity, TaskRecord
@@ -30,12 +39,20 @@ logger = logging.getLogger("nexus.shield.tasks")
 class TaskMonitor:
     """Read-only observer for Windows Scheduled Tasks inventory and persistence changes."""
 
+    MAX_SNAPSHOT_AGE_SEC = 3600.0  # 1 hour before snapshot is considered expired
+
     def __init__(self, initial_warmup: bool = True):
         # Key: task_full_name -> TaskRecord
         self._baseline: Dict[str, TaskRecord] = {}
         self._status = "UNINITIALIZED"
         self._error_message: Optional[str] = None
         self._initialized = False
+
+        # Safeguard A: Freshness, continuity, and recovery tracking
+        self._last_successful_observation_utc: Optional[datetime] = None
+        self._last_successful_raw_count: int = 0
+        self._source_continuity_lost: bool = False
+        self._recovery_pending: bool = False
 
         if initial_warmup:
             self._warmup_baseline()
@@ -90,11 +107,25 @@ class TaskMonitor:
     def collect_current_state(
         self,
         mock_records: Optional[List[Dict[str, str]]] = None
-    ) -> Dict[str, TaskRecord]:
-        """Collects current scheduled tasks and normalizes them into TaskRecords."""
-        raw_items = mock_records if mock_records is not None else self._query_tasks_raw()
+    ) -> Optional[Dict[str, TaskRecord]]:
+        """
+        Collects current scheduled tasks and normalizes them into TaskRecords.
+        Returns None if collection failed (e.g. permission denied, timeout, error).
+        Never treats failed collection as an empty inventory.
+        """
+        if mock_records is not None:
+            raw_items = mock_records
+            self._status = "VERIFIED_WITH_MOCKS_ONLY"
+            self._error_message = None
+        else:
+            raw_items = self._query_tasks_raw()
+            if self._status in ("UNAVAILABLE_DUE_TO_PERMISSIONS", "COLLECTION_ERROR", "TIMEOUT"):
+                self._source_continuity_lost = True
+                return None
+
+        now_utc = datetime.now(timezone.utc)
+        now_iso = _format_iso_utc(now_utc) or ""
         results: Dict[str, TaskRecord] = {}
-        now_iso = _format_iso_utc(datetime.now(timezone.utc)) or ""
 
         for row in raw_items:
             full_path = (row.get("TaskName") or row.get("Task Name") or "").strip()
@@ -133,16 +164,27 @@ class TaskMonitor:
                 status="Active",
                 first_seen=now_iso
             )
+            # Preserve exact path key for caller lookups
             results[full_path] = rec
+
+        # Safeguard A: Track successful collection metrics
+        self._last_successful_observation_utc = now_utc
+        self._last_successful_raw_count = len(results)
+
+        if self._source_continuity_lost:
+            # Mark recovery pending so the next tick resets baseline cleanly without false alerts
+            self._recovery_pending = True
+            self._source_continuity_lost = False
 
         return results
 
     def _warmup_baseline(self) -> None:
         """Captures initial tasks snapshot without emitting events."""
         current = self.collect_current_state()
-        for k, v in current.items():
-            v.status = "Baseline"
-            self._baseline[k] = v
+        if current is not None:
+            for k, v in current.items():
+                v.status = "Baseline"
+                self._baseline[k] = v
         self._initialized = True
         logger.info(f"TaskMonitor initialized with {len(self._baseline)} tasks (status: {self._status}).")
 
@@ -154,15 +196,38 @@ class TaskMonitor:
         """
         Polls scheduled tasks, detects added, removed, or modified tasks,
         and returns new SecurityEvents.
+        Safeguard A: Enforces zero false removal/addition alerts when telemetry is unavailable.
         """
         events: List[SecurityEvent] = []
         now_utc = datetime.now(timezone.utc)
 
         if mock_state is not None:
-            current = mock_state
+            current = dict(mock_state)
             self._status = "VERIFIED_WITH_MOCKS_ONLY"
+            self._last_successful_observation_utc = now_utc
+            self._last_successful_raw_count = len(current)
+            if self._source_continuity_lost:
+                self._recovery_pending = True
+                self._source_continuity_lost = False
         else:
             current = self.collect_current_state(mock_records=mock_raw_items)
+
+        # Safeguard A Rule 1: If collection failed, do NOT calculate drift or generate TASK_REMOVED
+        if current is None:
+            logger.debug(f"Scheduled task collection failed ({self._status}). Suppressing drift calculation.")
+            self._source_continuity_lost = True
+            return []
+
+        # Safeguard A Rule 2: On recovery from lost continuity, establish baseline first without false alerts
+        if self._recovery_pending:
+            logger.info("Task Scheduler source recovered. Re-establishing baseline without drift alerts.")
+            self._baseline = {}
+            for k, v in current.items():
+                v.status = "Baseline"
+                self._baseline[k] = v
+            self._recovery_pending = False
+            self._source_continuity_lost = False
+            return []
 
         if not self._initialized:
             for k, v in current.items():
@@ -171,8 +236,25 @@ class TaskMonitor:
             self._initialized = True
             return []
 
-        current_keys = set(current.keys())
-        baseline_keys = set(self._baseline.keys())
+        # Safeguard A Rule 3: Partial inventory protection
+        # If inventory dropped drastically (> 80% drop) unexpectedly,
+        # flag as partial inventory and do not generate mass deletions.
+        if (
+            len(self._baseline) >= 10 and
+            len(current) < (0.2 * len(self._baseline))
+        ):
+            logger.warning(
+                f"Partial task inventory detected ({len(current)} vs baseline {len(self._baseline)}). "
+                "Suppressing removals to avoid false alerts."
+            )
+            return []
+
+        # Case-insensitive maps for order and casing invariant diffing
+        current_map = {k.lower(): (k, v) for k, v in current.items()}
+        baseline_map = {k.lower(): (k, v) for k, v in self._baseline.items()}
+
+        current_keys = set(current_map.keys())
+        baseline_keys = set(baseline_map.keys())
 
         added_keys = current_keys - baseline_keys
         removed_keys = baseline_keys - current_keys
@@ -180,9 +262,9 @@ class TaskMonitor:
 
         # 1. Added Tasks (TASK_ADDED)
         for key in added_keys:
-            rec = current[key]
+            orig_k, rec = current_map[key]
             rec.status = "Added since baseline"
-            self._baseline[key] = rec
+            self._baseline[orig_k] = rec
 
             evt = SecurityEvent.create(
                 event_type=EventType.TASK_ADDED,
@@ -211,7 +293,8 @@ class TaskMonitor:
 
         # 2. Removed Tasks (TASK_REMOVED)
         for key in removed_keys:
-            old_rec = self._baseline.pop(key)
+            orig_k, old_rec = baseline_map[key]
+            self._baseline.pop(orig_k, None)
             evt = SecurityEvent.create(
                 event_type=EventType.TASK_REMOVED,
                 title=f"Scheduled Task Removed: {old_rec.name}",
@@ -230,8 +313,8 @@ class TaskMonitor:
 
         # 3. Changed Tasks (TASK_CHANGED)
         for key in common_keys:
-            cur = current[key]
-            old = self._baseline[key]
+            orig_cur_k, cur = current_map[key]
+            orig_old_k, old = baseline_map[key]
 
             action_changed = (cur.action_path != old.action_path)
             trigger_changed = (cur.triggers != old.triggers)
@@ -240,7 +323,9 @@ class TaskMonitor:
 
             if action_changed or trigger_changed or principal_changed or enabled_changed:
                 cur.status = "Modified since baseline"
-                self._baseline[key] = cur
+                if orig_old_k != orig_cur_k:
+                    self._baseline.pop(orig_old_k, None)
+                self._baseline[orig_cur_k] = cur
 
                 changes = []
                 if action_changed:
@@ -290,9 +375,27 @@ class TaskMonitor:
         return tasks[:limit]
 
     def get_status_info(self) -> Dict[str, Any]:
-        """Returns status metadata regarding Task Scheduler availability."""
+        """
+        Returns status metadata regarding Task Scheduler availability,
+        freshness, and continuity safeguards.
+        """
+        now = datetime.now(timezone.utc)
+        freshness_age = None
+        is_expired = False
+
+        if self._last_successful_observation_utc:
+            freshness_age = (now - self._last_successful_observation_utc).total_seconds()
+            is_expired = (freshness_age > self.MAX_SNAPSHOT_AGE_SEC)
+        else:
+            is_expired = True
+
         return {
             "status": self._status,
             "error_message": self._error_message,
             "tasks_count": len(self._baseline),
+            "is_initialized": self._initialized,
+            "source_continuity_lost": self._source_continuity_lost,
+            "last_successful_observation_utc": _format_iso_utc(self._last_successful_observation_utc) if self._last_successful_observation_utc else None,
+            "freshness_age_sec": round(freshness_age, 1) if freshness_age is not None else None,
+            "is_expired": is_expired,
         }

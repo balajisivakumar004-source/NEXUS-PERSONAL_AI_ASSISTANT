@@ -91,6 +91,7 @@ class ThreatStore:
                             reasons_json TEXT NOT NULL,
                             evidence_event_ids_json TEXT NOT NULL,
                             status TEXT NOT NULL,
+                            evidence_semantic TEXT NOT NULL DEFAULT 'SUSPICIOUS_INDICATOR',
                             metadata_json TEXT NOT NULL DEFAULT '{}'
                         );
                     """)
@@ -142,6 +143,7 @@ class ThreatStore:
                             acknowledged INTEGER NOT NULL DEFAULT 0,
                             acknowledged_at_utc TEXT,
                             dispatched_notification INTEGER NOT NULL DEFAULT 0,
+                            category TEXT NOT NULL DEFAULT 'SECURITY_THREAT_ALERT',
                             evidence_json TEXT NOT NULL DEFAULT '{}'
                         );
                     """)
@@ -157,6 +159,16 @@ class ThreatStore:
                             updated_at_utc TEXT NOT NULL
                         );
                     """)
+
+                    # Backward-compatible migrations for existing databases
+                    try:
+                        conn.execute("ALTER TABLE threat_assessments ADD COLUMN evidence_semantic TEXT NOT NULL DEFAULT 'SUSPICIOUS_INDICATOR';")
+                    except Exception:
+                        pass
+                    try:
+                        conn.execute("ALTER TABLE security_alerts ADD COLUMN category TEXT NOT NULL DEFAULT 'SECURITY_THREAT_ALERT';")
+                    except Exception:
+                        pass
             finally:
                 conn.close()
 
@@ -207,8 +219,9 @@ class ThreatStore:
                         INSERT INTO threat_assessments (
                             id, created_at_utc, updated_at_utc, subject_type,
                             subject_id, subject_label, score, level, confidence,
-                            summary, reasons_json, evidence_event_ids_json, status
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            summary, reasons_json, evidence_event_ids_json, status,
+                            evidence_semantic
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT(id) DO UPDATE SET
                             updated_at_utc = excluded.updated_at_utc,
                             score = excluded.score,
@@ -217,7 +230,8 @@ class ThreatStore:
                             summary = excluded.summary,
                             reasons_json = excluded.reasons_json,
                             evidence_event_ids_json = excluded.evidence_event_ids_json,
-                            status = excluded.status
+                            status = excluded.status,
+                            evidence_semantic = excluded.evidence_semantic
                     """, (
                         assessment.id,
                         c_at_iso,
@@ -231,7 +245,8 @@ class ThreatStore:
                         assessment.summary,
                         reasons_json,
                         evidence_json,
-                        assessment.status
+                        assessment.status,
+                        getattr(assessment, "evidence_semantic", "SUSPICIOUS_INDICATOR")
                     ))
 
                     # Insert signals and link
@@ -369,6 +384,13 @@ class ThreatStore:
         except Exception:
             u_at = datetime.now(timezone.utc)
 
+        ev_sem = "SUSPICIOUS_INDICATOR"
+        try:
+            if "evidence_semantic" in row.keys() and row["evidence_semantic"]:
+                ev_sem = row["evidence_semantic"]
+        except Exception:
+            pass
+
         return ThreatAssessment(
             id=row["id"],
             created_at_utc=c_at,
@@ -384,6 +406,7 @@ class ThreatStore:
             summary=row["summary"],
             reasons=json.loads(row["reasons_json"] or "[]"),
             status=row["status"],
+            evidence_semantic=ev_sem,
         )
 
     # -------------------------------------------------------------------------
@@ -405,8 +428,8 @@ class ThreatStore:
                         INSERT OR IGNORE INTO security_alerts (
                             id, assessment_id, alert_key, level, title,
                             message, created_at_utc, acknowledged,
-                            dispatched_notification, evidence_json
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+                            dispatched_notification, category, evidence_json
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
                     """, (
                         alert.id,
                         alert.assessment_id,
@@ -416,6 +439,7 @@ class ThreatStore:
                         alert.message,
                         c_at_iso,
                         1 if alert.dispatched_notification else 0,
+                        getattr(alert, "category", "SECURITY_THREAT_ALERT"),
                         ev_json
                     ))
                     return cur.rowcount > 0
@@ -454,6 +478,12 @@ class ThreatStore:
                             ack_at = datetime.fromisoformat(r["acknowledged_at_utc"].replace("Z", "+00:00"))
                         except Exception:
                             pass
+                    alert_cat = "SECURITY_THREAT_ALERT"
+                    try:
+                        if "category" in r.keys() and r["category"]:
+                            alert_cat = r["category"]
+                    except Exception:
+                        pass
                     alerts.append(SecurityAlert(
                         id=r["id"],
                         assessment_id=r["assessment_id"],
@@ -465,6 +495,7 @@ class ThreatStore:
                         acknowledged=bool(r["acknowledged"]),
                         acknowledged_at_utc=ack_at,
                         dispatched_notification=bool(r["dispatched_notification"]),
+                        category=alert_cat,
                         evidence_summary=json.loads(r["evidence_json"] or "{}"),
                     ))
                 return alerts

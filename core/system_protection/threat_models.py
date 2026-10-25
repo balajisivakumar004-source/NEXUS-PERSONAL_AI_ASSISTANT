@@ -30,14 +30,23 @@ class SignalType:
     # Persistence signals
     NEW_STARTUP_ENTRY = "NEW_STARTUP_ENTRY"
     STARTUP_TARGET_CHANGED = "STARTUP_TARGET_CHANGED"
+    NEW_SCHEDULED_TASK = "NEW_SCHEDULED_TASK"
+    SCHEDULED_TASK_MODIFIED = "SCHEDULED_TASK_MODIFIED"
+    NEW_SERVICE_REGISTERED = "NEW_SERVICE_REGISTERED"
+    SERVICE_TARGET_MODIFIED = "SERVICE_TARGET_MODIFIED"
 
     # Hardware & Peripheral signals
     UNKNOWN_USB_INSERTED = "UNKNOWN_USB_INSERTED"
+    REVOKED_USB_CONNECTED = "REVOKED_USB_CONNECTED"
     REMOVABLE_MEDIA_EXECUTION = "REMOVABLE_MEDIA_EXECUTION"
 
     # Authentication & Session signals
     REPEATED_LOGIN_FAILURES = "REPEATED_LOGIN_FAILURES"
+    ACCOUNT_LOCKED_OUT = "ACCOUNT_LOCKED_OUT"
     SUSPICIOUS_SESSION_UNLOCK = "SUSPICIOUS_SESSION_UNLOCK"
+
+    # Telemetry & Collector Health signals
+    COLLECTOR_HEALTH_WARNING = "COLLECTOR_HEALTH_WARNING"
 
     # Posture degradation signals (Phase 1 integration)
     DEFENDER_RTP_DISABLED = "DEFENDER_RTP_DISABLED"
@@ -86,6 +95,24 @@ class ThreatConfidence:
     HIGH = "HIGH"
 
     ALL = [LOW, MEDIUM, HIGH]
+
+
+class EvidenceSemantic:
+    OBSERVATION = "OBSERVATION"
+    SUSPICIOUS_INDICATOR = "SUSPICIOUS_INDICATOR"
+    CORRELATED_THREAT = "CORRELATED_THREAT"
+    CONFIRMED_INCIDENT = "CONFIRMED_INCIDENT"
+
+    ALL = [OBSERVATION, SUSPICIOUS_INDICATOR, CORRELATED_THREAT, CONFIRMED_INCIDENT]
+
+
+class AlertCategory:
+    SECURITY_THREAT_ALERT = "SECURITY_THREAT_ALERT"
+    MONITOR_HEALTH_WARNING = "MONITOR_HEALTH_WARNING"
+    POLICY_WARNING = "POLICY_WARNING"
+    INFORMATIONAL_EVENT = "INFORMATIONAL_EVENT"
+
+    ALL = [SECURITY_THREAT_ALERT, MONITOR_HEALTH_WARNING, POLICY_WARNING, INFORMATIONAL_EVENT]
 
 
 @dataclass
@@ -191,6 +218,7 @@ class ThreatAssessment:
     reasons: List[str] = field(default_factory=list)
 
     status: str = ThreatStatus.ACTIVE
+    evidence_semantic: str = EvidenceSemantic.SUSPICIOUS_INDICATOR
 
     @classmethod
     def create(
@@ -207,6 +235,7 @@ class ThreatAssessment:
         assessment_id: Optional[str] = None,
         created_at_utc: Optional[datetime] = None,
         updated_at_utc: Optional[datetime] = None,
+        evidence_semantic: Optional[str] = None,
     ) -> "ThreatAssessment":
         now = datetime.now(timezone.utc)
         c_at = created_at_utc or now
@@ -225,6 +254,13 @@ class ThreatAssessment:
         normalized_score = max(0, min(100, int(score)))
         level = ThreatLevel.from_score(normalized_score)
 
+        sem = evidence_semantic or (
+            EvidenceSemantic.CONFIRMED_INCIDENT if any(s.signal_type == SignalType.DEFENDER_SEVERE_THREAT for s in signals)
+            else EvidenceSemantic.CORRELATED_THREAT if len(signals) >= 2 or normalized_score >= 40
+            else EvidenceSemantic.SUSPICIOUS_INDICATOR if normalized_score >= 20
+            else EvidenceSemantic.OBSERVATION
+        )
+
         return cls(
             id=assessment_id or f"threat_{uuid.uuid4().hex[:12]}",
             created_at_utc=c_at,
@@ -240,6 +276,7 @@ class ThreatAssessment:
             summary=_redact_user_path(summary),
             reasons=list(reasons or []),
             status=status,
+            evidence_semantic=sem,
         )
 
     def to_dict(self) -> Dict[str, Any]:
@@ -259,6 +296,7 @@ class ThreatAssessment:
             "summary": self.summary,
             "reasons": self.reasons,
             "status": self.status,
+            "evidence_semantic": self.evidence_semantic,
             "action_taken": "None. Monitoring and alerting only.",
         }
 
@@ -298,6 +336,7 @@ class ThreatAssessment:
             summary=data.get("summary", ""),
             reasons=data.get("reasons") or [],
             status=data.get("status", ThreatStatus.ACTIVE),
+            evidence_semantic=data.get("evidence_semantic", EvidenceSemantic.SUSPICIOUS_INDICATOR),
         )
 
 
@@ -314,6 +353,7 @@ class SecurityAlert:
     acknowledged: bool = False
     acknowledged_at_utc: Optional[datetime] = None
     dispatched_notification: bool = False
+    category: str = AlertCategory.SECURITY_THREAT_ALERT
     evidence_summary: Dict[str, Any] = field(default_factory=dict)
 
     @classmethod
@@ -328,6 +368,7 @@ class SecurityAlert:
         evidence_summary: Optional[Dict[str, Any]] = None,
         created_at_utc: Optional[datetime] = None,
         alert_id: Optional[str] = None,
+        category: Optional[str] = None,
     ) -> "SecurityAlert":
         ts = created_at_utc or datetime.now(timezone.utc)
         if ts.tzinfo is None:
@@ -343,6 +384,7 @@ class SecurityAlert:
             acknowledged=False,
             acknowledged_at_utc=None,
             dispatched_notification=dispatched_notification,
+            category=category or AlertCategory.SECURITY_THREAT_ALERT,
             evidence_summary=evidence_summary or {},
         )
 
@@ -358,6 +400,7 @@ class SecurityAlert:
             "acknowledged": self.acknowledged,
             "acknowledged_at_utc": _format_iso_utc(self.acknowledged_at_utc) if self.acknowledged_at_utc else None,
             "dispatched_notification": self.dispatched_notification,
+            "category": self.category,
             "evidence_summary": self.evidence_summary,
             "action_taken": "None. Monitoring and alerting only.",
         }
@@ -389,5 +432,6 @@ class SecurityAlert:
             acknowledged=bool(data.get("acknowledged", False)),
             acknowledged_at_utc=ack_at,
             dispatched_notification=bool(data.get("dispatched_notification", False)),
+            category=data.get("category", AlertCategory.SECURITY_THREAT_ALERT),
             evidence_summary=data.get("evidence_summary") or {},
         )

@@ -282,6 +282,8 @@ class ShieldMonitorService:
         return [s.to_dict() for s in sessions]
 
     def get_trusted_devices(self) -> List[Dict[str, Any]]:
+        if not self.trusted_devices:
+            return []
         devs = self.trusted_devices.list_trusted_devices()
         return [d.to_dict() for d in devs]
 
@@ -295,6 +297,8 @@ class ShieldMonitorService:
         enrolled_by: str = "owner",
         notes: Optional[str] = None
     ) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+        if not self.trusted_devices:
+            return False, "Trusted device manager is uninitialized or unavailable in test mode", None
         success, msg, rec = self.trusted_devices.enroll_device(
             device_id=device_id,
             name=name,
@@ -325,6 +329,8 @@ class ShieldMonitorService:
         revoked_by: str = "owner",
         reason: Optional[str] = None
     ) -> Tuple[bool, str]:
+        if not self.trusted_devices:
+            return False, "Trusted device manager is uninitialized or unavailable in test mode"
         success, msg = self.trusted_devices.revoke_device(
             device_id=device_id,
             revoked_by=revoked_by,

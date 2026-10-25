@@ -35,10 +35,19 @@ class SignalCluster:
 
     def add_signal(self, signal: SecuritySignal) -> None:
         # Check if already present by signal.id or identical content to prevent double-counting
-        if not any(s.id == signal.id for s in self.signals):
-            self.signals.append(signal)
-            if signal.timestamp_utc > self.updated_at_utc:
-                self.updated_at_utc = signal.timestamp_utc
+        for s in self.signals:
+            if s.id == signal.id:
+                return
+            if s.signal_type == signal.signal_type and s.subject_id == signal.subject_id:
+                # If they share identical evidence events, it's a replayed event
+                if s.evidence_event_ids and set(s.evidence_event_ids) == set(signal.evidence_event_ids):
+                    return
+
+        self.signals.append(signal)
+        if signal.timestamp_utc > self.updated_at_utc:
+            self.updated_at_utc = signal.timestamp_utc
+        if signal.timestamp_utc < self.created_at_utc:
+            self.created_at_utc = signal.timestamp_utc
 
 
 class CorrelationEngine:
@@ -83,19 +92,19 @@ class CorrelationEngine:
     def _route_signal(self, sig: SecuritySignal, now_ts: float) -> None:
         """Associates a signal with an existing cluster or establishes a new cluster."""
         # 1. Track environmental context
-        if sig.signal_type == SignalType.UNKNOWN_USB_INSERTED:
+        if sig.signal_type in (SignalType.UNKNOWN_USB_INSERTED, SignalType.REVOKED_USB_CONNECTED):
             is_storage = sig.metadata.get("is_storage", False)
             dev_name = sig.metadata.get("device_name", "USB Device")
             self._recent_usb_insertions.append((sig.timestamp_utc.timestamp(), dev_name, is_storage, sig.id))
 
-        elif sig.signal_type == SignalType.REPEATED_LOGIN_FAILURES:
+        elif sig.signal_type in (SignalType.REPEATED_LOGIN_FAILURES, SignalType.ACCOUNT_LOCKED_OUT):
             acct = sig.subject_id or "User"
             self._recent_login_bursts.append((sig.timestamp_utc.timestamp(), acct.lower()))
 
         # 2. Determine cluster key
         cluster_key, subject_type, subject_id, subject_label = self._resolve_cluster_identity(sig)
 
-        # Check cross-subject links (e.g., matching a process to a startup cluster)
+        # Check cross-subject links (e.g., matching a process to a startup, task, or service cluster)
         matched_key = self._find_matching_cluster(sig, cluster_key)
         if matched_key and matched_key in self._clusters:
             target_cluster = self._clusters[matched_key]
@@ -116,29 +125,34 @@ class CorrelationEngine:
         else:
             self._clusters[cluster_key].add_signal(sig)
 
-        # 3. Check cross-correlation: Did this process start within 10 min of an unknown USB insertion?
-        if sig.subject_type == "process" and sig.signal_type in (SignalType.TEMP_PATH_EXECUTION, SignalType.REMOVABLE_MEDIA_EXECUTION, SignalType.UNSIGNED_PROCESS):
+        # 3. Check cross-correlation: Did this process start within 10 min of an external USB insertion?
+        if sig.subject_type == "process" and sig.signal_type in (
+            SignalType.TEMP_PATH_EXECUTION,
+            SignalType.REMOVABLE_MEDIA_EXECUTION,
+            SignalType.UNSIGNED_PROCESS
+        ):
             sig_ts = sig.timestamp_utc.timestamp()
             matching_usb = [
                 usb for usb in self._recent_usb_insertions
-                if 0 <= (sig_ts - usb[0]) <= self.WINDOW_USB_PROCESS
+                if 0 <= abs(sig_ts - usb[0]) <= self.WINDOW_USB_PROCESS
             ]
             if matching_usb:
                 # Add cross-correlation metadata to the cluster
                 usb_ts, usb_name, is_storage, usb_sig_id = matching_usb[-1]
                 # Synthesize correlated USB-execution signal if not already present
-                usb_corr_sig = SecuritySignal.create(
-                    signal_type="USB_LINKED_EXECUTION",
-                    severity="MEDIUM",
-                    weight=10,
-                    subject_type="process",
-                    subject_id=subject_id,
-                    description=f"Process executed within 10 minutes of connecting external device: '{usb_name}'.",
-                    evidence_event_ids=[usb_sig_id],
-                    metadata={"usb_device": usb_name, "is_storage": is_storage},
-                    timestamp_utc=sig.timestamp_utc
-                )
-                self._clusters[cluster_key].add_signal(usb_corr_sig)
+                if not any(s.signal_type == "USB_LINKED_EXECUTION" for s in self._clusters[cluster_key].signals):
+                    usb_corr_sig = SecuritySignal.create(
+                        signal_type="USB_LINKED_EXECUTION",
+                        severity="MEDIUM",
+                        weight=10,
+                        subject_type="process",
+                        subject_id=subject_id,
+                        description=f"Process executed within 10 minutes of connecting external device: '{usb_name}'.",
+                        evidence_event_ids=[usb_sig_id],
+                        metadata={"usb_device": usb_name, "is_storage": is_storage},
+                        timestamp_utc=sig.timestamp_utc
+                    )
+                    self._clusters[cluster_key].add_signal(usb_corr_sig)
 
     def _resolve_cluster_identity(self, sig: SecuritySignal) -> Tuple[str, str, Optional[str], str]:
         """Normalizes and extracts a stable subject identifier and label."""
@@ -156,6 +170,16 @@ class CorrelationEngine:
             name = sig.metadata.get("name") or os.path.basename(norm_id)
             return f"startup_{norm_id}", "startup", norm_id, name
 
+        elif sub_type == "task":
+            norm_id = self._normalize_path(sub_id) if sub_id else "unknown_task"
+            name = sig.metadata.get("name") or sig.metadata.get("task_name") or os.path.basename(norm_id)
+            return f"task_{norm_id}", "task", norm_id, name
+
+        elif sub_type == "service":
+            norm_id = (sub_id or "unknown_service").lower()
+            name = sig.metadata.get("name") or sig.metadata.get("service_name") or os.path.basename(norm_id)
+            return f"service_{norm_id}", "service", norm_id, name
+
         elif sub_type == "device":
             norm_id = sub_id or "unknown_usb"
             label = sig.metadata.get("device_name") or norm_id
@@ -169,7 +193,7 @@ class CorrelationEngine:
             return f"sys_{sub_id or 'global'}", "system", sub_id or "system", "Host Security Posture"
 
     def _find_matching_cluster(self, sig: SecuritySignal, current_key: str) -> Optional[str]:
-        """Finds cross-domain matches (e.g., Process binary matching Startup target)."""
+        """Finds cross-domain matches (e.g., Process binary matching Startup/Task/Service target)."""
         sub_id = sig.subject_id
         if not sub_id:
             return None
@@ -182,9 +206,14 @@ class CorrelationEngine:
             if key == current_key:
                 continue
 
-            # Compare process and startup subjects
-            if (sig.subject_type == "process" and cluster.subject_type == "startup") or \
-               (sig.subject_type == "startup" and cluster.subject_type == "process"):
+            types = {sig.subject_type, cluster.subject_type}
+            if types in [
+                {"process", "startup"},
+                {"process", "task"},
+                {"process", "service"},
+                {"startup", "task"},
+                {"startup", "service"},
+            ]:
                 c_id = self._normalize_path(cluster.subject_id or "").lower()
                 c_basename = os.path.basename(c_id)
 

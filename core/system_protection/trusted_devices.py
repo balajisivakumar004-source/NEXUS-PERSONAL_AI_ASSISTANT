@@ -30,6 +30,9 @@ logger = logging.getLogger("nexus.shield.trusted_devices")
 _DEFAULT_SALT = b"nexus_shield_device_pseudonymization_salt_v2"
 
 
+DEFAULT_DEVICE_DB_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "nexus_shield.db"
+
+
 def generate_pseudonymized_device_id(
     raw_device_id: str,
     vendor_id: Optional[str] = None,
@@ -59,14 +62,22 @@ def generate_pseudonymized_device_id(
 class TrustedDeviceManager:
     """Manages owner-approved trusted device classifications with SQLite persistence."""
 
-    def __init__(self, db_path: Optional[str] = None):
-        if db_path:
-            self.db_path = db_path
+    def __init__(self, db_path: Optional[Any] = None):
+        shield_dir = os.environ.get("NEXUS_SHIELD_DIR") or os.environ.get("NEXUS_SHIELD_DEVICES_DB") or os.environ.get("NEXUS_SHIELD_DEVICE_DB")
+        if db_path is not None and db_path != DEFAULT_DEVICE_DB_PATH and str(db_path) != str(DEFAULT_DEVICE_DB_PATH):
+            self.db_path = str(db_path)
+        elif shield_dir:
+            p = Path(shield_dir)
+            self.db_path = str(p if str(p).endswith(".db") else p / "nexus_shield.db")
+        elif os.environ.get("NEXUS_TEST_MODE") == "1":
+            raise RuntimeError(
+                "NEXUS_TEST_MODE is active but NEXUS_SHIELD_DIR is not configured. "
+                "Failing closed to protect NEXUS Shield trusted device store."
+            )
         else:
-            base_dir = Path(__file__).resolve().parent.parent.parent / "data"
-            base_dir.mkdir(parents=True, exist_ok=True)
-            self.db_path = str(base_dir / "nexus_shield.db")
+            self.db_path = str(DEFAULT_DEVICE_DB_PATH)
 
+        Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
 
     @contextmanager
@@ -265,12 +276,12 @@ class TrustedDeviceManager:
             with self._get_conn() as conn:
                 if device_id:
                     cur = conn.execute(
-                        "SELECT * FROM shield_device_trust_audit WHERE device_id = ? ORDER BY timestamp_utc DESC LIMIT ?",
+                        "SELECT * FROM shield_device_trust_audit WHERE device_id = ? ORDER BY timestamp_utc DESC, rowid DESC LIMIT ?",
                         (device_id, limit)
                     )
                 else:
                     cur = conn.execute(
-                        "SELECT * FROM shield_device_trust_audit ORDER BY timestamp_utc DESC LIMIT ?",
+                        "SELECT * FROM shield_device_trust_audit ORDER BY timestamp_utc DESC, rowid DESC LIMIT ?",
                         (limit,)
                     )
                 for r in cur.fetchall():
@@ -280,5 +291,8 @@ class TrustedDeviceManager:
         return audit
 
 
-# Global Singleton Manager
-trusted_device_manager = TrustedDeviceManager()
+# Global Singleton Manager (safely guarded if unconfigured in test environments)
+try:
+    trusted_device_manager = TrustedDeviceManager()
+except RuntimeError:
+    trusted_device_manager = None

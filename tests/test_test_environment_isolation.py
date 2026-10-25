@@ -220,6 +220,17 @@ class TestTestEnvironmentIsolation(unittest.TestCase):
         self.assertIn("NEXUS_SHIELD_DIR is not configured", str(ctx.exception))
 
     # --------------------------------------------------------------------------
+    def test_12b_shield_trusted_device_manager_fails_closed_when_unconfigured(self):
+        """TrustedDeviceManager raises RuntimeError in NEXUS_TEST_MODE if NEXUS_SHIELD_DIR is unset."""
+        from core.system_protection.trusted_devices import TrustedDeviceManager
+        os.environ["NEXUS_TEST_MODE"] = "1"
+        os.environ.pop("NEXUS_SHIELD_DIR", None)
+        os.environ.pop("NEXUS_SHIELD_DEVICES_DB", None)
+        os.environ.pop("NEXUS_SHIELD_DEVICE_DB", None)
+        with self.assertRaises(RuntimeError) as ctx:
+            TrustedDeviceManager()
+        self.assertIn("NEXUS_SHIELD_DIR is not configured", str(ctx.exception))
+
     # 7. Scheduler & Calendar Storage
     # --------------------------------------------------------------------------
     def test_13_schedule_db_fails_closed_when_unconfigured(self):

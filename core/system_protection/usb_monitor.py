@@ -144,7 +144,12 @@ class UsbMonitor:
                                             pseudo_id = generate_pseudonymized_device_id(full_id, vid, pid)
 
                                             # Determine trust classification
-                                            trust_level = trusted_device_manager.get_device_trust_level(pseudo_id)
+                                            trust_level = "UNKNOWN"
+                                            if trusted_device_manager is not None:
+                                                try:
+                                                    trust_level = trusted_device_manager.get_device_trust_level(pseudo_id)
+                                                except Exception:
+                                                    trust_level = "UNKNOWN"
                                             if trust_level == "UNKNOWN" and (full_id in self._trusted_ids or pseudo_id in self._trusted_ids):
                                                 trust_level = "TRUSTED"
 
