@@ -49,7 +49,9 @@ class QueryOptimizer:
             'what i ask', 'what i asked', 'what you reply', 'what did i ask',
             'what did i say', 'why did you say', 'why did you reply',
             'read my previous', 'check what i', 'recheck what i', 'what did i just ask',
-            'sry what i ask', 'sorry what i ask', 'sry what i asked'
+            'sry what i ask', 'sorry what i ask', 'sry what i asked',
+            'how are you today', 'how r u today', 'how are you doing today',
+            'how is your day today', 'how was your day today', 'how is it going today'
         ]
         if any(mc in clean for mc in meta_chat_indicators):
             return False
