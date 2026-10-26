@@ -7671,21 +7671,13 @@ def api_shield_sessions():
 
 
 @app.route('/api/shield/monitor/health', methods=['GET'])
-
 def api_shield_monitor_health():
-
     from core.system_protection import shield_monitor_service
-
     try:
-
         health_data = shield_monitor_service.get_health()
-
-        return jsonify({"success": True, **health_data}), 200
-
+        return jsonify({"success": True, "data": health_data, **health_data}), 200
     except Exception as e:
-
         return jsonify({"success": False, "error": str(e)}), 500
-
 
 
 @app.route('/api/shield/tasks', methods=['GET'])
@@ -7694,7 +7686,16 @@ def api_shield_tasks():
     try:
         limit = int(request.args.get('limit', 100))
         tasks = shield_monitor_service.get_scheduled_tasks(limit=limit)
-        return jsonify({"success": True, "tasks": tasks, "count": len(tasks), "data": {"tasks": tasks, "count": len(tasks)}}), 200
+        status_info = {}
+        if hasattr(shield_monitor_service, "task_monitor") and shield_monitor_service.task_monitor:
+            status_info = shield_monitor_service.task_monitor.get_status_info()
+        return jsonify({
+            "success": True,
+            "tasks": tasks,
+            "count": len(tasks),
+            "status_info": status_info,
+            "data": {"tasks": tasks, "count": len(tasks), "status_info": status_info}
+        }), 200
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
 
@@ -7705,7 +7706,16 @@ def api_shield_services():
     try:
         limit = int(request.args.get('limit', 100))
         services = shield_monitor_service.get_services(limit=limit)
-        return jsonify({"success": True, "services": services, "count": len(services), "data": {"services": services, "count": len(services)}}), 200
+        status_info = {}
+        if hasattr(shield_monitor_service, "service_monitor") and shield_monitor_service.service_monitor:
+            status_info = shield_monitor_service.service_monitor.get_status_info()
+        return jsonify({
+            "success": True,
+            "services": services,
+            "count": len(services),
+            "status_info": status_info,
+            "data": {"services": services, "count": len(services), "status_info": status_info}
+        }), 200
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
 
@@ -8159,7 +8169,7 @@ def api_shield_action_challenge(action_id):
     from core.system_protection import threat_monitoring_service
     try:
         session, _ = get_request_session()
-        session_id = session.get("session_id", "") if session else ""
+        session_id = (session.get("session_id") or session.get("session_hash") or "owner_session") if session else ""
         owner_username = session.get("username", "owner") if session else "owner"
 
         ok, raw_token, chal_dict, msg = threat_monitoring_service.request_approval_challenge(
@@ -8189,7 +8199,7 @@ def api_shield_action_approve(action_id):
     from core.system_protection import threat_monitoring_service
     try:
         session, _ = get_request_session()
-        session_id = session.get("session_id", "") if session else ""
+        session_id = (session.get("session_id") or session.get("session_hash") or "owner_session") if session else ""
         owner_username = session.get("username", "owner") if session else "owner"
 
         data = request.get_json(silent=True) or {}
@@ -8222,7 +8232,7 @@ def api_shield_action_reject(action_id):
     from core.system_protection import threat_monitoring_service
     try:
         session, _ = get_request_session()
-        session_id = session.get("session_id", "") if session else ""
+        session_id = (session.get("session_id") or session.get("session_hash") or "owner_session") if session else ""
         owner_username = session.get("username", "owner") if session else "owner"
 
         data = request.get_json(silent=True) or {}
@@ -8512,9 +8522,8 @@ def api_shield_intelligence_ask():
         )
 
         res = explanation.to_dict()
-
         res["success"] = True
-
+        res["data"] = explanation.to_dict()
         return jsonify(res), 200
 
     except Exception as e:

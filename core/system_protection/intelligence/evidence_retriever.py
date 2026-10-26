@@ -103,7 +103,21 @@ class EvidenceRetriever:
             evidence_items.extend(self._retrieve_domain_events(["login_failed", "login_burst_detected", "session_unlocked", "session_locked"]))
 
         # -------------------------------------------------------------
-        # 5. Timeline / Recent Activity / Security Summary
+        # 5. Monitoring Coverage & Unavailable Telemetry
+        # -------------------------------------------------------------
+        elif intent in ("EXPLAIN_COVERAGE", "EXPLAIN_UNAVAILABLE_TELEMETRY"):
+            evidence_items.extend(self._retrieve_coverage_evidence())
+
+        # -------------------------------------------------------------
+        # 6. Defensive Action Denials & Approvals
+        # -------------------------------------------------------------
+        elif intent == "EXPLAIN_DENIAL":
+            evidence_items.extend(self._retrieve_denial_evidence())
+        elif intent == "EXPLAIN_APPROVAL_REQUIRED":
+            evidence_items.extend(self._retrieve_approval_evidence())
+
+        # -------------------------------------------------------------
+        # 7. Timeline / Recent Activity / Security Summary
         # -------------------------------------------------------------
         elif intent in ("RECENT_ACTIVITY", "WHAT_HAPPENED", "SECURITY_SUMMARY", "WHAT_SHOULD_I_DO"):
             evidence_items.extend(self._retrieve_timeline_evidence(context, since_utc))
@@ -383,14 +397,14 @@ class EvidenceRetriever:
                     subject=_redact_user_path(sig.subject_id or sig.subject_type),
                     summary=sig_summary,
                     raw_reference_id=sig.id,
-                    confidence=sig.confidence,
+                    confidence=getattr(sig, "confidence", "HIGH"),
                     metadata={
                         "signal_id": sig.id,
                         "signal_type": sig.signal_type,
                         "severity": sig.severity,
                         "weight": sig.weight,
                         "description": _redact_user_path(sig.description),
-                        "evidence_keys": sig.evidence_keys
+                        "evidence_keys": getattr(sig, "evidence_event_ids", [])
                     },
                     quality=EvidenceQuality.MEDIUM,
                     claim_category=ClaimCategory.OBSERVED,
@@ -722,6 +736,195 @@ class EvidenceRetriever:
         # 4. Recent actions
         items.extend(self._retrieve_action_evidence(context, since_utc))
 
+        return items
+
+    def _retrieve_coverage_evidence(self) -> List[SecurityEvidence]:
+        """Retrieves active monitoring coverage, sensor health, and notes unavailable sources."""
+        items: List[SecurityEvidence] = []
+        try:
+            from ..endpoint_monitors import shield_monitor_service
+            health = shield_monitor_service.get_health()
+        except Exception:
+            health = {}
+
+        now = datetime.now(timezone.utc)
+        task_details = health.get("task_details") or {}
+        task_status = task_details.get("status", "UNKNOWN")
+        service_details = health.get("service_details") or {}
+        login_details = health.get("login_details") or {}
+
+        # 1. Process monitor
+        items.append(SecurityEvidence(
+            evidence_id="E_MON_PROC",
+            evidence_type="sensor_health",
+            source_phase=2,
+            timestamp_utc=now,
+            subject="Process Monitor",
+            summary=f"Process monitoring status: {health.get('process_monitor', 'active')}. Event telemetry actively ingested.",
+            confidence="HIGH",
+            quality=EvidenceQuality.HIGH,
+            claim_category=ClaimCategory.OBSERVED,
+            metadata={"sensor": "process_monitor", "status": health.get("process_monitor", "active")}
+        ))
+
+        # 2. Startup monitor
+        items.append(SecurityEvidence(
+            evidence_id="E_MON_START",
+            evidence_type="sensor_health",
+            source_phase=2,
+            timestamp_utc=now,
+            subject="Startup Monitor",
+            summary=f"Startup persistence monitoring status: {health.get('startup_monitor', 'active')}.",
+            confidence="HIGH",
+            quality=EvidenceQuality.HIGH,
+            claim_category=ClaimCategory.OBSERVED,
+            metadata={"sensor": "startup_monitor", "status": health.get("startup_monitor", "active")}
+        ))
+
+        # 3. Scheduled Tasks monitor (Mandatory Safeguard A)
+        if task_status == "UNAVAILABLE_DUE_TO_PERMISSIONS":
+            items.append(SecurityEvidence(
+                evidence_id="E_MON_TASK",
+                evidence_type="sensor_health",
+                source_phase=2,
+                timestamp_utc=now,
+                subject="Scheduled Tasks Monitor",
+                summary="Scheduled Tasks telemetry UNAVAILABLE_DUE_TO_PERMISSIONS. OS query requires elevated permissions. Telemetry gap is not proof of an empty task inventory.",
+                confidence="HIGH",
+                quality=EvidenceQuality.HIGH,
+                claim_category=ClaimCategory.UNKNOWN,
+                metadata={"sensor": "task_monitor", "status": task_status, "tasks_count": 0, "available": False}
+            ))
+        else:
+            items.append(SecurityEvidence(
+                evidence_id="E_MON_TASK",
+                evidence_type="sensor_health",
+                source_phase=2,
+                timestamp_utc=now,
+                subject="Scheduled Tasks Monitor",
+                summary=f"Scheduled Tasks monitoring status: {task_status}. Monitored tasks count: {task_details.get('tasks_count', 0)}.",
+                confidence="HIGH",
+                quality=EvidenceQuality.HIGH,
+                claim_category=ClaimCategory.OBSERVED,
+                metadata={"sensor": "task_monitor", "status": task_status, "tasks_count": task_details.get("tasks_count", 0), "available": True}
+            ))
+
+        # 4. Windows Services monitor
+        items.append(SecurityEvidence(
+            evidence_id="E_MON_SVC",
+            evidence_type="sensor_health",
+            source_phase=2,
+            timestamp_utc=now,
+            subject="Services Monitor",
+            summary=f"Windows Services monitoring status: {service_details.get('status', 'active')}. Monitored services count: {service_details.get('services_count', 0)}.",
+            confidence="HIGH",
+            quality=EvidenceQuality.HIGH,
+            claim_category=ClaimCategory.OBSERVED,
+            metadata={"sensor": "service_monitor", "status": service_details.get("status", "active"), "count": service_details.get("services_count", 0)}
+        ))
+
+        # 5. USB Monitor
+        items.append(SecurityEvidence(
+            evidence_id="E_MON_USB",
+            evidence_type="sensor_health",
+            source_phase=2,
+            timestamp_utc=now,
+            subject="USB Monitor",
+            summary=f"USB peripheral monitoring status: {health.get('usb_monitor', 'active')}.",
+            confidence="HIGH",
+            quality=EvidenceQuality.HIGH,
+            claim_category=ClaimCategory.OBSERVED,
+            metadata={"sensor": "usb_monitor", "status": health.get("usb_monitor", "active")}
+        ))
+
+        # 6. Login Monitor
+        items.append(SecurityEvidence(
+            evidence_id="E_MON_LOGIN",
+            evidence_type="sensor_health",
+            source_phase=2,
+            timestamp_utc=now,
+            subject="Login Monitor",
+            summary=f"Login monitoring status: {health.get('login_monitor', 'active')}. Security log status: {login_details.get('security_log_status', 'Active')}.",
+            confidence="HIGH",
+            quality=EvidenceQuality.HIGH,
+            claim_category=ClaimCategory.OBSERVED,
+            metadata={"sensor": "login_monitor", "status": health.get("login_monitor", "active")}
+        ))
+
+        return items
+
+    def _retrieve_denial_evidence(self) -> List[SecurityEvidence]:
+        """Retrieves recent denied or rejected actions and their policy context."""
+        items: List[SecurityEvidence] = []
+        try:
+            actions = self.action_store.get_actions(limit=20)
+            denied_acts = [a for a in actions if getattr(a, 'status', None) in (ActionStatus.DENIED, ActionStatus.REJECTED, ActionStatus.CANCELLED) or str(getattr(a, 'status', '')).upper() in ('DENIED', 'REJECTED', 'CANCELLED')]
+            for a in denied_acts[:5]:
+                items.append(SecurityEvidence(
+                    evidence_id=f"E_DENIED_{a.id[:8]}",
+                    evidence_type="defensive_action",
+                    source_phase=4,
+                    timestamp_utc=getattr(a, 'updated_at_utc', None) or getattr(a, 'requested_at_utc', None),
+                    subject=getattr(a, 'action_type', 'DEFENSIVE_ACTION'),
+                    summary=f"Defensive action {a.action_type} for {a.target_path or a.target_id or 'host'} was {getattr(a, 'status', 'DENIED')}: {getattr(a, 'error', None) or 'Denied by security policy or operator'}.",
+                    confidence="HIGH",
+                    quality=EvidenceQuality.HIGH,
+                    claim_category=ClaimCategory.OBSERVED,
+                    metadata={"action_id": a.id, "status": str(a.status), "error": getattr(a, 'error', None), "action_type": a.action_type}
+                ))
+        except Exception:
+            pass
+
+        if not items:
+            items.append(SecurityEvidence(
+                evidence_id="E_DENIAL_NONE",
+                evidence_type="defensive_action",
+                source_phase=4,
+                timestamp_utc=datetime.now(timezone.utc),
+                subject="Defensive Action Policy",
+                summary="No defensive actions have been denied in recent history. Actions are only denied if strict policy thresholds are unmet or owner explicitly rejects.",
+                confidence="HIGH",
+                quality=EvidenceQuality.HIGH,
+                claim_category=ClaimCategory.OBSERVED,
+                metadata={}
+            ))
+        return items
+
+    def _retrieve_approval_evidence(self) -> List[SecurityEvidence]:
+        """Retrieves actions awaiting owner approval and challenge workflow rationale."""
+        items: List[SecurityEvidence] = []
+        try:
+            actions = self.action_store.get_actions(limit=20)
+            pending = [a for a in actions if getattr(a, 'status', None) in (ActionStatus.PENDING, ActionStatus.PROPOSED, ActionStatus.AWAITING_APPROVAL) or str(getattr(a, 'status', '')).upper() in ('PENDING', 'PROPOSED', 'AWAITING_APPROVAL')]
+            for a in pending[:5]:
+                items.append(SecurityEvidence(
+                    evidence_id=f"E_PEND_{a.id[:8]}",
+                    evidence_type="defensive_action",
+                    source_phase=4,
+                    timestamp_utc=getattr(a, 'requested_at_utc', None),
+                    subject=getattr(a, 'action_type', 'DEFENSIVE_ACTION'),
+                    summary=f"Defensive action {a.action_type} awaits explicit cryptographic owner authorization under zero-autonomous-remediation policy.",
+                    confidence="HIGH",
+                    quality=EvidenceQuality.HIGH,
+                    claim_category=ClaimCategory.OBSERVED,
+                    metadata={"action_id": a.id, "status": str(a.status), "action_type": a.action_type}
+                ))
+        except Exception:
+            pass
+
+        if not items:
+            items.append(SecurityEvidence(
+                evidence_id="E_APP_RULE",
+                evidence_type="security_policy",
+                source_phase=4,
+                timestamp_utc=datetime.now(timezone.utc),
+                subject="Owner Authorization Policy",
+                summary="NEXUS Shield mandates explicit single-use cryptographic owner challenge for all protective actions. AI has zero independent execution authority.",
+                confidence="HIGH",
+                quality=EvidenceQuality.HIGH,
+                claim_category=ClaimCategory.OBSERVED,
+                metadata={"policy": "MANDATORY_OWNER_AUTHORIZATION"}
+            ))
         return items
 
 

@@ -26,6 +26,10 @@ class SecurityIntentType:
     EXPLAIN_DEFENDER = "EXPLAIN_DEFENDER"
     EXPLAIN_FIREWALL = "EXPLAIN_FIREWALL"
     EXPLAIN_ACTION = "EXPLAIN_ACTION"
+    EXPLAIN_COVERAGE = "EXPLAIN_COVERAGE"
+    EXPLAIN_DENIAL = "EXPLAIN_DENIAL"
+    EXPLAIN_APPROVAL_REQUIRED = "EXPLAIN_APPROVAL_REQUIRED"
+    EXPLAIN_UNAVAILABLE_TELEMETRY = "EXPLAIN_UNAVAILABLE_TELEMETRY"
     WHAT_SHOULD_I_DO = "WHAT_SHOULD_I_DO"
     SECURITY_SUMMARY = "SECURITY_SUMMARY"
     NOT_SECURITY = "NOT_SECURITY"
@@ -34,8 +38,10 @@ class SecurityIntentType:
         WHAT_HAPPENED, WHY_ALERT, WHY_RISK_SCORE, IS_THIS_DANGEROUS,
         CURRENT_SECURITY_STATUS, WHAT_NEXUS_DID, WHAT_CHANGED, RECENT_ACTIVITY,
         EXPLAIN_PROCESS, EXPLAIN_USB, EXPLAIN_LOGIN, EXPLAIN_STARTUP,
-        EXPLAIN_DEFENDER, EXPLAIN_FIREWALL, EXPLAIN_ACTION, WHAT_SHOULD_I_DO,
-        SECURITY_SUMMARY
+        EXPLAIN_DEFENDER, EXPLAIN_FIREWALL, EXPLAIN_ACTION,
+        EXPLAIN_COVERAGE, EXPLAIN_DENIAL, EXPLAIN_APPROVAL_REQUIRED,
+        EXPLAIN_UNAVAILABLE_TELEMETRY,
+        WHAT_SHOULD_I_DO, SECURITY_SUMMARY
     ]
 
 
@@ -105,6 +111,10 @@ class SecurityIntentClassifier:
         self.p_login = re.compile(r"\b(login(s)?|failed login|logon|session unlock|brute force|auth(entication)? failure)\b", re.IGNORECASE)
         self.p_process = re.compile(r"\b(process(es)?|executable|binary|\.exe|\.dll|\.bat|\.ps1|unsigned process|temp execution)\b", re.IGNORECASE)
         self.p_action = re.compile(r"\b(action(s)?|audit ledger|audit log|audit chain|tamper|remediation|quarantine)\b", re.IGNORECASE)
+        self.p_coverage = re.compile(r"\b(monitoring coverage|coverage|active monitors|sensor health|sensors active|monitor status|what is monitored|is task monitoring active|is process monitor running|sensor status)\b", re.IGNORECASE)
+        self.p_denial = re.compile(r"\b(why was (the )?action (denied|rejected|blocked|cancelled)|why was it denied|why denied|why did (the )?action fail|why was it rejected)\b", re.IGNORECASE)
+        self.p_approval = re.compile(r"\b(why (is )?(an? )?(owner |operator )?approval required|why (do you|nexus) need approval|why (is an? )?(owner )?challenge required|why do i have to approve|require(s)? (owner )?approval|owner approval)\b", re.IGNORECASE)
+        self.p_unavailable = re.compile(r"\b(why (is )?telemetry unavailable|missing telemetry|why (is )?scheduled task(s)?( monitoring)? unavailable|unavailable due to permissions|missing data|sensor unavailable)\b", re.IGNORECASE)
 
         # Time window extraction regex
         self.p_time_15m = re.compile(r"\b(last 15 (min|minutes|mins)|past 15 (min|minutes|mins))\b", re.IGNORECASE)
@@ -218,6 +228,22 @@ class SecurityIntentClassifier:
         # 6. Recommendations / next steps
         if self.p_recommendation.search(lower):
             return SecurityIntentType.WHAT_SHOULD_I_DO, 0.90, meta
+
+        # 6b. Coverage / Sensor Health query
+        if self.p_coverage.search(lower):
+            return SecurityIntentType.EXPLAIN_COVERAGE, 0.95, meta
+
+        # 6c. Denial query
+        if self.p_denial.search(lower):
+            return SecurityIntentType.EXPLAIN_DENIAL, 0.95, meta
+
+        # 6d. Approval required query
+        if self.p_approval.search(lower):
+            return SecurityIntentType.EXPLAIN_APPROVAL_REQUIRED, 0.95, meta
+
+        # 6e. Unavailable telemetry query
+        if self.p_unavailable.search(lower):
+            return SecurityIntentType.EXPLAIN_UNAVAILABLE_TELEMETRY, 0.95, meta
 
         # 7. Posture & Status questions
         if self.p_status.search(lower):

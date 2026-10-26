@@ -166,7 +166,11 @@ class TestShieldAuthorization(BaseIsolatedActionTestCase):
     def test_03_invalid_csrf_rejected_at_server(self):
         """3. Invalid or missing CSRF token is rejected with 403 on state-changing action requests."""
         # Test server client with mock session lacking valid CSRF
-        from server.server import app
+        try:
+            from server.server import app
+        except (ModuleNotFoundError, ImportError):
+            import server as _srv
+            app = getattr(_srv, "app", None)
         from core.auth.decorators import session_manager
         client = app.test_client()
 
@@ -684,7 +688,11 @@ class TestShieldDefensiveSafety(BaseIsolatedActionTestCase):
 
     def test_27_no_generic_pc_control(self):
         """27. Legacy PC Control endpoints remain permanently decommissioned with 403."""
-        from server.server import app
+        try:
+            from server.server import app
+        except (ModuleNotFoundError, ImportError):
+            import server as _srv
+            app = getattr(_srv, "app", None)
         client = app.test_client()
         res = client.post("/api/pc/action", json={"action": "mouse_click"})
         self.assertEqual(res.status_code, 403)

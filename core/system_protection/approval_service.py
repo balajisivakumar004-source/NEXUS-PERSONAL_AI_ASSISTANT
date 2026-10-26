@@ -47,7 +47,7 @@ class ApprovalService:
     ):
         self.action_store = action_store or shield_action_store
         self.executor = executor or action_executor
-        self.challenge_manager = challenge_mgr or challenge_manager
+        self.challenge_manager = challenge_mgr or (ChallengeManager(action_store=self.action_store) if action_store else challenge_manager)
 
     def request_approval_challenge(
         self,

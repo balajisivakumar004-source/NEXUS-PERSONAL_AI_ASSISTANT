@@ -154,6 +154,10 @@ class SecurityExplanation:
     detail_mode: str = DetailMode.STANDARD     # brief, standard, or technical
     evidence_items: List[Dict[str, Any]] = field(default_factory=list) # Full structured evidence list for UI
     telemetry: Dict[str, Any] = field(default_factory=dict)            # Timing and execution telemetry
+    observed_facts: List[str] = field(default_factory=list)            # Direct observed telemetry facts
+    inferences: List[str] = field(default_factory=list)                # Bounded heuristic correlations
+    uncertainties: List[str] = field(default_factory=list)             # Known telemetry gaps or unavailable sources
+    recommendations: List[str] = field(default_factory=list)           # Safe non-destructive owner recommendations
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -168,7 +172,11 @@ class SecurityExplanation:
             "intent": self.intent,
             "detail_mode": self.detail_mode,
             "evidence": self.evidence_items or [e for e in self.evidence_items],
-            "telemetry": self.telemetry
+            "telemetry": self.telemetry,
+            "observed_facts": self.observed_facts,
+            "inferences": self.inferences,
+            "uncertainties": self.uncertainties,
+            "recommendations": self.recommendations
         }
 
     @classmethod
@@ -185,5 +193,9 @@ class SecurityExplanation:
             intent=d.get("intent", "SECURITY_SUMMARY"),
             detail_mode=d.get("detail_mode", DetailMode.STANDARD),
             evidence_items=d.get("evidence", []),
-            telemetry=d.get("telemetry", {})
+            telemetry=d.get("telemetry", {}),
+            observed_facts=d.get("observed_facts", []),
+            inferences=d.get("inferences", []),
+            uncertainties=d.get("uncertainties", []),
+            recommendations=d.get("recommendations", [])
         )

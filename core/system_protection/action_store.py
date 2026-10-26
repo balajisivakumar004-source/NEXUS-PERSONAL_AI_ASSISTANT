@@ -518,11 +518,18 @@ class ShieldActionStore:
             conn = self._get_connection()
             try:
                 if status:
-                    rows = conn.execute("""
-                        SELECT * FROM action_requests
-                        WHERE status = ?
-                        ORDER BY requested_at_utc DESC LIMIT ?
-                    """, (status, limit)).fetchall()
+                    if status in (ActionStatus.PENDING, "PENDING"):
+                        rows = conn.execute("""
+                            SELECT * FROM action_requests
+                            WHERE status IN (?, ?, ?)
+                            ORDER BY requested_at_utc DESC LIMIT ?
+                        """, (ActionStatus.PENDING, ActionStatus.PROPOSED, ActionStatus.AWAITING_APPROVAL, limit)).fetchall()
+                    else:
+                        rows = conn.execute("""
+                            SELECT * FROM action_requests
+                            WHERE status = ?
+                            ORDER BY requested_at_utc DESC LIMIT ?
+                        """, (status, limit)).fetchall()
                 else:
                     rows = conn.execute("""
                         SELECT * FROM action_requests

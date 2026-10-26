@@ -49,9 +49,9 @@ from .policy_models import (
     _to_iso,
 )
 from .action_store import ShieldActionStore, shield_action_store
-from .policy_engine import PolicyEngine, policy_engine
-from .action_executor import ActionExecutor, action_executor
-from .approval_service import ApprovalService, approval_service
+from .policy_engine import PolicyEngine, policy_engine as global_policy_engine
+from .action_executor import ActionExecutor, action_executor as global_action_executor
+from .approval_service import ApprovalService, approval_service as global_approval_service
 
 logger = logging.getLogger("nexus.shield.threat_service")
 
@@ -85,9 +85,9 @@ class ThreatMonitoringService:
 
         # Phase 4: Policy & Defensive Action Components
         self.action_store = action_store or shield_action_store
-        self.policy_engine = policy_engine or policy_engine_instance if 'policy_engine_instance' in locals() else (policy_engine or policy_engine)
-        self.action_executor = action_executor or action_executor
-        self.approval_service = approval_service or approval_service
+        self.policy_engine = policy_engine or (PolicyEngine(action_store=self.action_store) if action_store else global_policy_engine)
+        self.action_executor = action_executor or (ActionExecutor(action_store=self.action_store) if action_store else global_action_executor)
+        self.approval_service = approval_service or (ApprovalService(action_store=self.action_store, executor=self.action_executor) if action_store else global_approval_service)
 
         self._running = False
         self._thread: Optional[threading.Thread] = None

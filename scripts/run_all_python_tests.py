@@ -7,6 +7,8 @@ import re
 test_files = sorted([f for f in os.listdir('tests') if f.startswith('test_') and f.endswith('.py')])
 if 'test_browser_smoke.py' in test_files:
     test_files.remove('test_browser_smoke.py')
+if 'test_shield_hud_browser_playwright.py' in test_files:
+    test_files.remove('test_shield_hud_browser_playwright.py')
 
 print(f"Running {len(test_files)} non-browser test suites in isolated subprocesses...", flush=True)
 
