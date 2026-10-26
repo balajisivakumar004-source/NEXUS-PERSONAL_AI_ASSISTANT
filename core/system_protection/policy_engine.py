@@ -226,11 +226,15 @@ class PolicyEngine:
             "assessment_score": assessment.score,
             "assessment_level": assessment.level,
             "confidence": assessment.confidence,
+            "evidence_semantic": getattr(assessment, "evidence_semantic", "SUSPICIOUS_INDICATOR"),
             "reasons": assessment.reasons,
             "signals": [s.signal_type for s in assessment.signals],
             "evidence_event_ids": assessment.evidence_event_ids,
         }
         evidence.update(evidence_det_meta)
+
+        from .challenge_manager import compute_evidence_hash
+        ev_hash = compute_evidence_hash(evidence)
 
         action_id = f"act_{hashlib.md5(f'{action_key}_{now.timestamp()}'.encode()).hexdigest()[:12]}"
 
@@ -242,7 +246,7 @@ class PolicyEngine:
             target_type=target_type,
             target_id=target_id,
             requested_at_utc=now,
-            status=ActionStatus.PENDING,
+            status=ActionStatus.PROPOSED if requires_approval else ActionStatus.PENDING,
             requires_approval=requires_approval,
             approved_at_utc=None,
             executed_at_utc=None,
@@ -252,7 +256,10 @@ class PolicyEngine:
             target_path=target_path,
             result={},
             evidence=evidence,
-            error=None
+            error=None,
+            challenge_id=None,
+            action_mode="dry_run",
+            evidence_hash=ev_hash
         )
 
     def _is_assessment_suppressed(self, assessment: ThreatAssessment) -> bool:

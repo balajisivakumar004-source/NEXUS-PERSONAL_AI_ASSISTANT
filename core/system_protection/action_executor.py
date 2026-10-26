@@ -418,8 +418,13 @@ class ActionExecutor:
         self.action_store = action_store or shield_action_store
         self.event_store = event_store or shield_event_store
         self.provider = provider or WindowsSecurityActionProvider()
-        # Default mode is dry_run as required by Section 8, 46
-        self._mode = mode or os.environ.get("SHIELD_ACTION_MODE", "dry_run").lower()
+        # Default mode is dry_run as strictly required by Sub-Phase 2.5 safety rules
+        self._mode = (
+            mode or
+            os.environ.get("NEXUS_SHIELD_ACTION_MODE") or
+            os.environ.get("SHIELD_ACTION_MODE") or
+            "dry_run"
+        ).lower()
 
     @property
     def mode(self) -> str:
@@ -537,13 +542,14 @@ class ActionExecutor:
 
         # 5. Process Outcome
         if exec_res.get("success"):
-            action_req.status = ActionStatus.SUCCEEDED
+            final_status = ActionStatus.DRY_RUN_COMPLETED if self._mode == "dry_run" else ActionStatus.SUCCEEDED
+            action_req.status = final_status
             action_req.executed_at_utc = exec_time
             action_req.result = exec_res
             action_req.error = None
             self.action_store.update_action_status(
                 action_req.id,
-                ActionStatus.SUCCEEDED,
+                final_status,
                 executed_at_utc=exec_time,
                 result=exec_res
             )
@@ -608,7 +614,12 @@ class ActionExecutor:
         if req.action_type == DefensiveActionType.REQUEST_DEFENDER_REMEDIATION:
             target = req.target_id or (req.evidence or {}).get("defender_threat_id") or ""
             if isinstance(self.provider, MockSecurityActionProvider):
-                return self.provider.request_remediation(target, req.evidence)
+                res = self.provider.request_remediation(target, req.evidence)
+                res["simulated"] = True
+                res["action_mode"] = "dry_run"
+                if not str(res.get("message", "")).startswith("[SIMULATION]"):
+                    res["message"] = f"[SIMULATION] {res.get('message', '')}"
+                return res
             return {
                 "success": True,
                 "simulated": True,
@@ -631,25 +642,36 @@ class ActionExecutor:
     def _dispatch_live(self, req: DefensiveActionRequest) -> Tuple[Dict[str, Any], str]:
         """Dispatches live execution to the configured SecurityActionProvider."""
         action = req.action_type
-        if action == DefensiveActionType.REQUEST_DEFENDER_QUICK_SCAN:
-            return self.provider.request_quick_scan(), "windows_defender"
-        elif action == DefensiveActionType.REQUEST_DEFENDER_CUSTOM_SCAN:
-            target = req.target_path or req.target_id or ""
-            return self.provider.request_custom_scan(target), "windows_defender"
-        elif action == DefensiveActionType.REQUEST_DEFENDER_REMEDIATION:
-            target = req.target_id or (req.evidence or {}).get("defender_threat_id") or ""
-            return self.provider.request_remediation(target, req.evidence), "windows_defender"
-        elif action == DefensiveActionType.LOCK_WORKSTATION_FOR_SECURITY_POLICY:
-            return self.provider.lock_workstation(), "user32_lock"
-        elif action == DefensiveActionType.MARK_DEVICE_UNTRUSTED:
-            # Policy metadata operation
+
+        # Policy metadata operations (purely internal to NEXUS Shield)
+        if action == DefensiveActionType.MARK_DEVICE_UNTRUSTED:
             return {"success": True, "provider": "nexus_shield", "device_id": req.target_id, "trust": "UNTRUSTED"}, "nexus_shield"
         elif action == DefensiveActionType.ACKNOWLEDGE_THREAT:
             return {"success": True, "provider": "nexus_shield", "assessment_id": req.assessment_id, "status": "ACKNOWLEDGED"}, "nexus_shield"
         elif action == DefensiveActionType.SUPPRESS_FALSE_POSITIVE:
             return {"success": True, "provider": "nexus_shield", "target": req.target_id, "suppressed": True}, "nexus_shield"
 
-        return {"success": False, "error": f"Unhandled action type: {action}"}, "unknown"
+        # For OS-modifying operations, if using mock provider (in test mode), permit mock dispatch
+        if isinstance(self.provider, MockSecurityActionProvider):
+            if action == DefensiveActionType.REQUEST_DEFENDER_QUICK_SCAN:
+                return self.provider.request_quick_scan(), "mock_defender"
+            elif action == DefensiveActionType.REQUEST_DEFENDER_CUSTOM_SCAN:
+                target = req.target_path or req.target_id or ""
+                return self.provider.request_custom_scan(target), "mock_defender"
+            elif action == DefensiveActionType.REQUEST_DEFENDER_REMEDIATION:
+                target = req.target_id or (req.evidence or {}).get("defender_threat_id") or ""
+                return self.provider.request_remediation(target, req.evidence), "mock_defender"
+            elif action == DefensiveActionType.LOCK_WORKSTATION_FOR_SECURITY_POLICY:
+                return self.provider.lock_workstation(), "mock_lock"
+
+        # Fail-closed safety guard for live OS modification against real Windows host in Sub-Phase 2.5
+        logger.warning("Live OS action '%s' blocked by Sub-Phase 2.5 fail-closed safety constraint.", action)
+        return {
+            "success": False,
+            "action_mode": "live",
+            "error": "LIVE_EXECUTION_DISARMED: Sub-Phase 2.5 strictly enforces dry-run safety. Live OS modification is disabled.",
+            "exit_code": 403
+        }, "live_disarmed"
 
     def _finalize_failure(
         self,

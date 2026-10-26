@@ -23,10 +23,12 @@ from .policy_models import (
     DefensiveActionRequest,
     ActionAuditEntry,
     TrustedItem,
+    ChallengeToken,
     DefensiveActionType,
     ActionAuthorizationLevel,
     ActionStatus,
     TrustScope,
+    is_valid_transition,
     _to_iso,
     _from_iso,
     _iso_now,
@@ -118,6 +120,16 @@ class ShieldActionStore:
                     );
                 """)
 
+                # Check and apply migrations for action_requests columns
+                act_rows = conn.execute("PRAGMA table_info(action_requests)").fetchall()
+                act_cols = [c[1] for c in act_rows]
+                if "challenge_id" not in act_cols:
+                    conn.execute("ALTER TABLE action_requests ADD COLUMN challenge_id TEXT")
+                if "action_mode" not in act_cols:
+                    conn.execute("ALTER TABLE action_requests ADD COLUMN action_mode TEXT DEFAULT 'dry_run'")
+                if "evidence_hash" not in act_cols:
+                    conn.execute("ALTER TABLE action_requests ADD COLUMN evidence_hash TEXT")
+
                 # 3. Action Audit Log Table (Append-only Hash-Chained Ledger)
                 conn.execute("""
                     CREATE TABLE IF NOT EXISTS action_audit_log (
@@ -161,7 +173,28 @@ class ShieldActionStore:
                                          (entry.previous_hash, entry.entry_hash, entry.id))
                         curr_prev = entry.entry_hash
 
-                # 4. Trusted Items Table (False-Positive Suppressions & USB trust)
+                # 4. Cryptographic Approval Challenges Table (Sub-Phase 2.5)
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS approval_challenges (
+                        challenge_id TEXT PRIMARY KEY,
+                        action_id TEXT NOT NULL,
+                        token_hash TEXT NOT NULL,
+                        action_type TEXT NOT NULL,
+                        target_id TEXT,
+                        policy_id TEXT,
+                        evidence_hash TEXT NOT NULL,
+                        session_id TEXT NOT NULL,
+                        owner_username TEXT NOT NULL,
+                        created_at_utc TEXT NOT NULL,
+                        expires_at_utc TEXT NOT NULL,
+                        consumed_at_utc TEXT,
+                        attempts INTEGER NOT NULL DEFAULT 0,
+                        revoked INTEGER NOT NULL DEFAULT 0,
+                        FOREIGN KEY(action_id) REFERENCES action_requests(id)
+                    );
+                """)
+
+                # 5. Trusted Items Table (False-Positive Suppressions & USB trust)
                 conn.execute("""
                     CREATE TABLE IF NOT EXISTS trusted_items (
                         id TEXT PRIMARY KEY,
@@ -182,6 +215,9 @@ class ShieldActionStore:
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_action_id ON action_audit_log(action_id);")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON action_audit_log(timestamp_utc);")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_trusted_ident ON trusted_items(identifier, item_type);")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_chal_action ON approval_challenges(action_id);")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_chal_token_hash ON approval_challenges(token_hash);")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_chal_session ON approval_challenges(session_id);")
 
                 conn.commit()
             finally:
@@ -355,15 +391,19 @@ class ShieldActionStore:
     def create_action_request(self, action_req: DefensiveActionRequest) -> bool:
         """Inserts a new action request. Fails gracefully if action_key duplicates an active action."""
         with self._lock:
-            conn = self._get_connection()
+            try:
+                conn = self._get_connection()
+            except Exception as e:
+                logger.error("Database connection failure in create_action_request: %s", e)
+                return False
             try:
                 conn.execute("""
                     INSERT INTO action_requests (
                         id, assessment_id, policy_id, action_type, target_type, target_id,
                         requested_at_utc, status, requires_approval, approved_at_utc,
                         executed_at_utc, expires_at_utc, action_key, target_hash, target_path,
-                        result, evidence, error
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        result, evidence, error, challenge_id, action_mode, evidence_hash
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, (
                     action_req.id, action_req.assessment_id, action_req.policy_id,
                     action_req.action_type, action_req.target_type, action_req.target_id,
@@ -372,12 +412,16 @@ class ShieldActionStore:
                     _to_iso(action_req.executed_at_utc), _to_iso(action_req.expires_at_utc),
                     action_req.action_key, action_req.target_hash, action_req.target_path,
                     json.dumps(action_req.result), json.dumps(action_req.evidence),
-                    action_req.error
+                    action_req.error, action_req.challenge_id, action_req.action_mode,
+                    action_req.evidence_hash
                 ))
                 conn.commit()
                 return True
             except sqlite3.IntegrityError:
                 logger.warning("Duplicate action_key rejected for idempotency: %s", action_req.action_key)
+                return False
+            except Exception as e:
+                logger.error("Failed to execute create_action_request for %s: %s", action_req.id, e)
                 return False
             finally:
                 conn.close()
@@ -414,8 +458,21 @@ class ShieldActionStore:
         error: Optional[str] = None
     ) -> bool:
         with self._lock:
-            conn = self._get_connection()
             try:
+                conn = self._get_connection()
+            except Exception as e:
+                logger.error("Database connection failure in update_action_status: %s", e)
+                return False
+            try:
+                # 1. State machine validation
+                current_row = conn.execute("SELECT status FROM action_requests WHERE id = ?", (action_id,)).fetchone()
+                if not current_row:
+                    return False
+                curr_status = current_row["status"]
+                if not is_valid_transition(curr_status, status):
+                    logger.warning("Invalid action state transition rejected: %s -> %s for action %s", curr_status, status, action_id)
+                    return False
+
                 params = [status]
                 updates = ["status = ?"]
 
@@ -437,6 +494,9 @@ class ShieldActionStore:
                 cur = conn.execute(query, params)
                 conn.commit()
                 return cur.rowcount > 0
+            except Exception as e:
+                logger.error("Failed to execute update_action_status for %s: %s", action_id, e)
+                return False
             finally:
                 conn.close()
 
@@ -446,9 +506,9 @@ class ShieldActionStore:
             try:
                 rows = conn.execute("""
                     SELECT * FROM action_requests
-                    WHERE status = ?
+                    WHERE status IN (?, ?, ?)
                     ORDER BY requested_at_utc DESC
-                """, (ActionStatus.PENDING,)).fetchall()
+                """, (ActionStatus.PENDING, ActionStatus.PROPOSED, ActionStatus.AWAITING_APPROVAL)).fetchall()
                 return [self._row_to_action(r) for r in rows]
             finally:
                 conn.close()
@@ -477,12 +537,24 @@ class ShieldActionStore:
         with self._lock:
             conn = self._get_connection()
             try:
-                row = conn.execute("""
+                counted_statuses = (
+                    ActionStatus.PENDING,
+                    ActionStatus.PROPOSED,
+                    ActionStatus.AWAITING_APPROVAL,
+                    ActionStatus.APPROVED,
+                    ActionStatus.EXECUTING,
+                    ActionStatus.SUCCEEDED,
+                    ActionStatus.DRY_RUN_COMPLETED,
+                )
+                placeholders = ", ".join("?" for _ in counted_statuses)
+                query = f"""
                     SELECT COUNT(*) as cnt FROM action_requests
                     WHERE action_type = ?
                       AND requested_at_utc >= ?
-                      AND status IN (?, ?, ?)
-                """, (action_type, _to_iso(since_utc), ActionStatus.PENDING, ActionStatus.APPROVED, ActionStatus.SUCCEEDED)).fetchone()
+                      AND status IN ({placeholders})
+                """
+                params = [action_type, _to_iso(since_utc)] + list(counted_statuses)
+                row = conn.execute(query, params).fetchone()
                 return int(row["cnt"]) if row else 0
             finally:
                 conn.close()
@@ -689,6 +761,133 @@ class ShieldActionStore:
                 conn.close()
 
     # -------------------------------------------------------------------------
+    # 5. CRYPTOGRAPHIC APPROVAL CHALLENGES (Sub-Phase 2.5)
+    # -------------------------------------------------------------------------
+    def save_challenge(self, challenge: ChallengeToken) -> bool:
+        """Saves a new cryptographic approval challenge to the store."""
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                conn.execute("""
+                    INSERT INTO approval_challenges (
+                        challenge_id, action_id, token_hash, action_type, target_id,
+                        policy_id, evidence_hash, session_id, owner_username,
+                        created_at_utc, expires_at_utc, consumed_at_utc, attempts, revoked
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    challenge.challenge_id, challenge.action_id, challenge.token_hash,
+                    challenge.action_type, challenge.target_id, challenge.policy_id,
+                    challenge.evidence_hash, challenge.session_id, challenge.owner_username,
+                    _to_iso(challenge.created_at_utc), _to_iso(challenge.expires_at_utc),
+                    _to_iso(challenge.consumed_at_utc), challenge.attempts,
+                    1 if challenge.revoked else 0
+                ))
+                conn.commit()
+                return True
+            except Exception as e:
+                logger.error("Failed to save approval challenge: %s", e)
+                return False
+            finally:
+                conn.close()
+
+    def get_challenge(self, challenge_id: str) -> Optional[ChallengeToken]:
+        """Retrieves an approval challenge by its ID."""
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                row = conn.execute("SELECT * FROM approval_challenges WHERE challenge_id = ?", (challenge_id,)).fetchone()
+                return self._row_to_challenge(row) if row else None
+            finally:
+                conn.close()
+
+    def get_challenge_by_hash(self, token_hash: str) -> Optional[ChallengeToken]:
+        """Retrieves an approval challenge by the hash of its token."""
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                row = conn.execute("SELECT * FROM approval_challenges WHERE token_hash = ?", (token_hash,)).fetchone()
+                return self._row_to_challenge(row) if row else None
+            finally:
+                conn.close()
+
+    def get_active_challenges_for_action(self, action_id: str) -> List[ChallengeToken]:
+        """Retrieves all non-revoked, unconsumed challenges for a given action request."""
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                rows = conn.execute("""
+                    SELECT * FROM approval_challenges
+                    WHERE action_id = ? AND revoked = 0 AND consumed_at_utc IS NULL
+                    ORDER BY created_at_utc DESC
+                """, (action_id,)).fetchall()
+                return [self._row_to_challenge(r) for r in rows]
+            finally:
+                conn.close()
+
+    def consume_challenge(self, challenge_id: str, consumed_at: Optional[datetime] = None) -> bool:
+        """Atomically marks a challenge as consumed (single-use)."""
+        now_iso = _to_iso(consumed_at or _iso_now())
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                cur = conn.execute("""
+                    UPDATE approval_challenges
+                    SET consumed_at_utc = ?
+                    WHERE challenge_id = ? AND consumed_at_utc IS NULL AND revoked = 0
+                """, (now_iso, challenge_id))
+                conn.commit()
+                return cur.rowcount > 0
+            finally:
+                conn.close()
+
+    def record_challenge_attempt(self, challenge_id: str) -> int:
+        """Increments failed verification attempts; burns/revokes if >= 3 attempts."""
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                cur = conn.execute("""
+                    UPDATE approval_challenges
+                    SET attempts = attempts + 1,
+                        revoked = CASE WHEN attempts + 1 >= 3 THEN 1 ELSE revoked END
+                    WHERE challenge_id = ?
+                """, (challenge_id,))
+                conn.commit()
+                row = conn.execute("SELECT attempts FROM approval_challenges WHERE challenge_id = ?", (challenge_id,)).fetchone()
+                return int(row["attempts"]) if row else 999
+            finally:
+                conn.close()
+
+    def revoke_challenges_for_action(self, action_id: str, reason: str = "revoked") -> int:
+        """Revokes all active challenges for an action (e.g. upon denial or policy modification)."""
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                cur = conn.execute("""
+                    UPDATE approval_challenges
+                    SET revoked = 1
+                    WHERE action_id = ? AND revoked = 0 AND consumed_at_utc IS NULL
+                """, (action_id,))
+                conn.commit()
+                return cur.rowcount
+            finally:
+                conn.close()
+
+    def prune_expired_challenges(self) -> int:
+        """Removes stale challenges expired more than 1 hour ago."""
+        cutoff_iso = _to_iso(_iso_now() - timedelta(hours=1))
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                cur = conn.execute("""
+                    DELETE FROM approval_challenges
+                    WHERE expires_at_utc < ?
+                """, (cutoff_iso,))
+                conn.commit()
+                return cur.rowcount
+            finally:
+                conn.close()
+
+    # -------------------------------------------------------------------------
     # ROW DESERIALIZERS
     # -------------------------------------------------------------------------
     def _row_to_policy(self, r: sqlite3.Row) -> SecurityPolicy:
@@ -710,6 +909,7 @@ class ShieldActionStore:
         )
 
     def _row_to_action(self, r: sqlite3.Row) -> DefensiveActionRequest:
+        keys = r.keys()
         return DefensiveActionRequest(
             id=r["id"],
             assessment_id=r["assessment_id"],
@@ -729,6 +929,28 @@ class ShieldActionStore:
             result=json.loads(r["result"] or "{}"),
             evidence=json.loads(r["evidence"] or "{}"),
             error=r["error"],
+            challenge_id=r["challenge_id"] if "challenge_id" in keys else None,
+            action_mode=r["action_mode"] if "action_mode" in keys and r["action_mode"] else "dry_run",
+            evidence_hash=r["evidence_hash"] if "evidence_hash" in keys else None,
+        )
+
+    def _row_to_challenge(self, r: sqlite3.Row) -> ChallengeToken:
+        keys = r.keys()
+        return ChallengeToken(
+            challenge_id=r["challenge_id"],
+            action_id=r["action_id"],
+            token_hash=r["token_hash"],
+            action_type=r["action_type"],
+            target_id=r["target_id"] if "target_id" in keys else None,
+            policy_id=r["policy_id"] if "policy_id" in keys else None,
+            evidence_hash=r["evidence_hash"] if "evidence_hash" in keys else "",
+            session_id=r["session_id"],
+            owner_username=r["owner_username"],
+            created_at_utc=_from_iso(r["created_at_utc"]),
+            expires_at_utc=_from_iso(r["expires_at_utc"]),
+            consumed_at_utc=_from_iso(r["consumed_at_utc"]) if r["consumed_at_utc"] else None,
+            attempts=int(r["attempts"]),
+            revoked=bool(r["revoked"]),
         )
 
     def _row_to_audit(self, r: sqlite3.Row) -> ActionAuditEntry:

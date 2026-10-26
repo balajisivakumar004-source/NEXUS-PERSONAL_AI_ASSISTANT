@@ -50,19 +50,83 @@ class ActionAuthorizationLevel:
 
 class ActionStatus:
     """Lifecycle statuses for defensive action requests."""
-    PENDING = "PENDING"
+    PROPOSED = "PROPOSED"
+    AWAITING_APPROVAL = "AWAITING_APPROVAL"
+    PENDING = "PENDING"  # Backward-compatible alias for PROPOSED / AWAITING_APPROVAL
     APPROVED = "APPROVED"
-    REJECTED = "REJECTED"
+    DENIED = "DENIED"
+    REJECTED = "REJECTED"  # Backward-compatible alias for DENIED
     EXECUTING = "EXECUTING"
     SUCCEEDED = "SUCCEEDED"
+    DRY_RUN_COMPLETED = "DRY_RUN_COMPLETED"
     FAILED = "FAILED"
     EXPIRED = "EXPIRED"
     CANCELLED = "CANCELLED"
 
     ALL = {
-        PENDING, APPROVED, REJECTED, EXECUTING,
-        SUCCEEDED, FAILED, EXPIRED, CANCELLED
+        PROPOSED, AWAITING_APPROVAL, PENDING, APPROVED,
+        DENIED, REJECTED, EXECUTING, SUCCEEDED,
+        DRY_RUN_COMPLETED, FAILED, EXPIRED, CANCELLED
     }
+
+    TERMINAL = {
+        DENIED, REJECTED, SUCCEEDED, DRY_RUN_COMPLETED, FAILED, EXPIRED, CANCELLED
+    }
+
+
+# Permitted state transitions in the defensive action state machine
+VALID_TRANSITIONS: Dict[str, Set[str]] = {
+    ActionStatus.PROPOSED: {
+        ActionStatus.AWAITING_APPROVAL,
+        ActionStatus.PENDING,
+        ActionStatus.APPROVED,
+        ActionStatus.DENIED,
+        ActionStatus.REJECTED,
+        ActionStatus.EXPIRED,
+        ActionStatus.CANCELLED,
+    },
+    ActionStatus.PENDING: {
+        ActionStatus.AWAITING_APPROVAL,
+        ActionStatus.APPROVED,
+        ActionStatus.DENIED,
+        ActionStatus.REJECTED,
+        ActionStatus.EXPIRED,
+        ActionStatus.CANCELLED,
+    },
+    ActionStatus.AWAITING_APPROVAL: {
+        ActionStatus.APPROVED,
+        ActionStatus.DENIED,
+        ActionStatus.REJECTED,
+        ActionStatus.EXPIRED,
+        ActionStatus.CANCELLED,
+    },
+    ActionStatus.APPROVED: {
+        ActionStatus.EXECUTING,
+        ActionStatus.CANCELLED,
+        ActionStatus.FAILED,
+    },
+    ActionStatus.EXECUTING: {
+        ActionStatus.DRY_RUN_COMPLETED,
+        ActionStatus.SUCCEEDED,
+        ActionStatus.FAILED,
+    },
+    # Terminal states have no forward transitions
+    ActionStatus.DENIED: set(),
+    ActionStatus.REJECTED: set(),
+    ActionStatus.DRY_RUN_COMPLETED: set(),
+    ActionStatus.SUCCEEDED: set(),
+    ActionStatus.FAILED: set(),
+    ActionStatus.EXPIRED: set(),
+    ActionStatus.CANCELLED: set(),
+}
+
+
+def is_valid_transition(from_status: str, to_status: str) -> bool:
+    """Validates whether a status transition is permitted in the lifecycle state machine."""
+    if from_status == to_status:
+        return True
+    allowed = VALID_TRANSITIONS.get(from_status, set())
+    return to_status in allowed
 
 
 class TrustScope:
@@ -203,6 +267,9 @@ class DefensiveActionRequest:
     target_hash: Optional[str] = None
     target_path: Optional[str] = None
     expires_at_utc: Optional[datetime] = None
+    challenge_id: Optional[str] = None
+    action_mode: str = "dry_run"
+    evidence_hash: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -224,6 +291,9 @@ class DefensiveActionRequest:
             "action_key": self.action_key,
             "target_hash": self.target_hash,
             "target_path": self.target_path,
+            "challenge_id": self.challenge_id,
+            "action_mode": self.action_mode,
+            "evidence_hash": self.evidence_hash,
         }
 
     @classmethod
@@ -247,6 +317,72 @@ class DefensiveActionRequest:
             action_key=data.get("action_key"),
             target_hash=data.get("target_hash"),
             target_path=data.get("target_path"),
+            challenge_id=data.get("challenge_id"),
+            action_mode=data.get("action_mode") or "dry_run",
+            evidence_hash=data.get("evidence_hash"),
+        )
+
+
+@dataclass
+class ChallengeToken:
+    """Cryptographic challenge token for human-in-the-loop owner action approval."""
+    challenge_id: str
+    action_id: str
+    token_hash: str
+    action_type: str
+    session_id: str
+    owner_username: str
+    created_at_utc: datetime
+    expires_at_utc: datetime
+    target_id: Optional[str] = None
+    policy_id: Optional[str] = None
+    evidence_hash: str = ""
+    consumed_at_utc: Optional[datetime] = None
+    attempts: int = 0
+    revoked: bool = False
+
+    def is_expired(self, now: Optional[datetime] = None) -> bool:
+        check_now = now or _iso_now()
+        return check_now > self.expires_at_utc
+
+    def is_valid(self, now: Optional[datetime] = None) -> bool:
+        return (not self.revoked) and (self.consumed_at_utc is None) and (not self.is_expired(now)) and (self.attempts <= 3)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "challenge_id": self.challenge_id,
+            "action_id": self.action_id,
+            "token_hash": self.token_hash,
+            "action_type": self.action_type,
+            "target_id": self.target_id,
+            "policy_id": self.policy_id,
+            "evidence_hash": self.evidence_hash,
+            "session_id": self.session_id,
+            "owner_username": self.owner_username,
+            "created_at_utc": _to_iso(self.created_at_utc),
+            "expires_at_utc": _to_iso(self.expires_at_utc),
+            "consumed_at_utc": _to_iso(self.consumed_at_utc),
+            "attempts": self.attempts,
+            "revoked": self.revoked,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> ChallengeToken:
+        return cls(
+            challenge_id=data.get("challenge_id") or f"chal_{uuid.uuid4().hex[:12]}",
+            action_id=data.get("action_id") or "",
+            token_hash=data.get("token_hash") or "",
+            action_type=data.get("action_type") or "",
+            target_id=data.get("target_id"),
+            policy_id=data.get("policy_id"),
+            evidence_hash=data.get("evidence_hash") or "",
+            session_id=data.get("session_id") or "",
+            owner_username=data.get("owner_username") or "",
+            created_at_utc=_from_iso(data.get("created_at_utc")),
+            expires_at_utc=_from_iso(data.get("expires_at_utc")),
+            consumed_at_utc=_from_iso(data.get("consumed_at_utc")) if data.get("consumed_at_utc") else None,
+            attempts=int(data.get("attempts", 0)),
+            revoked=bool(data.get("revoked", False)),
         )
 
 

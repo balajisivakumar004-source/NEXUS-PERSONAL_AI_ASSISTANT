@@ -105,9 +105,11 @@ __all__ = [
     "DefensiveActionRequest",
     "ActionAuditEntry",
     "TrustedItem",
+    "ChallengeToken",
     "DefensiveActionType",
     "ActionAuthorizationLevel",
     "ActionStatus",
+    "is_valid_transition",
     "TrustScope",
     "USBTrustLevel",
     "ShieldActionStore",
@@ -121,6 +123,8 @@ __all__ = [
     "action_executor",
     "ApprovalService",
     "approval_service",
+    "ChallengeManager",
+    "challenge_manager",
     # Phase 5
     "SecurityEvidence",
     "SecurityExplanation",
@@ -169,9 +173,11 @@ from .policy_models import (
     DefensiveActionRequest,
     ActionAuditEntry,
     TrustedItem,
+    ChallengeToken,
     DefensiveActionType,
     ActionAuthorizationLevel,
     ActionStatus,
+    is_valid_transition,
     TrustScope,
     USBTrustLevel,
 )
@@ -185,6 +191,7 @@ from .action_executor import (
     action_executor,
 )
 from .approval_service import ApprovalService, approval_service
+from .challenge_manager import ChallengeManager, challenge_manager
 
 # Phase 5 Exports
 from .intelligence import (

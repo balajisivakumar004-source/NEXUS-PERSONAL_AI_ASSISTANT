@@ -387,9 +387,9 @@ def enforce_security_and_auth():
 
     # 8. Elevated Authorization Check for Security Administration Endpoints
     ADMIN_PREFIXES = [
-        "/api/shield/policies/",
-        "/api/shield/actions/",
-        "/api/shield/trust/",
+        "/api/shield/policies",
+        "/api/shield/actions",
+        "/api/shield/trust",
         "/api/shield/devices/enroll",
         "/api/shield/devices/revoke",
         "/api/shield/mode",
@@ -8153,58 +8153,92 @@ def api_shield_action_detail(action_id):
 
 
 
-@app.route('/api/shield/actions/<action_id>/approve', methods=['POST'])
-
-def api_shield_action_approve(action_id):
-
+@app.route('/api/shield/actions/<action_id>/challenge', methods=['POST'])
+def api_shield_action_challenge(action_id):
+    """Issues a cryptographically secure single-use approval challenge for an action."""
     from core.system_protection import threat_monitoring_service
-
     try:
+        session, _ = get_request_session()
+        session_id = session.get("session_id", "") if session else ""
+        owner_username = session.get("username", "owner") if session else "owner"
 
-        data = request.get_json(silent=True) or {}
+        ok, raw_token, chal_dict, msg = threat_monitoring_service.request_approval_challenge(
+            action_id=action_id,
+            session_id=session_id,
+            owner_username=owner_username
+        )
+        if not ok or not chal_dict:
+            return jsonify({"success": False, "error": msg}), 400
 
-        approver = data.get("approver") or "user"
-
-        ok, req_dict, msg = threat_monitoring_service.approve_action(action_id, approver=approver)
-
-        if not ok:
-
-            return jsonify({"success": False, "error": msg, "action": req_dict}), 400
-
-        return jsonify({"success": True, "message": msg, "action": req_dict}), 200
-
+        return jsonify({
+            "success": True,
+            "action_id": action_id,
+            "challenge_id": chal_dict.get("challenge_id"),
+            "challenge_token": raw_token,
+            "expires_at_utc": chal_dict.get("expires_at_utc"),
+            "expires_in_sec": 300,
+            "message": msg
+        }), 200
     except Exception as e:
-
         return jsonify({"success": False, "error": str(e)}), 500
 
 
-
-
-
-@app.route('/api/shield/actions/<action_id>/reject', methods=['POST'])
-
-def api_shield_action_reject(action_id):
-
+@app.route('/api/shield/actions/<action_id>/approve', methods=['POST'])
+def api_shield_action_approve(action_id):
+    """Approves a defensive action with mandatory cryptographic challenge token verification and TOCTOU revalidation."""
     from core.system_protection import threat_monitoring_service
-
     try:
+        session, _ = get_request_session()
+        session_id = session.get("session_id", "") if session else ""
+        owner_username = session.get("username", "owner") if session else "owner"
 
         data = request.get_json(silent=True) or {}
+        challenge_token = data.get("challenge_token") or request.headers.get("X-Shield-Challenge-Token")
 
-        reason = data.get("reason") or "User dismissed action"
+        if not challenge_token:
+            return jsonify({
+                "success": False,
+                "error": "CHALLENGE_REQUIRED: Cryptographic approval challenge token is required."
+            }), 400
 
-        actor = data.get("actor") or "user"
-
-        ok, req_dict, msg = threat_monitoring_service.reject_action(action_id, reason=reason, actor=actor)
-
+        ok, req_dict, msg = threat_monitoring_service.approve_action(
+            action_id=action_id,
+            challenge_token=challenge_token,
+            session_id=session_id,
+            owner_username=owner_username
+        )
         if not ok:
-
             return jsonify({"success": False, "error": msg, "action": req_dict}), 400
 
         return jsonify({"success": True, "message": msg, "action": req_dict}), 200
-
     except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
 
+
+@app.route('/api/shield/actions/<action_id>/reject', methods=['POST'])
+@app.route('/api/shield/actions/<action_id>/deny', methods=['POST'])
+def api_shield_action_reject(action_id):
+    """Denies a defensive action and burns all pending challenges."""
+    from core.system_protection import threat_monitoring_service
+    try:
+        session, _ = get_request_session()
+        session_id = session.get("session_id", "") if session else ""
+        owner_username = session.get("username", "owner") if session else "owner"
+
+        data = request.get_json(silent=True) or {}
+        reason = data.get("reason") or "Owner dismissed action"
+
+        ok, req_dict, msg = threat_monitoring_service.reject_action(
+            action_id=action_id,
+            reason=reason,
+            session_id=session_id,
+            actor=owner_username
+        )
+        if not ok:
+            return jsonify({"success": False, "error": msg, "action": req_dict}), 400
+
+        return jsonify({"success": True, "message": msg, "action": req_dict}), 200
+    except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
 
 

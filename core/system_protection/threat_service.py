@@ -67,7 +67,11 @@ class ThreatMonitoringService:
         threat_store: Optional[ThreatStore] = None,
         posture_service: Optional[SystemProtectionService] = None,
         tick_interval_sec: float = 3.0,
-        enable_toast: bool = True
+        enable_toast: bool = True,
+        action_store: Optional[ShieldActionStore] = None,
+        policy_engine: Optional[PolicyEngine] = None,
+        action_executor: Optional[ActionExecutor] = None,
+        approval_service: Optional[ApprovalService] = None
     ):
         self.event_store = event_store or shield_event_store
         self.threat_store = threat_store or ThreatStore()
@@ -80,10 +84,10 @@ class ThreatMonitoringService:
         self.alert_engine = AlertEngine(threat_store=self.threat_store, enable_toast=enable_toast)
 
         # Phase 4: Policy & Defensive Action Components
-        self.action_store = shield_action_store
-        self.policy_engine = policy_engine
-        self.action_executor = action_executor
-        self.approval_service = approval_service
+        self.action_store = action_store or shield_action_store
+        self.policy_engine = policy_engine or policy_engine_instance if 'policy_engine_instance' in locals() else (policy_engine or policy_engine)
+        self.action_executor = action_executor or action_executor
+        self.approval_service = approval_service or approval_service
 
         self._running = False
         self._thread: Optional[threading.Thread] = None
@@ -323,7 +327,15 @@ class ThreatMonitoringService:
         return [p.to_dict() for p in policies]
 
     def set_policy_enabled(self, policy_id: str, enabled: bool) -> bool:
-        return self.action_store.set_policy_enabled(policy_id, enabled)
+        updated = self.action_store.set_policy_enabled(policy_id, enabled)
+        if updated and not enabled:
+            # Policy changes invalidate pending approvals and challenges (Requirement 18)
+            pending = self.action_store.list_pending_actions()
+            for a in pending:
+                if a.policy_id == policy_id:
+                    self.action_store.update_action_status(a.id, ActionStatus.CANCELLED, error="Policy disabled by owner.")
+                    self.approval_service.challenge_manager.revoke_challenges_for_action(a.id, reason="policy_disabled")
+        return updated
 
     def set_policy_mode(self, policy_id: str, mode: str) -> bool:
         return self.action_store.set_policy_mode(policy_id, mode)
@@ -340,12 +352,48 @@ class ThreatMonitoringService:
         a = self.action_store.get_action_request(action_id)
         return a.to_dict() if a else None
 
-    def approve_action(self, action_id: str, approver: str = "user") -> Tuple[bool, Optional[Dict[str, Any]], str]:
-        ok, req, msg = self.approval_service.approve_action(action_id, approver=approver)
+    def request_approval_challenge(
+        self,
+        action_id: str,
+        session_id: str,
+        owner_username: str,
+        expires_in_sec: int = 300
+    ) -> Tuple[bool, Optional[str], Optional[Dict[str, Any]], str]:
+        return self.approval_service.request_approval_challenge(
+            action_id=action_id,
+            session_id=session_id,
+            owner_username=owner_username,
+            expires_in_sec=expires_in_sec
+        )
+
+    def approve_action(
+        self,
+        action_id: str,
+        challenge_token: Optional[str] = None,
+        session_id: str = "",
+        owner_username: str = "user"
+    ) -> Tuple[bool, Optional[Dict[str, Any]], str]:
+        ok, req, msg = self.approval_service.approve_action(
+            action_id=action_id,
+            challenge_token=challenge_token,
+            session_id=session_id,
+            owner_username=owner_username
+        )
         return ok, req.to_dict() if req else None, msg
 
-    def reject_action(self, action_id: str, reason: str = "User dismissed", actor: str = "user") -> Tuple[bool, Optional[Dict[str, Any]], str]:
-        ok, req, msg = self.approval_service.reject_action(action_id, reason=reason, actor=actor)
+    def reject_action(
+        self,
+        action_id: str,
+        reason: str = "User dismissed",
+        session_id: str = "",
+        actor: str = "user"
+    ) -> Tuple[bool, Optional[Dict[str, Any]], str]:
+        ok, req, msg = self.approval_service.reject_action(
+            action_id=action_id,
+            reason=reason,
+            session_id=session_id,
+            actor=actor
+        )
         return ok, req.to_dict() if req else None, msg
 
     def get_audit_history(self, limit: int = 100) -> List[Dict[str, Any]]:
