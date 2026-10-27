@@ -56,15 +56,55 @@ class QueryOptimizer:
         if any(mc in clean for mc in meta_chat_indicators):
             return False
 
-        for trigger in cls.FRESHNESS_TRIGGERS:
-            if trigger in clean:
+        # 1. Semantic Intent Classification Gate (Phase 3.3)
+        try:
+            from core.intent.semantic_intent_classifier import SemanticIntentClassifier
+            semantic_res = SemanticIntentClassifier.classify_intent(user_text, history=history)
+            if semantic_res.get('intent') in ['web_search', 'current_information', 'weather', 'news']:
                 return True
+            if semantic_res.get('sub_intent') in ['technical_coding', 'historical_knowledge', 'conversational_followup'] and not semantic_res.get('freshness_required'):
+                return False
+            if semantic_res.get('freshness_required') is False and semantic_res.get('confidence', 0) >= 0.90:
+                return False
+        except Exception:
+            pass
+
+        # Discourse marker check: 'now compare', 'now explain', 'now show' are conversational
+        if re.search(r'^(?:now\s+)?(?:compare|contrast|explain|elaborate|show|describe)\s+(?:the|both|all|these|those)\b', clean):
+            return False
+
+        # 2. Refined Word-Boundary Freshness Triggers
+        word_triggers = [
+            r'\blatest\b', r'\bcurrent\b', r'\btoday\b', r'\brecently\b',
+            r'\bthis\s+week\b', r'\bthis\s+month\b', r'\bthis\s+year\b', r'\bbreaking\b',
+            r'\bwho\s+is\s+the\s+current\b', r'\bwho\s+is\s+current\b', r'\bwho\'s\s+the\s+current\b',
+            r'\bwho\s+won\b', r'\bwhat\s+happened\b', r'\bsearch\s+the\s+web\b', r'\blook\s+this\s+up\b',
+            r'\bsearch\s+google\b', r'\bcurrent\s+price\b', r'\btoday\s+price\b', r'\bgold\s+price\b',
+            r'\bsilver\s+price\b', r'\bpetrol\s+price\b', r'\bdiesel\s+price\b', r'\bstock\s+price\b',
+            r'\bbitcoin\s+price\b', r'\bshare\s+price\b', r'\bcrypto\s+price\b', r'\brecently\s+released\b',
+            r'\blatest\s+update\b', r'\bweather\b', r'\btemperature\b', r'\bforecast\b', r'\baqi\b',
+            r'\bcricket\s+score\b', r'\bmatch\s+score\b', r'\bipl\b', r'\belection\s+result\b',
+            r'\bcurrent\s+ceo\b', r'\bcurrent\s+cm\b', r'\bcurrent\s+pm\b', r'\bcurrent\s+president\b',
+            r'\bchief\s+minister\b', r'\bprime\s+minister\b', r'\bgovernor\b', r'\bpresident\s+of\b',
+            r'\bmayor\b', r'\bminister\s+of\b', r'\b2025\b', r'\b2026\b', r'\b2027\b',
+            r'\brelease\s+date\b', r'\bstandings\b', r'\bfixture\b'
+        ]
+        for wt in word_triggers:
+            if re.search(wt, clean):
+                if not re.search(r'\b(?:in|during)\s+(?:1[0-9]{3}|200[0-9]|201[0-9]|world\s+war)\b', clean):
+                    return True
 
         if history:
             follow_ups = ['what about', 'how about', 'who is he', 'who is she', 'where is it', 'and chennai', 'and india', 'recheck', 'verify again']
             for fu in follow_ups:
                 if fu in clean:
-                    return True
+                    last_ast = ''
+                    for h in reversed(history):
+                        if h.get('role') == 'assistant':
+                            last_ast = (h.get('content') or '').lower()
+                            break
+                    if any(w in last_ast for w in ['latest', 'current', 'today', 'news', 'price', 'verified', 'source']):
+                        return True
 
         regex_patterns = [
             r'\b(who|what|where)(\'s|\s+is|\s+are)\s+(the\s+)?(current|present|serving|new|latest|incumbent)\b',
@@ -79,7 +119,8 @@ class QueryOptimizer:
         ]
         for pat in regex_patterns:
             if re.search(pat, clean):
-                return True
+                if not re.search(r'\b(?:in|during)\s+(?:1[0-9]{3}|200[0-9]|201[0-9]|world\s+war)\b', clean):
+                    return True
 
         return False
 

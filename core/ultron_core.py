@@ -272,8 +272,16 @@ class UltronCore:
                 conversation_history=messages,
                 on_chunk=on_chunk
             )
-            reply = research_result.get("reply", "").strip()
+            raw_reply = research_result.get("reply", "").strip()
             res_stat = research_result.get("status", "success")
+            from core.verification.response_validator import ResponseValidator
+            val_out = ResponseValidator.validate_and_sanitize(
+                raw_reply,
+                user_query=effective_msg,
+                verified_sources=research_result.get("sources", []),
+                has_live_evidence=True
+            )
+            reply = val_out["sanitized_reply"]
 
             if not reply or res_stat in ["quota_exceeded", "search_failed", "error", "SEARCH_EMPTY"] or "Live web search is temporarily unavailable" in reply:
                 if is_fresh:
