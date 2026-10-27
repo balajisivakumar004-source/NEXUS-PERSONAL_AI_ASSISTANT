@@ -384,7 +384,12 @@ class BrainManager:
         mem_ctx = ""
         if hasattr(self, 'memory') and self.memory:
             try:
-                raw_mem = self.memory.format_memory_context(session_id=session_id, query=last_user_msg) or ""
+                referents = res_ctx.get("resolved_entities", []) if "res_ctx" in locals() else []
+                raw_mem = self.memory.format_memory_context(
+                    session_id=session_id,
+                    query=effective_user_query,
+                    context_referents=referents
+                ) or ""
                 if raw_mem:
                     mem_ctx = DataBoundary.wrap_memory_record(raw_mem, session_id=session_id)
             except Exception as mem_err:
