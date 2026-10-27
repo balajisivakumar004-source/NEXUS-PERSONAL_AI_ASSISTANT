@@ -45,7 +45,7 @@ class QueryOptimizer:
         # Tavily API key
         (r'\btvly-[a-zA-Z0-9_\-]{20,}\b', '[REDACTED_API_KEY]'),
         # OpenAI / Standard secret keys
-        (r'\bsk-[a-zA-Z0-9_\-]{20,}\b', '[REDACTED_API_KEY]'),
+        (r'\bsk-[a-zA-Z0-9_\-]{10,}\b', '[REDACTED_API_KEY]'),
         # OpenRouter keys
         (r'\bsk-or-v1-[a-zA-Z0-9]{32,}\b', '[REDACTED_API_KEY]'),
         # GitHub Personal Access Tokens

@@ -9,6 +9,8 @@ if 'test_browser_smoke.py' in test_files:
     test_files.remove('test_browser_smoke.py')
 if 'test_shield_hud_browser_playwright.py' in test_files:
     test_files.remove('test_shield_hud_browser_playwright.py')
+if 'test_phase3_6_browser_acceptance.py' in test_files:
+    test_files.remove('test_phase3_6_browser_acceptance.py')
 
 print(f"Running {len(test_files)} non-browser test suites in isolated subprocesses...", flush=True)
 
