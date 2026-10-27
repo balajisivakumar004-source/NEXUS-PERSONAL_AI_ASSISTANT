@@ -1,12 +1,17 @@
 import re
-from typing import Dict, Any, Optional, List, Tuple
+from typing import Dict, Any, Optional, List, Tuple, Set
 from enum import Enum
 
+
 class UncertaintyLevel(str, Enum):
+    VERIFIED_SOURCE_CLAIM = "VERIFIED_SOURCE_CLAIM"
     VERIFIED_FACT = "VERIFIED_FACT"
     SUPPORTED_INFERENCE = "SUPPORTED_INFERENCE"
+    UNRESOLVED_CONFLICT = "UNRESOLVED_CONFLICT"
     UNCERTAIN = "UNCERTAIN"
     INSUFFICIENT_EVIDENCE = "INSUFFICIENT_EVIDENCE"
+    SOURCE_UNAVAILABLE = "SOURCE_UNAVAILABLE"
+
 
 class ResponseValidator:
     """
@@ -32,6 +37,35 @@ class ResponseValidator:
          r'\b\2\s+is\s+better\s+than\s+\1\b'),
         (r'\b(?:yes|true)\b', r'\b(?:no|false)\b')
     ]
+
+    @classmethod
+    def _normalize_sources(cls, verified_sources: Optional[List[Any]]) -> Tuple[Set[str], Set[str]]:
+        """
+        Normalizes list of source strings or dicts into (verified_urls, verified_domains).
+        """
+        urls = set()
+        domains = set()
+        if not verified_sources:
+            return urls, domains
+
+        for s in verified_sources:
+            if isinstance(s, dict):
+                raw_u = s.get('url') or s.get('canonical_url') or ''
+                d = s.get('domain') or ''
+                if raw_u:
+                    urls.add(raw_u.strip().rstrip('.,;:)/').lower())
+                if d:
+                    domains.add(d.strip().lower().replace('www.', ''))
+                elif raw_u:
+                    dom = re.sub(r'https?://(?:www\.)?([^/]+).*', r'\1', raw_u).lower()
+                    if dom: domains.add(dom)
+            elif isinstance(s, str):
+                cleaned = s.strip().rstrip('.,;:)/').lower()
+                urls.add(cleaned)
+                dom = re.sub(r'https?://(?:www\.)?([^/]+).*', r'\1', cleaned).lower()
+                if dom: domains.add(dom)
+
+        return urls, domains
 
     @classmethod
     def check_arithmetic_consistency(cls, text: str) -> Dict[str, Any]:
@@ -99,21 +133,20 @@ class ResponseValidator:
         }
 
     @classmethod
-    def check_citations(cls, text: str, verified_sources: Optional[List[str]] = None) -> Dict[str, Any]:
+    def check_citations(cls, text: str, verified_sources: Optional[List[Any]] = None) -> Dict[str, Any]:
         """
         Validates URLs and citations in text against verified sources.
         """
-        sources = verified_sources or []
+        urls_set, domains_set = cls._normalize_sources(verified_sources)
         urls_in_text = re.findall(r'https?://[^\s\)\]\>]+', text)
         unverified_urls = []
 
         for u in urls_in_text:
-            clean_u = u.rstrip('.,;:)')
-            # Check if URL or its domain exists in verified sources
-            domain = re.sub(r'https?://(?:www\.)?([^/]+).*', r'\1', clean_u)
-            matched = any(clean_u in s or domain in s for s in sources)
-            if not matched and sources:
-                unverified_urls.append(clean_u)
+            clean_u = u.rstrip('.,;:)').lower()
+            domain = re.sub(r'https?://(?:www\.)?([^/]+).*', r'\1', clean_u).lower()
+            matched = any(clean_u in v or v in clean_u for v in urls_set) or (domain in domains_set)
+            if not matched and (urls_set or domains_set):
+                unverified_urls.append(u.rstrip('.,;:)'))
 
         return {
             "total_urls": len(urls_in_text),
@@ -122,27 +155,93 @@ class ResponseValidator:
         }
 
     @classmethod
-    def classify_uncertainty(cls, text: str, has_live_evidence: bool = False, is_factual_lookup: bool = False) -> UncertaintyLevel:
+    def neutralize_fabricated_citations(cls, text: str, verified_sources: Optional[List[Any]] = None) -> str:
         """
-        Assigns structured uncertainty level to response.
+        Neutralizes fabricated citation links in text:
+        Replaces unverified markdown links and unverified URLs with '[unverified link omitted]',
+        while strictly preserving legitimate verified URLs and their markdown links.
+        """
+        urls_set, domains_set = cls._normalize_sources(verified_sources)
+        if not urls_set and not domains_set:
+            return text
+
+        def _is_url_verified(url: str) -> bool:
+            clean_u = url.rstrip('.,;:)').lower()
+            dom = re.sub(r'https?://(?:www\.)?([^/]+).*', r'\1', clean_u).lower()
+            return any(clean_u in v or v in clean_u for v in urls_set) or (dom in domains_set)
+
+        # 1. Replace unverified markdown links: [Title](https://...)
+        def _replace_md_link(match):
+            title = match.group(1)
+            url = match.group(2)
+            if _is_url_verified(url):
+                return match.group(0)
+            return f"{title} [unverified link omitted]"
+
+        sanitized = re.sub(r'\[([^\]]+)\]\((https?://[^\)]+)\)', _replace_md_link, text)
+
+        # 2. Replace standalone unverified URLs
+        def _replace_raw_url(match):
+            url = match.group(0)
+            if _is_url_verified(url):
+                return url
+            return "[unverified link omitted]"
+
+        sanitized = re.sub(r'(?<!\()(https?://[^\s\)\]\>]+)', _replace_raw_url, sanitized)
+
+        return sanitized
+
+    @classmethod
+    def classify_uncertainty(
+        cls,
+        text: str,
+        has_live_evidence: bool = False,
+        is_factual_lookup: bool = False,
+        conflict_detected: bool = False,
+        source_unavailable: bool = False
+    ) -> UncertaintyLevel:
+        """
+        Assigns structured uncertainty level to response:
+        - SOURCE_UNAVAILABLE: Search failed, rate-limited, quota exceeded, or circuit breaker open.
+        - UNRESOLVED_CONFLICT: Conflicting claims or contradictory source evidence.
+        - INSUFFICIENT_EVIDENCE: Search returned insufficient evidence or inability to verify.
+        - VERIFIED_SOURCE_CLAIM: Grounded by verified, live authoritative evidence.
+        - SUPPORTED_INFERENCE: Logical deduction supported by surrounding context.
         """
         lower = text.lower()
-        if "unable to independently verify" in lower or "real-time web verification is currently unavailable" in lower or "cannot confirm" in lower:
+
+        if source_unavailable or "live web search is temporarily unavailable" in lower or "search provider usage limit" in lower or "quota exceeded" in lower:
+            return UncertaintyLevel.SOURCE_UNAVAILABLE
+
+        if conflict_detected or "conflicting reports" in lower or ("conflict" in lower and ("discrepancy" in lower or "contradiction" in lower)):
+            return UncertaintyLevel.UNRESOLVED_CONFLICT
+
+        if "unable to independently verify" in lower or "real-time web verification is currently unavailable" in lower or "cannot confirm" in lower or "insufficient evidence" in lower or "no verified" in lower:
             return UncertaintyLevel.INSUFFICIENT_EVIDENCE
 
-        if "it is possible" in lower or "may vary" in lower or "might be" in lower or "approximately" in lower or "conflicting reports" in lower:
+        if "it is possible" in lower or "may vary" in lower or "might be" in lower or "approximately" in lower:
             return UncertaintyLevel.UNCERTAIN
 
         if has_live_evidence or is_factual_lookup:
-            return UncertaintyLevel.VERIFIED_FACT
+            return UncertaintyLevel.VERIFIED_SOURCE_CLAIM
 
         return UncertaintyLevel.SUPPORTED_INFERENCE
 
     @classmethod
-    def validate_and_sanitize(cls, reply: str, user_query: str = "", verified_sources: Optional[List[str]] = None, executed_actions: Optional[List[str]] = None, has_live_evidence: bool = False) -> Dict[str, Any]:
+    def validate_and_sanitize(
+        cls,
+        reply: str,
+        user_query: str = "",
+        verified_sources: Optional[List[Any]] = None,
+        executed_actions: Optional[List[str]] = None,
+        has_live_evidence: bool = False,
+        conflict_detected: bool = False,
+        source_unavailable: bool = False
+    ) -> Dict[str, Any]:
         """
         Comprehensive validation and sanitization pipeline.
-        Fixes arithmetic inconsistencies, strips hallucinated tool claims, and classifies uncertainty.
+        Fixes arithmetic inconsistencies, strips hallucinated tool claims,
+        neutralizes fabricated citations, and classifies structured uncertainty.
         """
         sanitized_reply = reply
         arithmetic_check = cls.check_arithmetic_consistency(reply)
@@ -166,7 +265,16 @@ class ResponseValidator:
             for claim in tool_check["claims"]:
                 sanitized_reply = sanitized_reply.replace(claim, "[Action not authorized or executed]")
 
-        uncertainty = cls.classify_uncertainty(sanitized_reply, has_live_evidence=has_live_evidence)
+        # Neutralize fabricated citation links in sanitized reply
+        if citation_check["has_fabricated_citations"]:
+            sanitized_reply = cls.neutralize_fabricated_citations(sanitized_reply, verified_sources=verified_sources)
+
+        uncertainty = cls.classify_uncertainty(
+            sanitized_reply,
+            has_live_evidence=has_live_evidence,
+            conflict_detected=conflict_detected,
+            source_unavailable=source_unavailable
+        )
 
         return {
             "original_reply": reply,

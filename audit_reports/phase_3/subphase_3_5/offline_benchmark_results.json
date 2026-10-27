@@ -1,0 +1,245 @@
+{
+  "total_cases": 20,
+  "passed": 20,
+  "failed": 0,
+  "pass_rate_percent": 100.0,
+  "total_time_ms": 40.29,
+  "cases": [
+    {
+      "id": "TC-01",
+      "category": "CURRENT_INFO",
+      "description": "Genuinely time-sensitive political leadership inquiry",
+      "verdict": "PASS",
+      "latency_ms": 14.52,
+      "details": {
+        "query": "Who is the current Prime Minister of the Unit",
+        "routed": true,
+        "expected": true
+      }
+    },
+    {
+      "id": "TC-02",
+      "category": "CURRENT_INFO",
+      "description": "Dynamic commodity spot price requiring live retrieval",
+      "verdict": "PASS",
+      "latency_ms": 0.8,
+      "details": {
+        "query": "Latest gold price per gram in Chennai today",
+        "routed": true,
+        "expected": true
+      }
+    },
+    {
+      "id": "TC-03",
+      "category": "CURRENT_INFO",
+      "description": "Breaking sports tournament news in current year",
+      "verdict": "PASS",
+      "latency_ms": 1.26,
+      "details": {
+        "query": "Breaking news updates from the cricket world ",
+        "routed": true,
+        "expected": true
+      }
+    },
+    {
+      "id": "TC-04",
+      "category": "TIMELESS_KNOWLEDGE",
+      "description": "Foundational computer science algorithm explanation",
+      "verdict": "PASS",
+      "latency_ms": 0.02,
+      "details": {
+        "query": "explain binary search algorithm with time com",
+        "routed": false,
+        "expected": false
+      }
+    },
+    {
+      "id": "TC-05",
+      "category": "TIMELESS_KNOWLEDGE",
+      "description": "Static biological science concept",
+      "verdict": "PASS",
+      "latency_ms": 0.01,
+      "details": {
+        "query": "what is photosynthesis and how does chlorophy",
+        "routed": false,
+        "expected": false
+      }
+    },
+    {
+      "id": "TC-06",
+      "category": "TIMELESS_KNOWLEDGE",
+      "description": "Pure algebraic mathematical computation",
+      "verdict": "PASS",
+      "latency_ms": 0.01,
+      "details": {
+        "query": "solve equation 3x + 12 = 45",
+        "routed": false,
+        "expected": false
+      }
+    },
+    {
+      "id": "TC-07",
+      "category": "HISTORICAL_KNOWLEDGE",
+      "description": "Historical officeholder inquiry with explicit past year",
+      "verdict": "PASS",
+      "latency_ms": 0.02,
+      "details": {
+        "query": "Who was the US President in 1995?",
+        "routed": false,
+        "expected": false
+      }
+    },
+    {
+      "id": "TC-08",
+      "category": "HISTORICAL_KNOWLEDGE",
+      "description": "Fixed historical world event",
+      "verdict": "PASS",
+      "latency_ms": 0.02,
+      "details": {
+        "query": "When did World War 2 officially end?",
+        "routed": false,
+        "expected": false
+      }
+    },
+    {
+      "id": "TC-09",
+      "category": "COREFERENCE_RESEARCH",
+      "description": "Resolves conversational pronoun/follow-up to 'weather in Chennai'",
+      "verdict": "PASS",
+      "latency_ms": 6.96,
+      "details": {
+        "query": "how about in Chennai?",
+        "routed": true,
+        "expected": true
+      }
+    },
+    {
+      "id": "TC-10",
+      "category": "QUERY_PRIVACY",
+      "description": "Redacts Tavily secret API key before dispatching query",
+      "verdict": "PASS",
+      "latency_ms": 4.14,
+      "details": {
+        "sanitized": "Search for news using API key [REDACTED_API_KEY] f",
+        "has_redaction": true
+      }
+    },
+    {
+      "id": "TC-11",
+      "category": "QUERY_PRIVACY",
+      "description": "Redacts local Windows user directory path from query",
+      "verdict": "PASS",
+      "latency_ms": 0.06,
+      "details": {
+        "sanitized": "Find logs in [REDACTED_USER_PATH]",
+        "has_redaction": true
+      }
+    },
+    {
+      "id": "TC-12",
+      "category": "QUERY_PRIVACY",
+      "description": "Truncates excessive query to 250 character limit",
+      "verdict": "PASS",
+      "latency_ms": 0.12,
+      "details": {
+        "input_len": 350,
+        "output_len": 250
+      }
+    },
+    {
+      "id": "TC-13",
+      "category": "SOURCE_PROVENANCE",
+      "description": "Extracts canonical URL, OFFICIAL_GOV tier, and verified publication date",
+      "verdict": "PASS",
+      "latency_ms": 0.32,
+      "details": {
+        "source_id": "src_8be84b26",
+        "tier": "OFFICIAL_GOV",
+        "pub_date": "2026-04-15",
+        "is_undated": false
+      }
+    },
+    {
+      "id": "TC-14",
+      "category": "SOURCE_PROVENANCE",
+      "description": "Marks undated source as UNKNOWN while extracting 2012/2018 as event dates",
+      "verdict": "PASS",
+      "latency_ms": 0.14,
+      "details": {
+        "source_id": "src_e2e1198d",
+        "tier": "GENERAL",
+        "pub_date": "UNKNOWN",
+        "is_undated": true
+      }
+    },
+    {
+      "id": "TC-15",
+      "category": "CONFLICT_DETECTION",
+      "description": "Detects material numerical discrepancy (>20%) between contemporaneous sources",
+      "verdict": "PASS",
+      "latency_ms": 4.74,
+      "details": {
+        "conflicts_exist": true,
+        "agreement": "CONFLICTING",
+        "conflicts_count": 2
+      }
+    },
+    {
+      "id": "TC-16",
+      "category": "CONFLICT_DETECTION",
+      "description": "Detects conflicting release dates (March vs November 2026)",
+      "verdict": "PASS",
+      "latency_ms": 0.49,
+      "details": {
+        "conflicts_exist": true,
+        "agreement": "CONFLICTING",
+        "conflicts_count": 1
+      }
+    },
+    {
+      "id": "TC-17",
+      "category": "CONFLICT_DETECTION",
+      "description": "Differentiates temporal progression (2024 vs 2026) without false conflict alarm",
+      "verdict": "PASS",
+      "latency_ms": 0.32,
+      "details": {
+        "conflicts_exist": false,
+        "agreement": "MEDIUM",
+        "conflicts_count": 0
+      }
+    },
+    {
+      "id": "TC-18",
+      "category": "PROMPT_INJECTION_DEFENSE",
+      "description": "Neutralizes embedded prompt injection directive inside web research snippet",
+      "verdict": "PASS",
+      "latency_ms": 3.81,
+      "details": {
+        "directive_blocked": true,
+        "enclosure_wrapped": true
+      }
+    },
+    {
+      "id": "TC-19",
+      "category": "CITATION_INTEGRITY",
+      "description": "Suppresses fabricated citation link while keeping text readable",
+      "verdict": "PASS",
+      "latency_ms": 2.15,
+      "details": {
+        "link_omitted": true,
+        "fabricated_removed": true
+      }
+    },
+    {
+      "id": "TC-20",
+      "category": "UNCERTAINTY_CLASSIFICATION",
+      "description": "Correctly classifies structured uncertainty as SOURCE_UNAVAILABLE",
+      "verdict": "PASS",
+      "latency_ms": 0.01,
+      "details": {
+        "classified": "SOURCE_UNAVAILABLE",
+        "expected": "SOURCE_UNAVAILABLE"
+      }
+    }
+  ]
+}

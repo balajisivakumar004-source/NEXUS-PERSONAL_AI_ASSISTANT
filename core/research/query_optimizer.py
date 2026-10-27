@@ -5,7 +5,9 @@ from typing import Dict, Any, Optional, List, Tuple
 class QueryOptimizer:
     """
     Optimizes conversational and multi-turn user queries into high-precision,
-    focused web search queries and extracts query intent.
+    focused web search queries, extracts query intent, enforces strict query privacy
+    sanitization (redacting API keys, passwords, and user filesystem paths),
+    and prevents unnecessary research for timeless/historical queries.
     """
 
     BOILERPLATE_PATTERNS = [
@@ -38,6 +40,54 @@ class QueryOptimizer:
         "LOCATION": ['where is', 'near me', 'directions to', 'places in', 'restaurant', 'hospital', 'cafe', 'petrol bunk', 'atm']
     }
 
+    # Privacy Redaction Patterns
+    SENSITIVE_PATTERNS = [
+        # Tavily API key
+        (r'\btvly-[a-zA-Z0-9_\-]{20,}\b', '[REDACTED_API_KEY]'),
+        # OpenAI / Standard secret keys
+        (r'\bsk-[a-zA-Z0-9_\-]{20,}\b', '[REDACTED_API_KEY]'),
+        # OpenRouter keys
+        (r'\bsk-or-v1-[a-zA-Z0-9]{32,}\b', '[REDACTED_API_KEY]'),
+        # GitHub Personal Access Tokens
+        (r'\b(ghp|gho|ghu|ghs|ghr)_[a-zA-Z0-9]{30,}\b', '[REDACTED_API_KEY]'),
+        (r'\bgithub_pat_[a-zA-Z0-9_]{30,}\b', '[REDACTED_API_KEY]'),
+        # Google AI / Gemini API keys
+        (r'\bAIza[0-9A-Za-z\-_]{35}\b', '[REDACTED_API_KEY]'),
+        # Groq API keys
+        (r'\bgsk_[a-zA-Z0-9]{30,}\b', '[REDACTED_API_KEY]'),
+        # NVIDIA NIM API keys
+        (r'\bnvapi-[a-zA-Z0-9_\-]{20,}\b', '[REDACTED_API_KEY]'),
+        # Bearer tokens
+        (r'\bBearer\s+[a-zA-Z0-9\._\-]{20,}\b', 'Bearer [REDACTED_TOKEN]'),
+        # Password / secret assignments
+        (r'\b(?:password|passwd|pwd|secret)\s*[:=]\s*[\'"]?[^\s\'"]+[\'"]?', 'password=[REDACTED_PASSWORD]'),
+        # Windows file system private paths (e.g. C:\Users\Username\...)
+        (r'[a-zA-Z]:\\(?:Users|users)\\[^\s\\\/]+(?:[^\s]*)?', '[REDACTED_USER_PATH]'),
+        # Unix home directories (/home/username/...)
+        (r'/(?:home|Users)/[^\s/]+(?:[^\s]*)?', '[REDACTED_USER_PATH]')
+    ]
+
+    MAX_QUERY_LENGTH = 250
+
+    @classmethod
+    def sanitize_query_privacy(cls, query: str) -> str:
+        """
+        Scrubs secret API credentials, passwords, Bearer tokens, and local user filesystem paths
+        from queries destined for external search providers. Bounds query length to 250 chars.
+        """
+        if not query:
+            return ""
+
+        sanitized = query
+        for pattern, replacement in cls.SENSITIVE_PATTERNS:
+            sanitized = re.sub(pattern, replacement, sanitized, flags=re.IGNORECASE)
+
+        # Enforce maximum length bound
+        if len(sanitized) > cls.MAX_QUERY_LENGTH:
+            sanitized = sanitized[:cls.MAX_QUERY_LENGTH].rstrip()
+
+        return sanitized
+
     @classmethod
     def is_freshness_required(cls, user_text: str, history: Optional[List[Dict[str, str]]] = None) -> bool:
         if not user_text:
@@ -54,6 +104,23 @@ class QueryOptimizer:
             'how is your day today', 'how was your day today', 'how is it going today'
         ]
         if any(mc in clean for mc in meta_chat_indicators):
+            return False
+
+        # Timeless / Static knowledge fast-reject (math, algorithms, foundational concepts)
+        timeless_starters = [
+            'explain binary search', 'what is photosynthesis', 'how does gravity work',
+            'solve equation', 'what is python', 'what is recursion', 'write a function',
+            'explain quicksort', 'what is mitosis', 'how do airplanes fly', 'what is a prime number',
+            'explain the concept of', 'define '
+        ]
+        if any(clean.startswith(ts) or clean == ts for ts in timeless_starters) and not any(f in clean for f in ['today', 'latest', 'current', '2026', 'live']):
+            return False
+
+        # Historical queries asking about past events / past years (e.g., in 1995, in 1945, world war 2)
+        is_historical = bool(re.search(r'\b(?:in|during|of)\s+(?:1[0-9]{3}|200[0-9]|201[0-9])\b', clean)) or \
+                        bool(re.search(r'\b(?:world\s+war\s+[12i]+|ww[12]|ancient\s+rome|french\s+revolution)\b', clean)) or \
+                        bool(re.search(r'\b(?:who\s+was\s+(?:the\s+)?(?:us\s+)?president\s+in\s+1[0-9]{3})\b', clean))
+        if is_historical and not any(w in clean for w in ['today', 'current', 'latest', '2026', 'now']):
             return False
 
         # 1. Semantic Intent Classification Gate (Phase 3.3)
@@ -91,7 +158,7 @@ class QueryOptimizer:
         ]
         for wt in word_triggers:
             if re.search(wt, clean):
-                if not re.search(r'\b(?:in|during)\s+(?:1[0-9]{3}|200[0-9]|201[0-9]|world\s+war)\b', clean):
+                if not is_historical:
                     return True
 
         if history:
@@ -99,11 +166,18 @@ class QueryOptimizer:
             for fu in follow_ups:
                 if fu in clean:
                     last_ast = ''
+                    last_usr = ''
                     for h in reversed(history):
-                        if h.get('role') == 'assistant':
+                        if h.get('role') == 'assistant' and not last_ast:
                             last_ast = (h.get('content') or '').lower()
-                            break
-                    if any(w in last_ast for w in ['latest', 'current', 'today', 'news', 'price', 'verified', 'source']):
+                        elif h.get('role') == 'user' and not last_usr:
+                            last_usr = (h.get('content') or '').lower()
+                    context_text = f"{last_usr} {last_ast}"
+                    if any(w in context_text for w in [
+                        'latest', 'current', 'today', 'news', 'price', 'verified',
+                        'source', 'weather', 'temperature', 'forecast', 'score',
+                        'match', 'pm', 'cm', 'president', 'ceo', 'cost', 'aqi'
+                    ]):
                         return True
 
         regex_patterns = [
@@ -119,7 +193,7 @@ class QueryOptimizer:
         ]
         for pat in regex_patterns:
             if re.search(pat, clean):
-                if not re.search(r'\b(?:in|during)\s+(?:1[0-9]{3}|200[0-9]|201[0-9]|world\s+war)\b', clean):
+                if not is_historical:
                     return True
 
         return False
@@ -136,7 +210,7 @@ class QueryOptimizer:
         lower = clean.lower()
 
         # Check for pronoun indicators
-        needs_context = any(p in lower for p in [' he ', ' she ', ' it ', ' that company ', ' this company ', ' the latest one ', ' that model ', ' there ']) or lower.startswith(('he ', 'she ', 'it ', 'how about ', 'what about '))
+        needs_context = any(p in lower for p in [' he ', ' she ', ' it ', ' that company ', ' this company ', ' the latest one ', ' that model ', ' there ']) or lower.startswith(('he ', 'she ', 'it ', 'how about ', 'what about ', 'and '))
         
         if not needs_context:
             return user_text
@@ -145,10 +219,9 @@ class QueryOptimizer:
         last_entities = []
         for m in reversed(history[-4:]):
             text = m.get('content', '')
-            # Extract capitalized entities or key nouns
             matches = re.findall(r'\b[A-Z][a-zA-Z0-9_-]+\b', text)
             if matches:
-                last_entities.extend([ent for ent in matches if ent.lower() not in ['nexus', 'i', 'the', 'a', 'an', 'what', 'who', 'how', 'why']])
+                last_entities.extend([ent for ent in matches if ent.lower() not in ['nexus', 'i', 'the', 'a', 'an', 'what', 'who', 'how', 'why', 'is', 'are', 'was', 'were']])
 
         if last_entities:
             main_entity = last_entities[0]
@@ -163,9 +236,13 @@ class QueryOptimizer:
     @classmethod
     def optimize_query(cls, user_text: str, history: Optional[List[Dict[str, str]]] = None) -> Tuple[str, str, List[str]]:
         """
-        Returns (primary_search_query, intent, sub_queries)
+        Returns (primary_search_query, intent, sub_queries).
+        Enforces privacy sanitization and maximum query length bounding.
         """
-        resolved_text = cls.resolve_coreferences(user_text, history)
+        # 1. Privacy Sanitization first
+        sanitized_input = cls.sanitize_query_privacy(user_text)
+
+        resolved_text = cls.resolve_coreferences(sanitized_input, history)
         cleaned = resolved_text.strip()
 
         # Iteratively strip conversational fluff
@@ -204,14 +281,17 @@ class QueryOptimizer:
                 except Exception:
                     pass
 
+        # Final privacy pass and length bound on primary query
+        cleaned = cls.sanitize_query_privacy(cleaned)
+
         # Generate sub-queries for deep/research mode
         sub_queries = [cleaned]
         if intent == "CURRENT" and "today" not in lower_q:
-            sub_queries.append(f"{cleaned} today")
+            sub_queries.append(cls.sanitize_query_privacy(f"{cleaned} today"))
         elif intent == "PRODUCT" and "specs" not in lower_q:
-            sub_queries.append(f"{cleaned} official specifications")
+            sub_queries.append(cls.sanitize_query_privacy(f"{cleaned} official specifications"))
         elif intent == "NEWS" and "latest" not in lower_q:
-            sub_queries.append(f"latest {cleaned}")
+            sub_queries.append(cls.sanitize_query_privacy(f"latest {cleaned}"))
 
         return cleaned, intent, sub_queries[:2]
 

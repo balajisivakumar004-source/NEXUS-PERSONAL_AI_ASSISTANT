@@ -1,4 +1,5 @@
 import re
+import hashlib
 import urllib.parse
 import functools
 from typing import Dict, Any, List, Optional
@@ -13,6 +14,7 @@ class SourceQualityScorer:
     """
     Ranks, filters, and scores search results according to domain authority,
     recency, content relevance, and source category.
+    Extracts structured provenance and distinguishes publication dates from event dates.
     """
 
     OFFICIAL_GOV_DOMAINS = {
@@ -130,29 +132,73 @@ class SourceQualityScorer:
     @classmethod
     def extract_published_year(cls, item: Dict[str, Any]) -> Optional[int]:
         """
-        Extracts publication year or date from item attributes, title, or content.
+        Extracts verified publication year from item metadata or URL slug.
+        Deliberately does NOT extract body-text event years to prevent conflating
+        event dates with publication dates.
         """
-        # 1. Direct published_at or date field
-        pub = item.get('published_at') or item.get('date') or ''
+        # 1. Direct published_at or date field in item metadata
+        pub = item.get('published_at') or item.get('date') or item.get('published_date') or ''
         if pub:
             m = RE_YEAR_202X.search(str(pub))
             if m:
                 return int(m.group(1))
 
-        # 2. Extract from URL (e.g. /2026/03/ or /2025-10/)
+        # 2. Extract from URL date slug (e.g. /2026/03/ or /2025-10/)
         url = item.get('url', '')
         url_match = RE_URL_YEAR.search(url)
         if url_match:
             return int(url_match.group(1))
 
-        # 3. Extract from title / snippet
-        text = (item.get('title', '') + " " + (item.get('content', '') or item.get('snippet', '')))
-        date_matches = RE_YEAR_202X.findall(text)
-        if date_matches:
-            # Return the latest year found
-            return max(int(y) for y in date_matches)
-
         return None
+
+    @classmethod
+    def extract_event_dates(cls, item: Dict[str, Any]) -> List[int]:
+        """
+        Extracts event years mentioned within the article title and body content.
+        """
+        text = (item.get('title', '') + " " + (item.get('content', '') or item.get('snippet', '')))
+        matches = re.findall(r'\b(20[1-3][0-9])\b', text)
+        return sorted(list({int(y) for y in matches}))
+
+    @classmethod
+    def extract_provenance(cls, item: Dict[str, Any], query: str = "") -> Dict[str, Any]:
+        """
+        Extracts stable source provenance including canonical URL, domain tier,
+        publication date vs. event dates, and dedup key. Undated sources are explicitly marked 'UNKNOWN'.
+        """
+        raw_url = item.get('url', '').strip()
+        parsed = urllib.parse.urlparse(raw_url)
+        netloc = parsed.netloc.lower().replace('www.', '')
+        clean_path = parsed.path.rstrip('/') or '/'
+        canonical_url = f"{parsed.scheme.lower()}://{netloc}{clean_path}" if raw_url else ""
+
+        source_id = f"src_{hashlib.sha256((canonical_url or raw_url or 'unknown').encode('utf-8')).hexdigest()[:8]}"
+        tier = cls.get_domain_tier(raw_url)
+
+        # Publication date vs Event dates
+        pub_year = cls.extract_published_year(item)
+        pub_date_raw = item.get('published_at') or item.get('date') or item.get('published_date')
+        if pub_date_raw:
+            publication_date = str(pub_date_raw)
+        elif pub_year:
+            publication_date = str(pub_year)
+        else:
+            publication_date = "UNKNOWN"
+
+        event_dates = cls.extract_event_dates(item)
+
+        return {
+            "source_id": source_id,
+            "canonical_url": canonical_url,
+            "raw_url": raw_url,
+            "domain": netloc or "source",
+            "tier": tier,
+            "publication_date": publication_date,
+            "published_year": pub_year,
+            "event_dates": event_dates,
+            "is_undated": (publication_date == "UNKNOWN"),
+            "dedup_key": f"{netloc}{clean_path}"
+        }
 
     @classmethod
     def score_and_filter(cls, results: List[Dict[str, Any]], query: str, min_score: float = 0.3) -> List[Dict[str, Any]]:
@@ -169,12 +215,14 @@ class SourceQualityScorer:
             url = r.get('url', '').strip()
             if not url:
                 continue
-            canonical_url = urllib.parse.urldefrag(url)[0].split('?')[0].rstrip('/').lower()
+
+            provenance = cls.extract_provenance(r, query=query)
+            canonical_url = provenance["canonical_url"].lower()
             if canonical_url in seen_urls:
                 continue
             seen_urls.add(canonical_url)
 
-            tier = cls.get_domain_tier(url)
+            tier = provenance["tier"]
             if tier == "LOW_QUALITY":
                 continue
 
@@ -200,8 +248,8 @@ class SourceQualityScorer:
 
             overlap = len(query_terms.intersection(text_terms)) / max(1, len(query_terms)) if query_terms else 0.5
             
-            # Freshness & Year detection
-            year_found = cls.extract_published_year(r)
+            # Freshness & Year detection (from verified provenance)
+            year_found = provenance["published_year"]
             freshness_bonus = 0.0
             if year_found:
                 if year_found >= 2026:
@@ -218,13 +266,7 @@ class SourceQualityScorer:
             total_score = round(min(1.0, max(0.0, (base_weight * 0.45) + (overlap * 0.4) + freshness_bonus)), 3)
             
             if total_score >= min_score and len(snippet) > 20:
-                domain_name = "Web Source"
-                try:
-                    domain_name = urllib.parse.urlparse(url).netloc.replace('www.', '')
-                except Exception:
-                    pass
-
-                # Clean Title
+                domain_name = provenance["domain"]
                 clean_title = title.strip()
                 if not clean_title:
                     clean_title = domain_name
@@ -232,12 +274,17 @@ class SourceQualityScorer:
                 scored.append({
                     "title": clean_title,
                     "url": url,
+                    "canonical_url": provenance["canonical_url"],
+                    "source_id": provenance["source_id"],
                     "domain": domain_name,
                     "tier": tier,
                     "score": total_score,
                     "content": snippet[:350],
                     "published_year": year_found,
-                    "published_at": r.get('published_at', f"{year_found}" if year_found else "Recent")
+                    "publication_date": provenance["publication_date"],
+                    "published_at": provenance["publication_date"],
+                    "event_dates": provenance["event_dates"],
+                    "is_undated": provenance["is_undated"]
                 })
 
         # Sort highest score first (Primary & highly relevant & fresh)

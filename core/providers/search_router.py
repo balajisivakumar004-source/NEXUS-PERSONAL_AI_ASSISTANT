@@ -315,8 +315,17 @@ class SearchProviderRouter:
         Executes parallel multi-search across available search engines with controlled concurrency.
         """
         t_start = time.perf_counter()
-        clean_query = query.strip()
+        from core.research.query_optimizer import QueryOptimizer
+        clean_query = QueryOptimizer.sanitize_query_privacy(query.strip())
         req_timeout = timeout or float(os.environ.get("SEARCH_PROVIDER_TIMEOUT", "5.0"))
+
+        if request_id:
+            try:
+                from core.concurrency.cancellation_registry import cancellation_registry, RequestCanceledException
+                if cancellation_registry.is_canceled(request_id):
+                    raise RequestCanceledException(f"Search request {request_id} was canceled before provider execution")
+            except ImportError:
+                pass
 
         print(f"[SEARCH] Query: {clean_query}")
 
@@ -339,6 +348,13 @@ class SearchProviderRouter:
         fallback_triggered = False
 
         def _execute_provider(name: str, prov_obj: Any, p_profile: str = "fast"):
+            if request_id:
+                try:
+                    from core.concurrency.cancellation_registry import cancellation_registry, RequestCanceledException
+                    if cancellation_registry.is_canceled(request_id):
+                        raise RequestCanceledException(f"Search request {request_id} was canceled during execution")
+                except ImportError:
+                    pass
             self.metrics.record_attempt(name)
             p_start = time.perf_counter()
             try:
