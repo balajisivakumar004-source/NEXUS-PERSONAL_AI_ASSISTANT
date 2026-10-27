@@ -84,32 +84,46 @@ class ProviderHealthManager:
         error_msg: str,
         status_code: Optional[int] = None,
         model: Optional[str] = None,
-        latency_ms: float = 0.0
+        latency_ms: float = 0.0,
+        cooldown_override: Optional[float] = None
     ) -> Dict[str, Any]:
         p = provider.lower()
         if p not in self._provider_health:
             self._provider_health[p] = self._init_health_record(p)
 
         rec = self._provider_health[p]
-        rec["failure_count"] += 1
-        rec["consecutive_failures"] += 1
-        rec["last_failure"] = time.time()
-        
+
         # Build structured error record
         fail_rec = FailureClassifier.build_failure_record(
             provider=p,
             model=model,
             error=error_msg,
             status_code=status_code,
-            attempt=rec["consecutive_failures"],
+            attempt=rec["consecutive_failures"] + 1,
             latency_ms=latency_ms
         )
+        err_type = fail_rec.get("error_type")
+
+        # Zero penalty for operator cancellation
+        if err_type == "USER_CANCELLATION":
+            return fail_rec
+
+        # Client request payload errors (HTTP 400, invalid argument) do NOT degrade provider infrastructure health
+        if err_type == "CLIENT_ERROR" or status_code == 400:
+            rec["last_error_record"] = fail_rec
+            rec["last_error"] = fail_rec.get("error_message", error_msg[:120])
+            return fail_rec
+
+        rec["failure_count"] += 1
+        rec["consecutive_failures"] += 1
+        rec["last_failure"] = time.time()
         rec["last_error_record"] = fail_rec
         rec["last_error"] = fail_rec.get("error_message", error_msg[:120])
 
-        # Determine cooldown duration based on error classification
-        err_type = fail_rec.get("error_type")
-        if status_code:
+        # Determine cooldown duration based on error classification or explicit Retry-After
+        if cooldown_override is not None:
+            cooldown_sec = float(cooldown_override)
+        elif status_code:
             cooldown_sec = self.DEFAULT_COOLDOWNS.get(status_code, self.DEFAULT_COOLDOWN_SEC)
             if status_code == 429:
                 rec["rate_limited"] = True
@@ -199,4 +213,3 @@ class ProviderHealthManager:
             self._provider_health[p]["consecutive_failures"] = 0
             self._provider_health[p]["circuit_state"] = "CLOSED"
             self._provider_health[p]["status"] = "HEALTHY"
-

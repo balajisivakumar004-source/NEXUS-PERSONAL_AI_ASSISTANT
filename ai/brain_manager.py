@@ -224,10 +224,14 @@ class BrainManager:
     def process_query(self, query: str) -> str:
         return self.generate_chat_response([{"role": "user", "content": query}])
 
-    def generate_chat_response(self, messages, on_chunk=None, on_thought=None, page='home', provider=None, allow_search=True, session_id="default_session"):
+    def generate_chat_response(self, messages, on_chunk=None, on_thought=None, page='home', provider=None, allow_search=True, session_id="default_session", request_id=None, is_canceled_fn=None):
         target_page = (page or 'home').lower()
         target_provider = (provider or '').lower()
         last_user_msg = next((m.get('content', '') for m in reversed(messages) if m.get('role') == 'user'), '')
+        # Check early cancellation
+        from core.concurrency import cancellation_registry
+        if (request_id and cancellation_registry.is_canceled(request_id)) or (is_canceled_fn and is_canceled_fn()):
+            return "Operation halted by operator. Standing by."
 
         # 0. Check instant deterministic factual replies first (e.g. leadership, greetings)
         factual = self.get_instant_factual_reply(last_user_msg, messages=messages)
@@ -354,24 +358,35 @@ class BrainManager:
             "3. No Unnecessary Fluff: If an answer can be given in one or two sentences, do that. Never include unsolicited bullet lists, long introductions, or repetitive conclusions like 'In conclusion...'. Answer the actual question first."
         )
 
-        # Inject session preferences & user context if available
+        # Assemble token-budgeted context dynamically
+        from core.context import context_budget_manager
+        mem_ctx = ""
         if hasattr(self, 'memory') and self.memory:
             try:
-                mem_ctx = self.memory.format_memory_context(session_id=session_id, query=last_user_msg)
-                if mem_ctx:
-                    system_instruction += f"\n\n{mem_ctx}"
+                mem_ctx = self.memory.format_memory_context(session_id=session_id, query=last_user_msg) or ""
             except Exception as mem_err:
                 print(f"[brain_manager.py] Memory context formatting note: {mem_err}")
+
+        context_payload = context_budget_manager.assemble_context(
+            messages=messages,
+            system_instruction=system_instruction,
+            provider=explicit_p or target_provider,
+            memory_context=mem_ctx
+        )
+        budgeted_messages = context_payload["messages"]
+        budgeted_sys_inst = context_payload["system_instruction"]
 
         route_box = [{"status": "error"}]
         def _run_router():
             try:
                 route_box[0] = model_router.execute_with_fallback(
-                    messages=messages,
-                    system_instruction=system_instruction,
+                    messages=budgeted_messages,
+                    system_instruction=budgeted_sys_inst,
                     on_chunk=on_chunk,
                     is_offline=(target_page == 'offline'),
-                    explicit_provider=explicit_p
+                    explicit_provider=explicit_p,
+                    request_id=request_id,
+                    is_canceled_fn=is_canceled_fn
                 )
             except Exception:
                 pass
@@ -381,6 +396,9 @@ class BrainManager:
         chat_timeout = float(os.environ.get("NEXUS_CHAT_TIMEOUT", "20.0"))
         router_th.join(timeout=chat_timeout)
         route_res = route_box[0]
+
+        if route_res.get("status") == "canceled":
+            return route_res.get("reply", "Operation halted by operator. Standing by.")
 
         if route_res.get("status") == "success" and route_res.get("reply"):
             return route_res["reply"]

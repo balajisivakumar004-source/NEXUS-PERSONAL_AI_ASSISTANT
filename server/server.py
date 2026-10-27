@@ -4566,6 +4566,15 @@ def cancel_chat_request():
         if not req_id:
             return jsonify({'error': 'Missing requestId parameter.'}), 400
 
+        session_id = data.get('conversationId') or data.get('sessionId') or data.get('session_id')
+        from core.concurrency import cancellation_registry
+        success, status_code = cancellation_registry.cancel_request(req_id, session_id=session_id)
+        if not success and status_code == "cross_session_rejected":
+            return jsonify({
+                'error': 'Forbidden: Cannot cancel a request originating from another session.',
+                'status': 'rejected'
+            }), 403
+
         with _canceled_chat_requests_lock:
             _canceled_chat_requests.add(req_id)
             if len(_canceled_chat_requests) > 2000:
@@ -4824,14 +4833,17 @@ def process_chat():
 
         # -----------------------------------------------------
 
-        # BACKEND IDEMPOTENCY CHECK
+        # BACKEND IDEMPOTENCY CHECK & CANCELLATION REGISTRY
 
         # -----------------------------------------------------
 
         _clean_expired_requests()
 
+        from core.concurrency import cancellation_registry, session_lock_manager
+        cancellation_registry.register_request(req_id, session_id=conversation_id)
+
         with _canceled_chat_requests_lock:
-            if req_id in _canceled_chat_requests:
+            if req_id in _canceled_chat_requests or cancellation_registry.is_canceled(req_id):
                 print(f'[CHAT CANCEL] requestId={req_id} was pre-canceled by operator. Aborting execution.')
                 return jsonify({
                     'status': 'canceled',
@@ -5059,7 +5071,9 @@ def process_chat():
 
                 workspace=workspace,
 
-                selected_place=selected_place
+                selected_place=selected_place,
+
+                request_id=req_id
 
             )
 
@@ -5112,8 +5126,14 @@ def process_chat():
         # -----------------------------------------------------
 
         # Check if request was canceled during AI processing
+        from core.concurrency import cancellation_registry
         with _canceled_chat_requests_lock:
-            is_req_canceled = req_id in _canceled_chat_requests
+            is_req_canceled = (
+                req_id in _canceled_chat_requests
+                or cancellation_registry.is_canceled(req_id)
+                or (isinstance(result, dict) and result.get("status") == "canceled")
+                or reply_text == "Operation halted by operator. Standing by."
+            )
 
         if is_req_canceled:
             print(f'[CHAT CANCEL] Request {req_id} was canceled during processing. Discarding output and skipping persistence.')

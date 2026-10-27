@@ -6,11 +6,13 @@ from typing import Dict, Any, Optional, Tuple
 class FailureClassifier:
     """
     Standardized classification and recording for all external AI and search provider failures.
-    Distinguishes TRANSIENT (retryable) from NON_RETRYABLE (client/auth/malformed) errors.
+    Distinguishes TRANSIENT (retryable) from NON_RETRYABLE (client/auth/malformed) errors
+    and CLIENT_ERROR (payload/validation issues that should not penalize provider health).
     """
 
     TRANSIENT_STATUS_CODES = {408, 429, 500, 502, 503, 504}
-    NON_RETRYABLE_STATUS_CODES = {400, 401, 403, 404, 422, 432}
+    NON_RETRYABLE_STATUS_CODES = {401, 403, 404, 422, 432}
+    CLIENT_ERROR_STATUS_CODES = {400}
 
     TRANSIENT_KEYWORDS = [
         "timeout", "timed out", "connection reset", "connection aborted",
@@ -22,8 +24,12 @@ class FailureClassifier:
     NON_RETRYABLE_KEYWORDS = [
         "invalid api key", "api_key_invalid", "unauthorized", "forbidden",
         "permission denied", "invalid model", "malformed request",
-        "bad request", "model not found", "invalid argument", "unknown field",
-        "usage limit", "exceeds your plan", "upgrade your plan", "payment required"
+        "model not found", "usage limit", "exceeds your plan", "upgrade your plan", "payment required"
+    ]
+
+    CLIENT_ERROR_KEYWORDS = [
+        "bad request", "invalid argument", "unknown field", "invalid json",
+        "context_length_exceeded", "maximum context length"
     ]
 
     @classmethod
@@ -34,13 +40,23 @@ class FailureClassifier:
     ) -> Tuple[str, bool, str]:
         """
         Classifies an error into (error_type, is_retryable, sanitized_reason).
-        error_type: 'TRANSIENT' | 'NON_RETRYABLE' | 'NON_RETRYABLE_QUOTA_ERROR' | 'UNKNOWN'
+        error_type: 'TRANSIENT' | 'NON_RETRYABLE' | 'CLIENT_ERROR' | 'USER_CANCELLATION' | 'NON_RETRYABLE_QUOTA_ERROR' | 'UNKNOWN'
         """
         err_str = str(error) if error else ""
         err_lower = err_str.lower()
 
+        # 0. User cancellation
+        if "cancel" in err_lower and ("user" in err_lower or "operator" in err_lower or "requestcanceled" in err_lower):
+            return "USER_CANCELLATION", False, "Request canceled by operator (0 retries)"
+
+        err_type_name = type(error).__name__ if error else ""
+        if "RequestCanceled" in err_type_name:
+            return "USER_CANCELLATION", False, "Operation halted by operator"
+
         # 1. HTTP Status Code Classification
         if status_code:
+            if status_code == 400:
+                return "CLIENT_ERROR", False, "HTTP 400: Client request error (non-infrastructure)"
             if status_code == 432 or (status_code == 429 and ("usage limit" in err_lower or "exceeds your plan" in err_lower)):
                 return "NON_RETRYABLE_QUOTA_ERROR", False, f"HTTP {status_code}: Tavily plan usage limit reached (0 retries)"
             if status_code in cls.NON_RETRYABLE_STATUS_CODES:
@@ -49,6 +65,9 @@ class FailureClassifier:
                 return "TRANSIENT", True, f"HTTP {status_code}: Transient server/rate error"
 
         # 2. String Keyword Analysis
+        if any(kw in err_lower for kw in cls.CLIENT_ERROR_KEYWORDS):
+            return "CLIENT_ERROR", False, f"Client payload error ({err_str[:60]})"
+
         if "exceeds your plan" in err_lower or "usage limit" in err_lower or "upgrade your plan" in err_lower:
             return "NON_RETRYABLE_QUOTA_ERROR", False, "Tavily plan usage limit reached (0 retries)"
 
@@ -61,7 +80,6 @@ class FailureClassifier:
                 return "TRANSIENT", True, f"Transient transport/server error ({kw})"
 
         # 3. Exception Type Analysis
-        err_type_name = type(error).__name__ if error else ""
         if any(t in err_type_name for t in ["Timeout", "ConnectionResetError", "ConnectionAbortedError", "ConnectionError", "RemoteDisconnected"]):
             return "TRANSIENT", True, f"Transient connection error ({err_type_name})"
 
@@ -144,7 +162,7 @@ class FailureClassifier:
         """
         err_type, retryable, reason = cls.classify(error, status_code)
         canonical_state = cls.classify_state(provider, error, status_code)
-        
+
         # Sanitize error message to ensure no secrets/keys are leaked
         raw_msg = str(error) if error else reason
         sanitized_msg = re.sub(r'(AIza[0-9A-Za-z-_]{35}|tvly-[0-9A-Za-z-_]{32}|gsk_[0-9A-Za-z]{48}|Bearer\s+[^\s]+)', '[REDACTED_SECRET]', raw_msg)
@@ -162,4 +180,3 @@ class FailureClassifier:
             "timestamp": time.time(),
             "latency_ms": latency_ms
         }
-

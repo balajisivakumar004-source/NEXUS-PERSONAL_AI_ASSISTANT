@@ -14,11 +14,19 @@ class UltronCore:
         logger.info('ENGINE', 'Ultron Core Python AI Engine initialized.')
         self.memory = MemoryManager()
 
-    def process_message(self, user_message, confidence="0.95", on_chunk=None, on_thought=None, page='home', provider=None, latitude=None, longitude=None, location_source=None, image_data=None, file_data=None, file_name=None, file_type=None, conversation_id=None, intent=None, file_id=None, workspace=None, selected_place=None):
+    def process_message(self, user_message, confidence="0.95", on_chunk=None, on_thought=None, page='home', provider=None, latitude=None, longitude=None, location_source=None, image_data=None, file_data=None, file_name=None, file_type=None, conversation_id=None, intent=None, file_id=None, workspace=None, selected_place=None, request_id=None):
         if (not user_message or not user_message.strip()) and not image_data and not file_data and not file_id and not selected_place:
             raise ValueError("Empty message received.")
 
         effective_msg = user_message.strip() if user_message else ("Understand this file." if (file_data or image_data or file_id) else "Locate place.")
+        from core.concurrency import cancellation_registry
+        if request_id and cancellation_registry.is_canceled(request_id):
+            return {
+                "reply": "Operation halted by operator. Standing by.",
+                "action": {"intent": "stop_or_cancel"},
+                "status": "canceled",
+                "routingResult": {"intent": "stop_or_cancel", "deterministic": True, "confidence": 1.0}
+            }
         logger.info('ENGINE', f'Processing user input ({workspace or page}): "{effective_msg}" (File attached: {bool(file_data or image_data or file_id)}, Selected Place: {bool(selected_place)})')
 
         session_id = str(conversation_id or "default_session")
@@ -29,9 +37,14 @@ class UltronCore:
             try:
                 from server import sync_manager
                 stored_msgs = sync_manager.get_session_history(session_id)
-                # [Sub-Phase 1.6 Privacy Guard] Isolated session - never inherit default_session history
+                # [Sub-Phase 3.2 Dynamic Context] Budgeted session history restoration
                 if stored_msgs:
-                    for m in stored_msgs[-10:]:
+                    from core.context import context_budget_manager
+                    assembled = context_budget_manager.assemble_context(
+                        messages=stored_msgs,
+                        provider=provider
+                    )
+                    for m in assembled.get("messages", []):
                         r = m.get("role")
                         c = m.get("content")
                         if r and c:
@@ -272,7 +285,7 @@ class UltronCore:
                     )
                     op_status = "uncertainty_disclosed"
                 else:
-                    reply = brain_manager.generate_chat_response(messages, on_chunk=on_chunk, on_thought=on_thought, page=page, provider=provider, allow_search=False)
+                    reply = brain_manager.generate_chat_response(messages, on_chunk=on_chunk, on_thought=on_thought, page=page, provider=provider, allow_search=False, session_id=session_id, request_id=request_id)
                     op_status = "success"
             else:
                 op_status = "success"
@@ -289,7 +302,15 @@ class UltronCore:
 
         # Otherwise LLM response with strict page routing
         messages = conversation_memory.get_history(session_id=session_id) + [{"role": "user", "content": user_message}]
-        reply = brain_manager.generate_chat_response(messages, on_chunk=on_chunk, on_thought=on_thought, page=page, provider=provider, session_id=session_id)
+        reply = brain_manager.generate_chat_response(messages, on_chunk=on_chunk, on_thought=on_thought, page=page, provider=provider, session_id=session_id, request_id=request_id)
+        if (request_id and cancellation_registry.is_canceled(request_id)) or reply == "Operation halted by operator. Standing by.":
+            return {
+                "reply": "Operation halted by operator. Standing by.",
+                "action": {"intent": "stop_or_cancel"},
+                "status": "canceled",
+                "routingResult": route_res
+            }
+
         conversation_memory.add_message("user", user_message, session_id=session_id)
         conversation_memory.add_message("assistant", reply, session_id=session_id)
 

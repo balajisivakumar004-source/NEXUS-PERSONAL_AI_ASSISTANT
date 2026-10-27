@@ -7,6 +7,7 @@ from core.providers import provider_manager
 from core.routing.model_registry import ModelRegistry
 from core.routing.health_manager import ProviderHealthManager
 from core.routing.task_classifier import TaskClassifier
+from core.concurrency import cancellation_registry, RequestCanceledException
 
 
 class ModelRouter:
@@ -115,17 +116,46 @@ class ModelRouter:
         has_image: bool = False,
         is_offline: bool = False,
         explicit_provider: Optional[str] = None,
-        request_id: Optional[str] = None
+        request_id: Optional[str] = None,
+        is_canceled_fn: Optional[Callable[[], bool]] = None
     ) -> Dict[str, Any]:
         """
         Executes request with deterministic multi-tier routing, circuit breaker protection,
-        and automatic failure failover.
+        time budget bounds, and automatic failure failover.
+        Honors explicit operator cancellation without leaking into fallback attempts.
         """
         from core.logger.logger import logger
         from core.research.telemetry import generate_request_id
 
         req_id = request_id or generate_request_id()
         start_time = time.time()
+        timeout_budget = float(os.environ.get("NEXUS_CHAT_TIMEOUT", "20.0"))
+        deadline = start_time + timeout_budget
+
+        def _check_canceled() -> bool:
+            if is_canceled_fn and is_canceled_fn():
+                return True
+            if req_id and cancellation_registry.is_canceled(req_id):
+                return True
+            return False
+
+        # Pre-execution cancellation check
+        if _check_canceled():
+            logger.info("ROUTER", f"[CHAT CANCEL] Request {req_id} was pre-canceled. Halting execution.")
+            return {
+                "reply": "Operation halted by operator. Standing by.",
+                "task_type": "GENERAL_CHAT",
+                "provider": "canceled",
+                "model": "canceled",
+                "selection_reason": "Request was canceled prior to provider selection",
+                "fallback_used": False,
+                "tried_providers": [],
+                "latency_ms": 0,
+                "total_elapsed_sec": round(time.time() - start_time, 3),
+                "request_id": req_id,
+                "status": "canceled"
+            }
+
         last_user_msg = prompt or ""
         if messages:
             last_user_msg = next((m.get("content", "") for m in reversed(messages) if m.get("role") == "user"), prompt or "")
@@ -152,9 +182,32 @@ class ModelRouter:
         selected_info = None
 
         for candidate in candidates:
+            # Cancellation check before each provider attempt
+            if _check_canceled():
+                logger.info("ROUTER", f"[CHAT CANCEL] Request {req_id} canceled before invoking {candidate.get('provider')}. Aborting fallback.")
+                return {
+                    "reply": "Operation halted by operator. Standing by.",
+                    "task_type": task_type,
+                    "provider": "canceled",
+                    "model": "canceled",
+                    "selection_reason": "Request canceled during fallback iteration",
+                    "fallback_used": len(tried_providers) > 1,
+                    "tried_providers": tried_providers,
+                    "latency_ms": 0,
+                    "total_elapsed_sec": round(time.time() - start_time, 3),
+                    "request_id": req_id,
+                    "status": "canceled"
+                }
+
+            # Enforce overall time budget
+            remaining_time = deadline - time.time()
+            if remaining_time <= 0.2:
+                logger.warn("ROUTER", f"[ROUTER] Request {req_id} total time budget ({timeout_budget}s) expired. Halting provider loop.")
+                break
+
             prov_name = candidate["provider"]
             model_name = candidate["model"]
-            
+
             if prov_name in tried_providers:
                 continue
 
@@ -189,12 +242,46 @@ class ModelRouter:
                 )
                 exec_latency_ms = int((time.time() - exec_start) * 1000)
 
-                # Check if provider returned an error message string
-                if reply and any(err_sig in reply.lower() for err_sig in [
-                    "api error", "engine error", "rate limit", "quota exceeded", "resource_exhausted",
-                    "429", "500", "502", "503", "404", "401", "403", "timeout", "timed out", "unauthorized", "invalid key",
-                    "connection refused"
-                ]):
+                # Check if request was canceled while provider was executing
+                if _check_canceled():
+                    logger.info("ROUTER", f"[CHAT CANCEL] Request {req_id} canceled during {prov_name} execution. Discarding output.")
+                    return {
+                        "reply": "Operation halted by operator. Standing by.",
+                        "task_type": task_type,
+                        "provider": "canceled",
+                        "model": "canceled",
+                        "selection_reason": "Request canceled during execution",
+                        "fallback_used": len(tried_providers) > 1,
+                        "tried_providers": tried_providers,
+                        "latency_ms": exec_latency_ms,
+                        "total_elapsed_sec": round(time.time() - start_time, 3),
+                        "request_id": req_id,
+                        "status": "canceled"
+                    }
+
+                # Check if provider returned a known structured error prefix or error state
+                is_provider_error = False
+                if reply and isinstance(reply, str):
+                    clean_reply_lower = reply.strip().lower()
+                    known_error_indicators = [
+                        "api error",
+                        "engine error",
+                        "rate limit",
+                        "quota exceeded",
+                        "resource_exhausted",
+                        "connection refused",
+                        "connection reset",
+                        "unauthorized",
+                        "invalid api key",
+                        "500 internal",
+                        "502 bad gateway",
+                        "503 service unavailable",
+                        "408 request timeout"
+                    ]
+                    if any(err_sig in clean_reply_lower for err_sig in known_error_indicators):
+                        is_provider_error = True
+
+                if is_provider_error:
                     status_code = None
                     code_match = re.search(r'\b(4\d\d|5\d\d)\b', reply)
                     if code_match:
@@ -251,6 +338,24 @@ class ModelRouter:
 
             except Exception as ex:
                 exec_latency_ms = int((time.time() - exec_start) * 1000)
+
+                # Check if exception was an intentional cancellation
+                if _check_canceled() or isinstance(ex, RequestCanceledException) or "cancel" in str(ex).lower():
+                    logger.info("ROUTER", f"[CHAT CANCEL] Request {req_id} aborted via cancellation exception in {prov_name}. Stopping fallback.")
+                    return {
+                        "reply": "Operation halted by operator. Standing by.",
+                        "task_type": task_type,
+                        "provider": "canceled",
+                        "model": "canceled",
+                        "selection_reason": "Cancellation exception caught",
+                        "fallback_used": len(tried_providers) > 1,
+                        "tried_providers": tried_providers,
+                        "latency_ms": exec_latency_ms,
+                        "total_elapsed_sec": round(time.time() - start_time, 3),
+                        "request_id": req_id,
+                        "status": "canceled"
+                    }
+
                 fail_rec = self.health_manager.record_failure(
                     provider=prov_name,
                     error_msg=str(ex),
@@ -268,6 +373,22 @@ class ModelRouter:
                     details=fail_rec
                 )
                 continue
+
+        # Post-loop cancellation check
+        if _check_canceled():
+            return {
+                "reply": "Operation halted by operator. Standing by.",
+                "task_type": task_type,
+                "provider": "canceled",
+                "model": "canceled",
+                "selection_reason": "Request canceled",
+                "fallback_used": len(tried_providers) > 1,
+                "tried_providers": tried_providers,
+                "latency_ms": 0,
+                "total_elapsed_sec": round(time.time() - start_time, 3),
+                "request_id": req_id,
+                "status": "canceled"
+            }
 
         # All providers failed or unconfigured -> deterministic offline fallback
         logger.log_structured(
