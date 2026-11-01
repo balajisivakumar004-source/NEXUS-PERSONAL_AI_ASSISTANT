@@ -3224,11 +3224,78 @@
             box-shadow: 0 0 12px rgba(0, 242, 254, 0.3);
             transform: translateY(-1px);
         }
-    </style>
+    
+/* ==========================================================================
+   NEXUS SUB-PHASE 4.3: ACCESSIBILITY, RESPONSIVENESS & REDUCED MOTION
+   ========================================================================== */
+
+/* Screen reader only utility class */
+.sr-only {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+}
+
+/* Accessible focus visible outlines */
+:focus-visible {
+    outline: 2px solid var(--neon-cyan, #00f0ff) !important;
+    outline-offset: 2px !important;
+}
+
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+    outline: 2px solid var(--neon-cyan, #00f0ff) !important;
+    outline-offset: 2px !important;
+    box-shadow: 0 0 10px rgba(0, 240, 255, 0.4) !important;
+}
+
+/* Responsive layout overflow protection */
+html, body {
+    overflow-x: hidden;
+    max-width: 100vw;
+}
+
+pre, code {
+    max-width: 100%;
+    overflow-x: auto;
+    word-break: break-word;
+}
+
+table {
+    max-width: 100%;
+    overflow-x: auto;
+    display: block;
+}
+
+/* Reduced motion preference */
+@media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+    #stars-canvas {
+        display: none !important;
+    }
+    .pulsing-glow, .orbit-ring, .radar-sweep {
+        animation: none !important;
+    }
+}
+</style>
 
 </head>
 
 <body>
+    <!-- NEXUS SUB-PHASE 4.3: Screen Reader Live Announcers -->
+    <div id="nexus-live-announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+    <div id="nexus-alert-announcer" class="sr-only" role="alert" aria-live="assertive" aria-atomic="true"></div>
+
 
 
 
@@ -3256,7 +3323,7 @@
 
          ======================================================================= -->
 
-    <div class="sidebar">
+    <div class="sidebar" role="navigation" aria-label="Main Navigation">
 
         <div class="brand-header">
 
@@ -3382,7 +3449,7 @@
 
             <div style="display: flex; gap: 6px;">
 
-                <button onclick="promptGmailLogin()" style="background: transparent; border: none; color: var(--text-dim); cursor: pointer; font-size: 0.95rem;" title="Google Account Auth">
+                <button onclick="promptGmailLogin()" style="background: transparent; border: none; color: var(--text-dim); cursor: pointer; font-size: 0.95rem;" title="Google Account Auth" aria-label="Google Account Authentication">
 
                     <i class="fa-brands fa-google"></i>
 
@@ -3402,9 +3469,9 @@
 
          ======================================================================= -->
 
-    <div class="main-workspace">
+    <div class="main-workspace" role="main">
 
-        <div class="top-bar">
+        <div class="top-bar" role="banner">
 
             <div class="top-bar-left">
 
@@ -3446,7 +3513,7 @@
 
                 </button>
 
-                <button class="icon-action-btn" onclick="switchTab('chat')" title="AI Chat Terminal">
+                <button class="icon-action-btn" onclick="switchTab('chat')" title="AI Chat Terminal" aria-label="Switch to AI Chat Terminal">
 
                     <i class="fa-solid fa-sliders"></i>
 
@@ -3607,15 +3674,15 @@
 
                                 <i class="fa-solid fa-sparkles command-bar-ai-icon"></i>
 
-                                <input id="home-input" name="nexus_command_query" class="command-bar-input" type="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" placeholder="Ask me anything..." onkeydown="if(event.key==='Enter'){event.preventDefault(); sendHomeCommand();}">
+                                <input id="home-input" name="nexus_command_query" class="command-bar-input" type="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" placeholder="Ask me anything..." onkeydown="if(event.key==='Enter'){event.preventDefault(); sendHomeCommand();}" aria-label="Command search query">
 
-                                <button id="home-mic-btn" type="button" class="command-mic-btn" onclick="toggleVoiceRecognition('home')" title="Click to speak">
+                                <button id="home-mic-btn" type="button" class="command-mic-btn" onclick="toggleVoiceRecognition('home')" title="Click to speak" aria-label="Voice input command">
 
                                     <i class="fa-solid fa-microphone"></i>
 
                                 </button>
 
-                                <button id="home-send-btn" type="submit" class="command-send-btn" title="Send command">
+                                <button id="home-send-btn" type="submit" class="command-send-btn" title="Send command" aria-label="Send command">
 
                                     <i class="fa-solid fa-paper-plane"></i>
 
@@ -4109,7 +4176,7 @@
 
 
 
-            <div id="chat-messages" style="flex: 1; overflow-y: auto; background: rgba(6, 12, 28, 0.75); border: 1px solid var(--border-subtle); border-radius: 16px; padding: 22px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 16px; backdrop-filter: blur(16px); box-shadow: inset 0 0 20px rgba(0,0,0,0.4);">
+            <div id="chat-messages" role="log" aria-live="polite" aria-atomic="false" aria-label="Conversation history" style="flex: 1; overflow-y: auto; background: rgba(6, 12, 28, 0.75); border: 1px solid var(--border-subtle); border-radius: 16px; padding: 22px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 16px; backdrop-filter: blur(16px); box-shadow: inset 0 0 20px rgba(0,0,0,0.4);">
 
                 <div style="align-self: flex-start; max-width: 80%; background: linear-gradient(145deg, rgba(14, 20, 48, 0.85) 0%, rgba(7, 12, 30, 0.9) 100%); border: 1px solid var(--border-subtle); border-radius: 14px; padding: 12px 16px; color: #E2E8F0; font-size: 0.9rem; line-height: 1.55; box-shadow: 0 4px 18px rgba(0,0,0,0.3);">
 
@@ -4141,23 +4208,23 @@
 
             <form id="chat-tab-form" role="search" autocomplete="off" onsubmit="event.preventDefault(); sendChatTabMessage();" style="display: flex; gap: 10px; background: rgba(7, 12, 30, 0.92); border: 1.5px solid rgba(0, 242, 254, 0.55); border-radius: 30px; padding: 7px 14px; box-shadow: 0 6px 25px rgba(0, 0, 0, 0.5), 0 0 20px rgba(0, 242, 254, 0.2); align-items: center; margin: 0;">
 
-                <input type="file" id="chat-file-input" accept=".pdf,.docx,.doc,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp" style="display: none;" onchange="handleFileSelected(this, 'chat')">
+                <input type="file" id="chat-file-input" accept=".pdf,.docx,.doc,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp" style="display: none;" onchange="handleFileSelected(this, 'chat')" aria-label="Upload document attachment">
 
-                <button type="button" onclick="document.getElementById('chat-file-input').click()" style="background: transparent; border: none; color: var(--neon-cyan); cursor: pointer; font-size: 1.1rem; padding: 5px; display: flex; align-items: center; justify-content: center; transition: all 0.2s;" title="Attach PDF, Document, or Image">
+                <button type="button" onclick="document.getElementById('chat-file-input').click()" style="background: transparent; border: none; color: var(--neon-cyan); cursor: pointer; font-size: 1.1rem; padding: 5px; display: flex; align-items: center; justify-content: center; transition: all 0.2s;" title="Attach PDF, Document, or Image" aria-label="Attach file to chat">
 
                     <i class="fa-solid fa-paperclip"></i>
 
                 </button>
 
-                <input type="search" id="chat-tab-input" name="nexus_chat_query" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" placeholder="Ask anything about a file or type message..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendChatTabMessage();}" style="flex: 1; background: transparent; border: none; outline: none; color: #FFFFFF; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 0.92rem;" />
+                <input type="search" id="chat-tab-input" name="nexus_chat_query" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" placeholder="Ask anything about a file or type message..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendChatTabMessage();}" style="flex: 1; background: transparent; border: none; outline: none; color: #FFFFFF; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 0.92rem;" / aria-label="Chat message input">
 
-                <button id="chat-mic-btn" type="button" onclick="toggleVoiceRecognition('chat')" style="background: transparent; border: 1px solid rgba(0, 242, 254, 0.4); border-radius: 50%; width: 34px; height: 34px; color: var(--neon-cyan); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.2s;" title="Click to speak">
+                <button id="chat-mic-btn" type="button" onclick="toggleVoiceRecognition('chat')" style="background: transparent; border: 1px solid rgba(0, 242, 254, 0.4); border-radius: 50%; width: 34px; height: 34px; color: var(--neon-cyan); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.2s;" title="Click to speak" aria-label="Voice input chat message">
 
                     <i class="fa-solid fa-microphone"></i>
 
                 </button>
 
-                <button id="chat-tab-send-btn" type="submit" style="background: var(--gradient-primary); border: none; border-radius: 50%; width: 34px; height: 34px; color: #FFFFFF; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 14px var(--cyan-glow); transition: all 0.2s;">
+                <button id="chat-tab-send-btn" type="submit" style="background: var(--gradient-primary); border: none; border-radius: 50%; width: 34px; height: 34px; color: #FFFFFF; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 14px var(--cyan-glow); transition: all 0.2s;" aria-label="Send chat message" title="Send chat message">
 
                     <i class="fa-solid fa-paper-plane"></i>
 
@@ -4203,7 +4270,7 @@
 
                         </label>
 
-                        <textarea id="image-gen-prompt" name="nexus_image_prompt" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" rows="4" placeholder="Describe the image you want NEXUS to generate (e.g. 'futuristic cybernetic hypercar in neon Tokyo rain, 8k resolution, volumetric lighting')..." style="width: 100%; background: rgba(6, 12, 28, 0.85); border: 1.5px solid rgba(0, 242, 254, 0.3); border-radius: 12px; padding: 12px 14px; color: #FFFFFF; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 0.88rem; resize: none; outline: none; transition: var(--transition-smooth); line-height: 1.5;" onfocus="this.style.borderColor='var(--neon-cyan)'; this.style.boxShadow='0 0 16px rgba(0, 242, 254, 0.2)';" onblur="this.style.borderColor='rgba(0, 242, 254, 0.3)'; this.style.boxShadow='none';"></textarea>
+                        <textarea id="image-gen-prompt" name="nexus_image_prompt" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" rows="4" placeholder="Describe the image you want NEXUS to generate (e.g. 'futuristic cybernetic hypercar in neon Tokyo rain, 8k resolution, volumetric lighting')..." style="width: 100%; background: rgba(6, 12, 28, 0.85); border: 1.5px solid rgba(0, 242, 254, 0.3); border-radius: 12px; padding: 12px 14px; color: #FFFFFF; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 0.88rem; resize: none; outline: none; transition: var(--transition-smooth); line-height: 1.5;" onfocus="this.style.borderColor='var(--neon-cyan)'; this.style.boxShadow='0 0 16px rgba(0, 242, 254, 0.2)';" onblur="this.style.borderColor='rgba(0, 242, 254, 0.3)'; this.style.boxShadow='none';" aria-label="Image generation prompt"></textarea>
 
                     </div>
 
@@ -4451,7 +4518,7 @@
 
                 <div style="position: relative;">
 
-                    <textarea id="research-question-input" name="nexus_research_topic" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" rows="3" placeholder="Enter a comprehensive research topic, scientific question, or market analysis (e.g., 'Latest developments in solid-state battery technology')..." style="width: 100%; background: rgba(6, 12, 28, 0.85); border: 1.5px solid rgba(0, 242, 254, 0.3); border-radius: 12px; padding: 12px 14px; color: #FFFFFF; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 0.88rem; resize: none; outline: none; transition: var(--transition-smooth); line-height: 1.5;" onfocus="this.style.borderColor='var(--neon-cyan)'; this.style.boxShadow='0 0 16px rgba(0, 242, 254, 0.2)';" onblur="this.style.borderColor='rgba(0, 242, 254, 0.3)'; this.style.boxShadow='none';" onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault(); startResearchQuery();}"></textarea>
+                    <textarea id="research-question-input" name="nexus_research_topic" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" rows="3" placeholder="Enter a comprehensive research topic, scientific question, or market analysis (e.g., 'Latest developments in solid-state battery technology')..." style="width: 100%; background: rgba(6, 12, 28, 0.85); border: 1.5px solid rgba(0, 242, 254, 0.3); border-radius: 12px; padding: 12px 14px; color: #FFFFFF; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 0.88rem; resize: none; outline: none; transition: var(--transition-smooth); line-height: 1.5;" onfocus="this.style.borderColor='var(--neon-cyan)'; this.style.boxShadow='0 0 16px rgba(0, 242, 254, 0.2)';" onblur="this.style.borderColor='rgba(0, 242, 254, 0.3)'; this.style.boxShadow='none';" onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault(); startResearchQuery();}" aria-label="Research topic or question"></textarea>
 
                 </div>
 
@@ -4965,7 +5032,7 @@
 
                         <div style="display: flex; gap: 8px;">
 
-                            <select id="phone-installed-apps-select" style="flex: 1; background: rgba(0,0,0,0.4); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 7px 10px; color: #FFFFFF; font-size: 0.78rem; font-family: 'Plus Jakarta Sans', sans-serif;">
+                            <select id="phone-installed-apps-select" style="flex: 1; background: rgba(0,0,0,0.4); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 7px 10px; color: #FFFFFF; font-size: 0.78rem; font-family: 'Plus Jakarta Sans', sans-serif;" aria-label="Installed phone applications">
 
                                 <option value="">Select installed app...</option>
 
@@ -5617,7 +5684,7 @@
 
                         <div style="display: flex; gap: 8px;">
 
-                            <select id="shield-events-type-filter" onchange="fetchShieldEventsFiltered()" style="background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.15); color: #FFF; border-radius: 6px; padding: 4px 8px; font-size: 0.74rem;">
+                            <select id="shield-events-type-filter" onchange="fetchShieldEventsFiltered()" style="background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.15); color: #FFF; border-radius: 6px; padding: 4px 8px; font-size: 0.74rem;" aria-label="Filter security events by type">
 
                                 <option value="">All Event Types</option>
 
@@ -5647,7 +5714,7 @@
 
                             </select>
 
-                            <select id="shield-events-sev-filter" onchange="fetchShieldEventsFiltered()" style="background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.15); color: #FFF; border-radius: 6px; padding: 4px 8px; font-size: 0.74rem;">
+                            <select id="shield-events-sev-filter" onchange="fetchShieldEventsFiltered()" style="background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.15); color: #FFF; border-radius: 6px; padding: 4px 8px; font-size: 0.74rem;" aria-label="Filter security events by severity">
 
                                 <option value="">All Severities</option>
 
@@ -5687,7 +5754,7 @@
 
                         <span style="font-size: 0.78rem; color: var(--text-dim);">Observing running system processes, signed publisher metadata, and execution location signals. Read-only.</span>
 
-                        <input type="text" id="shield-proc-search-input" onkeyup="filterShieldProcessesTable()" placeholder="Search process or PID..." style="background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; padding: 5px 10px; font-size: 0.74rem; color: #FFF; width: 220px;">
+                        <input type="text" id="shield-proc-search-input" onkeyup="filterShieldProcessesTable()" placeholder="Search process or PID..." style="background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; padding: 5px 10px; font-size: 0.74rem; color: #FFF; width: 220px;" aria-label="Search processes by name or PID">
 
                     </div>
 
@@ -5893,7 +5960,7 @@
 
                         <span style="color: var(--text-dim);">Registered Windows Scheduled Tasks inventory. Read-only inspection.</span>
 
-                        <input type="text" id="shield-tasks-search" placeholder="Filter tasks..." style="background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.1); border-radius: 4px; padding: 4px 8px; color: #fff; font-size: 0.75rem;" oninput="filterShieldTasksTable()">
+                        <input type="text" id="shield-tasks-search" placeholder="Filter tasks..." style="background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.1); border-radius: 4px; padding: 4px 8px; color: #fff; font-size: 0.75rem;" oninput="filterShieldTasksTable()" aria-label="Filter scheduled tasks">
 
                     </div>
 
@@ -5941,7 +6008,7 @@
 
                         <span style="color: var(--text-dim);">Windows Services catalog. State and startup type inspection.</span>
 
-                        <input type="text" id="shield-services-search" placeholder="Filter services..." style="background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.1); border-radius: 4px; padding: 4px 8px; color: #fff; font-size: 0.75rem;" oninput="filterShieldServicesTable()">
+                        <input type="text" id="shield-services-search" placeholder="Filter services..." style="background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.1); border-radius: 4px; padding: 4px 8px; color: #fff; font-size: 0.75rem;" oninput="filterShieldServicesTable()" aria-label="Filter system services">
 
                     </div>
 
@@ -5991,7 +6058,7 @@
 
                         <div style="display: flex; gap: 8px;">
 
-                            <select id="shield-threats-level-filter" onchange="fetchShieldThreats()" style="background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.15); color: #FFF; border-radius: 6px; padding: 4px 8px; font-size: 0.74rem;">
+                            <select id="shield-threats-level-filter" onchange="fetchShieldThreats()" style="background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.15); color: #FFF; border-radius: 6px; padding: 4px 8px; font-size: 0.74rem;" aria-label="Filter threats by severity level">
 
                                 <option value="">All Threat Levels</option>
 
@@ -6007,7 +6074,7 @@
 
                             </select>
 
-                            <select id="shield-threats-status-filter" onchange="fetchShieldThreats()" style="background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.15); color: #FFF; border-radius: 6px; padding: 4px 8px; font-size: 0.74rem;">
+                            <select id="shield-threats-status-filter" onchange="fetchShieldThreats()" style="background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.15); color: #FFF; border-radius: 6px; padding: 4px 8px; font-size: 0.74rem;" aria-label="Filter threats by status">
 
                                 <option value="">All Statuses</option>
 
@@ -6049,7 +6116,7 @@
 
                         <div style="display: flex; gap: 8px;">
 
-                            <select id="shield-alerts-status-filter" onchange="fetchShieldAlerts()" style="background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.15); color: #FFF; border-radius: 6px; padding: 4px 8px; font-size: 0.74rem;">
+                            <select id="shield-alerts-status-filter" onchange="fetchShieldAlerts()" style="background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.15); color: #FFF; border-radius: 6px; padding: 4px 8px; font-size: 0.74rem;" aria-label="Filter alerts by status">
 
                                 <option value="">All Alerts</option>
 
@@ -6117,7 +6184,7 @@
 
                         <div style="display: flex; gap: 8px;">
 
-                            <select id="shield-actions-status-filter" onchange="fetchShieldActions()" style="background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.15); color: #FFF; border-radius: 6px; padding: 4px 8px; font-size: 0.74rem;">
+                            <select id="shield-actions-status-filter" onchange="fetchShieldActions()" style="background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.15); color: #FFF; border-radius: 6px; padding: 4px 8px; font-size: 0.74rem;" aria-label="Filter actions by status">
 
                                 <option value="">All Actions</option>
 
@@ -6141,7 +6208,7 @@
 
                             </select>
 
-                            <button onclick="fetchShieldActions()" style="background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15); color: #FFF; border-radius: 6px; padding: 4px 10px; font-size: 0.74rem; cursor: pointer;">
+                            <button onclick="fetchShieldActions()" style="background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15); color: #FFF; border-radius: 6px; padding: 4px 10px; font-size: 0.74rem; cursor: pointer;" aria-label="Refresh shield actions" title="Refresh shield actions">
 
                                 <i class="fa-solid fa-arrows-rotate"></i>
 
@@ -6365,13 +6432,13 @@
 
                                     style="width: 100%; background: rgba(0,0,0,0.6); border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; color: #FFF; padding: 8px 12px 8px 34px; font-size: 0.82rem; outline: none; transition: border-color 0.2s;"
 
-                                    onfocus="this.style.borderColor='var(--neon-cyan)'" onblur="this.style.borderColor='rgba(255,255,255,0.15)'">
+                                    onfocus="this.style.borderColor='var(--neon-cyan)'" onblur="this.style.borderColor='rgba(255,255,255,0.15)'" aria-label="Security intelligence query">
 
                             </div>
 
                             <div style="display: flex; align-items: center; gap: 8px;">
 
-                                <select id="shield-intel-detail-mode" style="background: rgba(0,0,0,0.6); border: 1px solid rgba(255,255,255,0.15); color: #FFF; border-radius: 8px; padding: 7px 10px; font-size: 0.76rem;">
+                                <select id="shield-intel-detail-mode" style="background: rgba(0,0,0,0.6); border: 1px solid rgba(255,255,255,0.15); color: #FFF; border-radius: 8px; padding: 7px 10px; font-size: 0.76rem;" aria-label="Security intelligence detail mode">
 
                                     <option value="standard" selected>Standard Detail</option>
 
@@ -6515,7 +6582,7 @@
 
                         </span>
 
-                        <button onclick="closeShieldEvidenceModal()" style="background: transparent; border: 1px solid rgba(255,255,255,0.2); color: #FFF; border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 0.8rem;">
+                        <button onclick="closeShieldEvidenceModal()" style="background: transparent; border: 1px solid rgba(255,255,255,0.2); color: #FFF; border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 0.8rem;" aria-label="Close evidence modal" title="Close evidence modal">
 
                             <i class="fa-solid fa-xmark"></i>
 
@@ -6591,7 +6658,7 @@
 
                         </span>
 
-                        <button onclick="closeShieldEventDetail()" style="background: transparent; border: 1px solid rgba(255,255,255,0.2); color: #FFF; border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 0.8rem;">
+                        <button onclick="closeShieldEventDetail()" style="background: transparent; border: 1px solid rgba(255,255,255,0.2); color: #FFF; border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 0.8rem;" aria-label="Close event detail modal" title="Close event detail modal">
 
                             <i class="fa-solid fa-xmark"></i>
 
@@ -6647,7 +6714,7 @@
 
                         </span>
 
-                        <button onclick="closeShieldThreatBreakdown()" style="background: transparent; border: 1px solid rgba(255,255,255,0.2); color: #FFF; border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 0.8rem;">
+                        <button onclick="closeShieldThreatBreakdown()" style="background: transparent; border: 1px solid rgba(255,255,255,0.2); color: #FFF; border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 0.8rem;" aria-label="Close threat breakdown modal" title="Close threat breakdown modal">
 
                             <i class="fa-solid fa-xmark"></i>
 
@@ -6821,7 +6888,7 @@
 
                             </div>
 
-                            <input type="file" id="vault-doc-input" multiple accept=".pdf,.docx,.doc,.txt,.md,.csv,.xlsx,.xls,.json,.py,.js,.ts,.html,.css,.yaml,.yml,image/*" style="display: none;" onchange="handleVaultFileUpload(this)">
+                            <input type="file" id="vault-doc-input" multiple accept=".pdf,.docx,.doc,.txt,.md,.csv,.xlsx,.xls,.json,.py,.js,.ts,.html,.css,.yaml,.yml,image/*" style="display: none;" onchange="handleVaultFileUpload(this)" aria-label="Upload document to vault">
 
                             <button onclick="document.getElementById('vault-doc-input').click()" style="padding: 7px 14px; background: linear-gradient(135deg, rgba(0, 112, 243, 0.3) 0%, rgba(0, 242, 254, 0.25) 100%); border: 1.5px solid var(--neon-cyan); border-radius: 8px; color: #FFFFFF; cursor: pointer; font-size: 0.78rem; font-weight: 700; transition: all 0.2s; display: flex; align-items: center; gap: 6px; box-shadow: 0 0 10px var(--cyan-glow);">
 
@@ -6875,11 +6942,11 @@
 
                                     <i class="fa-solid fa-magnifying-glass" style="position: absolute; left: 8px; top: 50%; transform: translateY(-50%); color: var(--text-dim); font-size: 0.7rem;"></i>
 
-                                    <input type="text" id="vault-search-input" placeholder="Search files..." oninput="handleVaultSearch(this.value)" style="width: 100%; background: rgba(0,0,0,0.4); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 5px 8px 5px 24px; color: #FFFFFF; font-size: 0.74rem; outline: none; font-family: 'Plus Jakarta Sans', sans-serif;">
+                                    <input type="text" id="vault-search-input" placeholder="Search files..." oninput="handleVaultSearch(this.value)" style="width: 100%; background: rgba(0,0,0,0.4); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 5px 8px 5px 24px; color: #FFFFFF; font-size: 0.74rem; outline: none; font-family: 'Plus Jakarta Sans', sans-serif;" aria-label="Search vault files">
 
                                 </div>
 
-                                <button onclick="loadVaultFiles(true)" title="Refresh Vault" style="padding: 5px 8px; background: rgba(0, 242, 254, 0.1); border: 1px solid var(--border-subtle); border-radius: 6px; color: var(--neon-cyan); cursor: pointer; font-size: 0.72rem;">
+                                <button onclick="loadVaultFiles(true)" title="Refresh Vault" aria-label="Refresh vault file list" style="padding: 5px 8px; background: rgba(0, 242, 254, 0.1); border: 1px solid var(--border-subtle); border-radius: 6px; color: var(--neon-cyan); cursor: pointer; font-size: 0.72rem;">
 
                                     <i class="fa-solid fa-arrows-rotate"></i>
 
@@ -6963,7 +7030,7 @@
 
                             </div>
 
-                            <button onclick="clearVaultChatHistory()" style="padding: 4px 8px; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 6px; color: var(--neon-red); font-size: 0.7rem; font-weight: 600; cursor: pointer;" title="Clear Conversation">
+                            <button onclick="clearVaultChatHistory()" style="padding: 4px 8px; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 6px; color: var(--neon-red); font-size: 0.7rem; font-weight: 600; cursor: pointer;" title="Clear Conversation" aria-label="Clear vault chat conversation">
 
                                 <i class="fa-solid fa-trash-can"></i>
 
@@ -6999,15 +7066,15 @@
 
                     <div style="display: flex; gap: 8px; background: rgba(7, 12, 30, 0.92); border: 1.5px solid rgba(0, 242, 254, 0.4); border-radius: 26px; padding: 6px 12px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.4); align-items: center;">
 
-                        <input type="search" id="vault-chat-input" name="nexus_vault_query" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" placeholder="Ask NEXUS about this file..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendVaultChatMessage();}" style="flex: 1; background: transparent; border: none; outline: none; color: #FFFFFF; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 0.85rem;" />
+                        <input type="search" id="vault-chat-input" name="nexus_vault_query" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" placeholder="Ask NEXUS about this file..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendVaultChatMessage();}" style="flex: 1; background: transparent; border: none; outline: none; color: #FFFFFF; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 0.85rem;" / aria-label="Ask question about vault document">
 
-                        <button onclick="toggleVoiceRecognition('vault')" style="background: transparent; border: 1px solid rgba(0, 242, 254, 0.35); border-radius: 50%; width: 28px; height: 28px; color: var(--neon-cyan); cursor: pointer; display: flex; align-items: center; justify-content: center;" title="Voice input">
+                        <button onclick="toggleVoiceRecognition('vault')" style="background: transparent; border: 1px solid rgba(0, 242, 254, 0.35); border-radius: 50%; width: 28px; height: 28px; color: var(--neon-cyan); cursor: pointer; display: flex; align-items: center; justify-content: center;" title="Voice input" aria-label="Voice input for vault chat">
 
                             <i class="fa-solid fa-microphone" style="font-size: 0.78rem;"></i>
 
                         </button>
 
-                        <button id="vault-chat-send-btn" onclick="sendVaultChatMessage()" style="background: var(--gradient-primary); border: none; border-radius: 50%; width: 28px; height: 28px; color: #FFFFFF; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 10px var(--cyan-glow);" title="Send Question">
+                        <button id="vault-chat-send-btn" onclick="sendVaultChatMessage()" style="background: var(--gradient-primary); border: none; border-radius: 50%; width: 28px; height: 28px; color: #FFFFFF; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 10px var(--cyan-glow);" title="Send Question" aria-label="Send vault chat message">
 
                             <i class="fa-solid fa-paper-plane" style="font-size: 0.78rem;"></i>
 
@@ -7059,7 +7126,7 @@
 
                         </button>
 
-                        <button onclick="closeVaultPreviewModal()" style="background: transparent; border: none; color: var(--text-dim); font-size: 1.2rem; cursor: pointer; padding: 4px 8px;">
+                        <button onclick="closeVaultPreviewModal()" style="background: transparent; border: none; color: var(--text-dim); font-size: 1.2rem; cursor: pointer; padding: 4px 8px;" aria-label="Close vault preview modal" title="Close vault preview modal">
 
                             <i class="fa-solid fa-xmark"></i>
 
@@ -7143,7 +7210,7 @@
 
                         <span id="maps-current-location-text" style="font-weight: 600; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Detecting location...</span>
 
-                        <button onclick="refreshMapsLocation(true)" title="Refresh Current Location" style="background: transparent; border: none; color: var(--neon-cyan); cursor: pointer; padding: 0 2px; font-size: 0.8rem; display: flex; align-items: center;">
+                        <button onclick="refreshMapsLocation(true)" title="Refresh Current Location" aria-label="Refresh current maps location" style="background: transparent; border: none; color: var(--neon-cyan); cursor: pointer; padding: 0 2px; font-size: 0.8rem; display: flex; align-items: center;">
 
                             <i class="fa-solid fa-arrows-rotate"></i>
 
@@ -7183,7 +7250,7 @@
 
                                 <i class="fa-solid fa-magnifying-glass-location" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--neon-cyan); font-size: 0.85rem;"></i>
 
-                                <input type="text" id="maps-search-input" placeholder="Search places, restaurants, hospitals (e.g. 'Marina Beach', 'Cafes near me')..." style="width: 100%; background: rgba(6, 12, 28, 0.85); border: 1.5px solid rgba(0, 242, 254, 0.3); border-radius: 10px; padding: 9px 14px 9px 36px; color: #FFFFFF; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 0.82rem; outline: none; transition: var(--transition-smooth);" onfocus="this.style.borderColor='var(--neon-cyan)'; this.style.boxShadow='0 0 14px rgba(0, 242, 254, 0.2)';" onblur="this.style.borderColor='rgba(0, 242, 254, 0.3)'; this.style.boxShadow='none';" />
+                                <input type="text" id="maps-search-input" placeholder="Search places, restaurants, hospitals (e.g. 'Marina Beach', 'Cafes near me')..." style="width: 100%; background: rgba(6, 12, 28, 0.85); border: 1.5px solid rgba(0, 242, 254, 0.3); border-radius: 10px; padding: 9px 14px 9px 36px; color: #FFFFFF; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 0.82rem; outline: none; transition: var(--transition-smooth);" onfocus="this.style.borderColor='var(--neon-cyan)'; this.style.boxShadow='0 0 14px rgba(0, 242, 254, 0.2)';" onblur="this.style.borderColor='rgba(0, 242, 254, 0.3)'; this.style.boxShadow='none';" / aria-label="Search places and directions">
 
                             </div>
 
@@ -7339,7 +7406,7 @@
 
                             </div>
 
-                            <button onclick="clearMapsChatHistory()" style="padding: 4px 8px; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 6px; color: var(--neon-red); font-size: 0.7rem; font-weight: 600; cursor: pointer;" title="Clear Conversation">
+                            <button onclick="clearMapsChatHistory()" style="padding: 4px 8px; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 6px; color: var(--neon-red); font-size: 0.7rem; font-weight: 600; cursor: pointer;" title="Clear Conversation" aria-label="Clear maps chat conversation">
 
                                 <i class="fa-solid fa-trash-can"></i>
 
@@ -7375,15 +7442,15 @@
 
                     <div style="display: flex; gap: 8px; background: rgba(7, 12, 30, 0.92); border: 1.5px solid rgba(0, 242, 254, 0.4); border-radius: 26px; padding: 6px 12px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.4); align-items: center;">
 
-                        <input type="search" id="maps-chat-input" name="nexus_maps_query" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" placeholder="Ask NEXUS about places or directions..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendMapsChatMessage();}" style="flex: 1; background: transparent; border: none; outline: none; color: #FFFFFF; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 0.85rem;" />
+                        <input type="search" id="maps-chat-input" name="nexus_maps_query" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" placeholder="Ask NEXUS about places or directions..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendMapsChatMessage();}" style="flex: 1; background: transparent; border: none; outline: none; color: #FFFFFF; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 0.85rem;" / aria-label="Ask question about location or places">
 
-                        <button onclick="toggleVoiceRecognition('maps')" style="background: transparent; border: 1px solid rgba(0, 242, 254, 0.35); border-radius: 50%; width: 28px; height: 28px; color: var(--neon-cyan); cursor: pointer; display: flex; align-items: center; justify-content: center;" title="Voice input">
+                        <button onclick="toggleVoiceRecognition('maps')" style="background: transparent; border: 1px solid rgba(0, 242, 254, 0.35); border-radius: 50%; width: 28px; height: 28px; color: var(--neon-cyan); cursor: pointer; display: flex; align-items: center; justify-content: center;" title="Voice input" aria-label="Voice input for maps chat">
 
                             <i class="fa-solid fa-microphone" style="font-size: 0.78rem;"></i>
 
                         </button>
 
-                        <button id="maps-chat-send-btn" onclick="sendMapsChatMessage()" style="background: var(--gradient-primary); border: none; border-radius: 50%; width: 28px; height: 28px; color: #FFFFFF; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 10px var(--cyan-glow);" title="Send Question">
+                        <button id="maps-chat-send-btn" onclick="sendMapsChatMessage()" style="background: var(--gradient-primary); border: none; border-radius: 50%; width: 28px; height: 28px; color: #FFFFFF; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 10px var(--cyan-glow);" title="Send Question" aria-label="Send maps chat message">
 
                             <i class="fa-solid fa-paper-plane" style="font-size: 0.78rem;"></i>
 
@@ -7487,17 +7554,17 @@
 
                 <form id="create-task-form" onsubmit="handleTaskFormSubmit(event)" style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center;">
 
-                    <input type="text" id="task-input-title" placeholder="Enter task title or protocol objective..." style="flex: 1; min-width: 260px; background: rgba(0,0,0,0.4); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 10px 14px; color: #FFFFFF; font-size: 0.85rem; font-family: 'Plus Jakarta Sans', sans-serif; outline: none; transition: border 0.2s;" onfocus="this.style.borderColor='var(--neon-cyan)';" onblur="this.style.borderColor='var(--border-subtle)';">
+                    <input type="text" id="task-input-title" placeholder="Enter task title or protocol objective..." style="flex: 1; min-width: 260px; background: rgba(0,0,0,0.4); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 10px 14px; color: #FFFFFF; font-size: 0.85rem; font-family: 'Plus Jakarta Sans', sans-serif; outline: none; transition: border 0.2s;" onfocus="this.style.borderColor='var(--neon-cyan)';" onblur="this.style.borderColor='var(--border-subtle)';" aria-label="New task title">
 
                     
 
                     <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
 
-                        <input type="date" id="task-input-date" style="background: rgba(0,0,0,0.4); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 9px 12px; color: #FFFFFF; font-size: 0.8rem; font-family: 'Plus Jakarta Sans', sans-serif; outline: none;">
+                        <input type="date" id="task-input-date" style="background: rgba(0,0,0,0.4); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 9px 12px; color: #FFFFFF; font-size: 0.8rem; font-family: 'Plus Jakarta Sans', sans-serif; outline: none;" aria-label="Task due date">
 
                         
 
-                        <select id="task-input-priority" style="background: rgba(0,0,0,0.4); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 9px 12px; color: #FFFFFF; font-size: 0.8rem; font-family: 'Plus Jakarta Sans', sans-serif; outline: none;">
+                        <select id="task-input-priority" style="background: rgba(0,0,0,0.4); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 9px 12px; color: #FFFFFF; font-size: 0.8rem; font-family: 'Plus Jakarta Sans', sans-serif; outline: none;" aria-label="Task priority level">
 
                             <option value="Medium" selected>Medium Priority</option>
 
@@ -7617,19 +7684,19 @@
 
                     <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center;">
 
-                        <input type="text" id="event-input-title" placeholder="Event title (e.g. Project Review, Team Standup)..." style="flex: 2; min-width: 260px; background: rgba(0,0,0,0.4); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 10px 14px; color: #FFFFFF; font-size: 0.85rem; font-family: 'Plus Jakarta Sans', sans-serif; outline: none; transition: border 0.2s;" onfocus="this.style.borderColor='var(--neon-cyan)';" onblur="this.style.borderColor='var(--border-subtle)';">
+                        <input type="text" id="event-input-title" placeholder="Event title (e.g. Project Review, Team Standup)..." style="flex: 2; min-width: 260px; background: rgba(0,0,0,0.4); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 10px 14px; color: #FFFFFF; font-size: 0.85rem; font-family: 'Plus Jakarta Sans', sans-serif; outline: none; transition: border 0.2s;" onfocus="this.style.borderColor='var(--neon-cyan)';" onblur="this.style.borderColor='var(--border-subtle)';" aria-label="Calendar event title">
 
                         
 
-                        <input type="date" id="event-input-date" style="background: rgba(0,0,0,0.4); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 9px 12px; color: #FFFFFF; font-size: 0.8rem; font-family: 'Plus Jakarta Sans', sans-serif; outline: none;">
+                        <input type="date" id="event-input-date" style="background: rgba(0,0,0,0.4); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 9px 12px; color: #FFFFFF; font-size: 0.8rem; font-family: 'Plus Jakarta Sans', sans-serif; outline: none;" aria-label="Calendar event date">
 
                         
 
-                        <input type="time" id="event-input-start-time" style="background: rgba(0,0,0,0.4); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 9px 12px; color: #FFFFFF; font-size: 0.8rem; font-family: 'Plus Jakarta Sans', sans-serif; outline: none;">
+                        <input type="time" id="event-input-start-time" style="background: rgba(0,0,0,0.4); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 9px 12px; color: #FFFFFF; font-size: 0.8rem; font-family: 'Plus Jakarta Sans', sans-serif; outline: none;" aria-label="Calendar event start time">
 
                         
 
-                        <input type="time" id="event-input-end-time" style="background: rgba(0,0,0,0.4); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 9px 12px; color: #FFFFFF; font-size: 0.8rem; font-family: 'Plus Jakarta Sans', sans-serif; outline: none;">
+                        <input type="time" id="event-input-end-time" style="background: rgba(0,0,0,0.4); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 9px 12px; color: #FFFFFF; font-size: 0.8rem; font-family: 'Plus Jakarta Sans', sans-serif; outline: none;" aria-label="Calendar event end time">
 
                     </div>
 
@@ -7639,11 +7706,11 @@
 
                         <div style="display: flex; gap: 12px; flex: 1; min-width: 280px; flex-wrap: wrap;">
 
-                            <input type="text" id="event-input-location" placeholder="Location or Virtual Link (optional)..." style="flex: 1; min-width: 140px; background: rgba(0,0,0,0.4); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 8px 12px; color: #FFFFFF; font-size: 0.8rem; font-family: 'Plus Jakarta Sans', sans-serif; outline: none;">
+                            <input type="text" id="event-input-location" placeholder="Location or Virtual Link (optional)..." style="flex: 1; min-width: 140px; background: rgba(0,0,0,0.4); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 8px 12px; color: #FFFFFF; font-size: 0.8rem; font-family: 'Plus Jakarta Sans', sans-serif; outline: none;" aria-label="Calendar event location">
 
                             
 
-                            <input type="text" id="event-input-desc" placeholder="Notes / Description (optional)..." style="flex: 1; min-width: 140px; background: rgba(0,0,0,0.4); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 8px 12px; color: #FFFFFF; font-size: 0.8rem; font-family: 'Plus Jakarta Sans', sans-serif; outline: none;">
+                            <input type="text" id="event-input-desc" placeholder="Notes / Description (optional)..." style="flex: 1; min-width: 140px; background: rgba(0,0,0,0.4); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 8px 12px; color: #FFFFFF; font-size: 0.8rem; font-family: 'Plus Jakarta Sans', sans-serif; outline: none;" aria-label="Calendar event description">
 
                         </div>
 
@@ -7653,7 +7720,7 @@
 
                             <label style="display: flex; align-items: center; gap: 6px; font-size: 0.78rem; color: var(--text-dim); cursor: pointer;">
 
-                                <input type="checkbox" id="event-input-allday" style="accent-color: var(--neon-cyan); cursor: pointer;" onchange="toggleAllDayInputs(this.checked)"> All-day Event
+                                <input type="checkbox" id="event-input-allday" style="accent-color: var(--neon-cyan); cursor: pointer;" onchange="toggleAllDayInputs(this.checked)" aria-label="All day event checkbox"> All-day Event
 
                             </label>
 
@@ -8031,17 +8098,147 @@
 
         // Tab Switching Logic
 
+
+        // =======================================================================
+        // NEXUS SUB-PHASE 4.3: ACCESSIBILITY, SCREEN READER & MODAL SYSTEM
+        // =======================================================================
+        window.announceToScreenReader = function(message, isUrgent = false) {
+            if (!message) return;
+            const announcerId = isUrgent ? 'nexus-alert-announcer' : 'nexus-live-announcer';
+            const announcer = document.getElementById(announcerId);
+            if (!announcer) return;
+            announcer.textContent = '';
+            setTimeout(() => {
+                announcer.textContent = String(message).trim();
+            }, 50);
+        };
+
+        let _lastActiveElementBeforeModal = null;
+        const _activeOpenModals = new Set();
+
+        function registerModalOpen(modalEl, initialFocusSelector = null) {
+            if (!modalEl) return;
+            _lastActiveElementBeforeModal = document.activeElement;
+            _activeOpenModals.add(modalEl);
+            modalEl.setAttribute('role', 'dialog');
+            modalEl.setAttribute('aria-modal', 'true');
+            
+            setTimeout(() => {
+                const focusable = modalEl.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+                if (initialFocusSelector) {
+                    const target = modalEl.querySelector(initialFocusSelector);
+                    if (target) { target.focus(); return; }
+                }
+                if (focusable.length > 0) {
+                    focusable[0].focus();
+                } else {
+                    modalEl.setAttribute('tabindex', '-1');
+                    modalEl.focus();
+                }
+            }, 60);
+        }
+        window.registerModalOpen = registerModalOpen;
+
+        function registerModalClose(modalEl) {
+            if (!modalEl) return;
+            _activeOpenModals.delete(modalEl);
+            if (_lastActiveElementBeforeModal && typeof _lastActiveElementBeforeModal.focus === 'function') {
+                try { _lastActiveElementBeforeModal.focus(); } catch (e) {}
+            }
+            _lastActiveElementBeforeModal = null;
+        }
+        window.registerModalClose = registerModalClose;
+
+        // Global Keyboard Management (Escape to close, Tab to trap within modal)
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' || e.key === 'Esc') {
+                if (_activeOpenModals.size > 0) {
+                    const openList = Array.from(_activeOpenModals);
+                    const topModal = openList[openList.length - 1];
+                    if (topModal.id === 'vault-preview-modal' && typeof closeVaultPreviewModal === 'function') {
+                        closeVaultPreviewModal();
+                    } else if (topModal.id === 'shield-event-detail-modal' && typeof closeShieldEventDetail === 'function') {
+                        closeShieldEventDetail();
+                    } else if (topModal.id === 'shield-evidence-modal' && typeof closeShieldEvidenceModal === 'function') {
+                        closeShieldEvidenceModal();
+                    } else if (topModal.id === 'shield-threat-breakdown-modal' && typeof closeShieldThreatBreakdown === 'function') {
+                        closeShieldThreatBreakdown();
+                    }
+                }
+            }
+
+            if (e.key === 'Tab' && _activeOpenModals.size > 0) {
+                const openList = Array.from(_activeOpenModals);
+                const topModal = openList[openList.length - 1];
+                const focusable = topModal.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
+                if (focusable.length === 0) return;
+                
+                const first = focusable[0];
+                const last = focusable[focusable.length - 1];
+                
+                if (e.shiftKey) {
+                    if (document.activeElement === first) {
+                        e.preventDefault();
+                        last.focus();
+                    }
+                } else {
+                    if (document.activeElement === last) {
+                        e.preventDefault();
+                        first.focus();
+                    }
+                }
+            }
+        });
+
+        // =======================================================================
+        // NEXUS SUB-PHASE 4.3: SMART POLLING & VISIBILITY LIFECYCLE
+        // =======================================================================
         let currentActiveTab = 'home';
+        let isTabVisible = !document.hidden;
+        let calendarReminderPollTimer = null;
+        let _lastShieldRefreshOnVisible = 0;
 
-        let isTabVisible = true;
+        function startSmartPolling() {
+            if (!isTabVisible || document.hidden) return;
+            if (calendarReminderPollTimer) clearInterval(calendarReminderPollTimer);
+            calendarReminderPollTimer = setInterval(() => {
+                if (!isTabVisible || document.hidden) return;
+                pollCalendarReminders();
+            }, 5000);
+            window.calendarReminderPollTimer = calendarReminderPollTimer;
+        }
+        window.startSmartPolling = startSmartPolling;
 
-
+        function stopSmartPolling() {
+            if (calendarReminderPollTimer) {
+                clearInterval(calendarReminderPollTimer);
+                calendarReminderPollTimer = null;
+                window.calendarReminderPollTimer = null;
+            }
+        }
+        window.stopSmartPolling = stopSmartPolling;
 
         document.addEventListener('visibilitychange', () => {
-
             isTabVisible = !document.hidden;
+            if (isTabVisible) {
+                // Resume essential active-tab polling idempotently
+                startSmartPolling();
+                pollCalendarReminders();
 
+                // If on Shield tab, refresh status once subject to debounce
+                if (currentActiveTab === 'pc' && typeof window.fetchShieldStatus === 'function') {
+                    const now = Date.now();
+                    if (now - _lastShieldRefreshOnVisible > 4000) {
+                        _lastShieldRefreshOnVisible = now;
+                        window.fetchShieldStatus();
+                    }
+                }
+            } else {
+                // Tab hidden: pause all background network polling completely
+                stopSmartPolling();
+            }
         });
+
 
 
 
@@ -8627,6 +8824,7 @@
                 }).catch(e => console.log('[NEXUS CHAT] Cancel notify note:', e));
             }
 
+            if (typeof window.announceToScreenReader === 'function') window.announceToScreenReader('Request canceled.');
             // Render stop event in chat UI
             if (fromUserMessage) {
                 addMessage({
@@ -9087,6 +9285,7 @@
             const prevScrollTop = msgBox.scrollTop;
             _visibleChatMessagesLimit += 50;
             renderAllMessages(false);
+            if (typeof window.announceToScreenReader === 'function') window.announceToScreenReader('Earlier messages loaded.');
             const heightDiff = msgBox.scrollHeight - prevScrollHeight;
             msgBox.scrollTop = prevScrollTop + heightDiff;
         }
@@ -9208,6 +9407,7 @@
 
 
             _nexusChatMessages.push(normalized);
+            if (role === 'assistant' && normalized.source !== 'system_halt' && typeof window.announceToScreenReader === 'function') window.announceToScreenReader('Assistant response ready.');
 
             _nexusChatMessages = dedupeMessages(_nexusChatMessages);
             _nexusChatMessages.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
@@ -10120,7 +10320,7 @@
 
 
 
-                if (modal) modal.style.display = 'flex';
+                if (modal) { modal.style.display = 'flex'; if (typeof registerModalOpen === 'function') registerModalOpen(modal); }
 
             } catch (err) {
 
@@ -10136,7 +10336,7 @@
 
             const modal = document.getElementById('vault-preview-modal');
 
-            if (modal) modal.style.display = 'none';
+            if (modal) { modal.style.display = 'none'; if (typeof registerModalClose === 'function') registerModalClose(modal); }
 
             activePreviewFileId = null;
 
@@ -14843,6 +15043,7 @@
 
 
         async function fetchShieldStatus(force = false) {
+            if (force && typeof window.announceToScreenReader === 'function') window.announceToScreenReader('Security status updated; some telemetry unavailable.');
 
             if (isShieldFetching) return;
 
@@ -16234,7 +16435,7 @@
 
 
 
-            if (modal) modal.style.display = 'flex';
+            if (modal) { modal.style.display = 'flex'; if (typeof registerModalOpen === 'function') registerModalOpen(modal); }
 
         }
 
@@ -16246,7 +16447,7 @@
 
             const modal = document.getElementById('shield-event-detail-modal');
 
-            if (modal) modal.style.display = 'none';
+            if (modal) { modal.style.display = 'none'; if (typeof registerModalClose === 'function') registerModalClose(modal); }
 
         }
 
@@ -17458,7 +17659,7 @@
 
 
 
-            if (modal) modal.style.display = 'flex';
+            if (modal) { modal.style.display = 'flex'; if (typeof registerModalOpen === 'function') registerModalOpen(modal); }
 
         }
 
@@ -17470,7 +17671,7 @@
 
             const modal = document.getElementById('shield-threat-breakdown-modal');
 
-            if (modal) modal.style.display = 'none';
+            if (modal) { modal.style.display = 'none'; if (typeof registerModalClose === 'function') registerModalClose(modal); }
 
         }
 
@@ -19088,7 +19289,7 @@
 
 
 
-            if (modal) modal.style.display = 'flex';
+            if (modal) { modal.style.display = 'flex'; if (typeof registerModalOpen === 'function') registerModalOpen(modal); }
 
         }
 
@@ -19100,7 +19301,7 @@
 
             const modal = document.getElementById('shield-evidence-modal');
 
-            if (modal) modal.style.display = 'none';
+            if (modal) { modal.style.display = 'none'; if (typeof registerModalClose === 'function') registerModalClose(modal); }
 
         }
 
@@ -19972,13 +20173,13 @@
 
 
 
-        let calendarReminderPollTimer = null;
-
         let isPollingReminders = false;
 
 
 
         async function pollCalendarReminders() {
+
+            if (!isTabVisible || document.hidden) return;
 
             if (isPollingReminders) return;
 
@@ -20936,47 +21137,19 @@
 
             
 
-            calendarReminderPollTimer = setInterval(() => {
+            // Sub-Phase 4.3: Initialize phone UI to offline without periodic network polling (retired API)
+            if (typeof updatePhoneUI === 'function') updatePhoneUI(null);
 
-                pollCalendarReminders();
-
-            }, 5000);
-
-
+            // Start smart polling (active tab only, pauses when hidden)
+            startSmartPolling();
 
             setInterval(() => {
-
-                loadLiveWeather(false);
-
+                if (isTabVisible && !document.hidden) loadLiveWeather(false);
             }, 15 * 60 * 1000);
 
-
-
             setInterval(() => {
-
-                fetchLiveNewsUpdates(false);
-
+                if (isTabVisible && !document.hidden) fetchLiveNewsUpdates(false);
             }, 10 * 60 * 1000);
-
-
-
-            pollPhoneStatus(true);
-
-            phoneStatusPollTimer = setInterval(() => {
-
-                pollPhoneStatus(false);
-
-            }, 6000);
-
-
-
-            pollPCTelemetry(true);
-
-            pcTelemetryPollTimer = setInterval(() => {
-
-                pollPCTelemetry(false);
-
-            }, 4000);
 
         });
 
@@ -21008,7 +21181,7 @@
 
                 <label style="display: block; font-size: 11px; letter-spacing: 1px; color: #00f0ff; margin-bottom: 6px; text-transform: uppercase;">One-Time Bootstrap Token</label>
 
-                <input type="text" id="nexus-auth-bootstrap" name="bootstrap_token" autocomplete="off" placeholder="Enter token from data/auth/bootstrap_token" style="width: 100%; box-sizing: border-box; background: rgba(0, 20, 35, 0.8); border: 1px solid rgba(0, 240, 255, 0.3); border-radius: 4px; padding: 10px 12px; color: #fff; font-family: monospace; font-size: 13px; outline: none;">
+                <input type="text" id="nexus-auth-bootstrap" name="bootstrap_token" autocomplete="off" placeholder="Enter token from data/auth/bootstrap_token" style="width: 100%; box-sizing: border-box; background: rgba(0, 20, 35, 0.8); border: 1px solid rgba(0, 240, 255, 0.3); border-radius: 4px; padding: 10px 12px; color: #fff; font-family: monospace; font-size: 13px; outline: none;" aria-label="Security bootstrap token">
 
             </div>
 
@@ -21018,7 +21191,7 @@
 
                 <label style="display: block; font-size: 11px; letter-spacing: 1px; color: #00f0ff; margin-bottom: 6px; text-transform: uppercase;">Operator ID / Username</label>
 
-                <input type="text" id="nexus-auth-user" name="username" autocomplete="username" placeholder="Enter Operator ID (e.g. nexus_admin)" style="width: 100%; box-sizing: border-box; background: rgba(0, 20, 35, 0.8); border: 1px solid rgba(0, 240, 255, 0.3); border-radius: 4px; padding: 10px 12px; color: #fff; font-family: monospace; font-size: 13px; outline: none;">
+                <input type="text" id="nexus-auth-user" name="username" autocomplete="username" placeholder="Enter Operator ID (e.g. nexus_admin)" style="width: 100%; box-sizing: border-box; background: rgba(0, 20, 35, 0.8); border: 1px solid rgba(0, 240, 255, 0.3); border-radius: 4px; padding: 10px 12px; color: #fff; font-family: monospace; font-size: 13px; outline: none;" aria-label="Operator username">
 
             </div>
 
@@ -21028,7 +21201,7 @@
 
                 <label style="display: block; font-size: 11px; letter-spacing: 1px; color: #00f0ff; margin-bottom: 6px; text-transform: uppercase;" id="nexus-auth-pass-label">Master Passkey</label>
 
-                <input type="password" id="nexus-auth-pass" name="password" autocomplete="current-password" placeholder="••••••••••••" style="width: 100%; box-sizing: border-box; background: rgba(0, 20, 35, 0.8); border: 1px solid rgba(0, 240, 255, 0.3); border-radius: 4px; padding: 10px 12px; color: #fff; font-family: monospace; font-size: 13px; outline: none;">
+                <input type="password" id="nexus-auth-pass" name="password" autocomplete="current-password" placeholder="••••••••••••" style="width: 100%; box-sizing: border-box; background: rgba(0, 20, 35, 0.8); border: 1px solid rgba(0, 240, 255, 0.3); border-radius: 4px; padding: 10px 12px; color: #fff; font-family: monospace; font-size: 13px; outline: none;" aria-label="Operator password">
 
             </div>
 
@@ -21058,6 +21231,7 @@ function showNexusAuthModal(isSetup = false) {
     const overlay = document.getElementById('nexus-auth-overlay');
     if (!overlay) return;
     overlay.style.display = 'flex';
+    if (typeof registerModalOpen === 'function') registerModalOpen(overlay, '#nexus-auth-pass');
     const bgGroup = document.getElementById('nexus-bootstrap-group');
     const title = document.getElementById('nexus-auth-title');
     const subtitle = document.getElementById('nexus-auth-subtitle');
@@ -21088,7 +21262,7 @@ function showNexusAuthModal(isSetup = false) {
 
 function hideNexusAuthModal() {
     const overlay = document.getElementById('nexus-auth-overlay');
-    if (overlay) overlay.style.display = 'none';
+    if (overlay) { overlay.style.display = 'none'; if (typeof registerModalClose === 'function') registerModalClose(overlay); }
     if (typeof sanitizeAllChatInputs === 'function') sanitizeAllChatInputs();
 }
 
