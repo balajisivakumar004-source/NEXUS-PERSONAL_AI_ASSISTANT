@@ -3136,6 +3136,94 @@
 
 
 
+
+        /* =========================================================
+           PHASE 4.2: CONSOLIDATED CHAT MESSAGE & PAGINATION STYLES
+           ========================================================= */
+        .nexus-chat-msg {
+            border-radius: var(--msg-radius, 12px);
+            padding: var(--msg-padding, 12px 16px);
+            font-size: 0.92rem;
+            word-break: break-word;
+            margin-bottom: 10px;
+            box-sizing: border-box;
+            position: relative;
+            animation: nexusMsgFadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        @keyframes nexusMsgFadeIn {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .nexus-chat-msg--user {
+            align-self: flex-end;
+            max-width: 80%;
+            background: var(--msg-user-bg, rgba(0, 217, 255, 0.18));
+            border: 1px solid var(--msg-user-border, #00d9ff);
+            color: #ffffff;
+            box-shadow: 0 4px 16px rgba(0, 217, 255, 0.1);
+        }
+
+        .nexus-chat-msg--assistant {
+            align-self: flex-start;
+            max-width: 85%;
+            background: var(--msg-assistant-bg, rgba(6, 14, 36, 0.75));
+            border: 1px solid var(--msg-assistant-border, rgba(56, 189, 248, 0.28));
+            color: #e2e8f0;
+            line-height: 1.55;
+            box-shadow: 0 4px 20px rgba(3, 7, 18, 0.6);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+        }
+
+        .nexus-chat-msg__sender {
+            color: var(--neon-cyan, #00F2FE);
+            display: block;
+            margin-bottom: 6px;
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.78rem;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+        }
+
+        .nexus-chat-msg .msg-content-holder {
+            user-select: text;
+            -webkit-user-select: text;
+        }
+
+        .nexus-load-earlier-wrap {
+            display: flex;
+            justify-content: center;
+            margin: 8px 0 16px 0;
+            width: 100%;
+        }
+
+        .nexus-load-earlier-btn {
+            background: rgba(14, 25, 56, 0.7);
+            border: 1px solid var(--border-subtle, rgba(56, 189, 248, 0.25));
+            color: var(--neon-sky, #38BDF8);
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 0.85rem;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+            padding: 6px 16px;
+            border-radius: 20px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .nexus-load-earlier-btn:hover {
+            background: rgba(0, 242, 254, 0.15);
+            border-color: var(--neon-cyan, #00F2FE);
+            color: #ffffff;
+            box-shadow: 0 0 12px rgba(0, 242, 254, 0.3);
+            transform: translateY(-1px);
+        }
     </style>
 
 </head>
@@ -3466,7 +3554,10 @@
 
                                     <!-- Layer 2: Master Stationary Hologram Artwork (Exact PNG, z-index: 2) -->
 
-                                    <img id="nexus-master-hologram-img" class="nexus-master-hologram-img nexus-hero-hologram-image" src="/nexus-ai-core-final.png" alt="NEXUS AI Core">
+                                    <picture id="nexus-master-hologram-picture">
+                                        <source srcset="/nexus-ai-core-final.webp" type="image/webp">
+                                        <img id="nexus-master-hologram-img" class="nexus-master-hologram-img nexus-hero-hologram-image" src="/nexus-ai-core-final.png" alt="NEXUS AI Core" width="390" height="363" decoding="async">
+                                    </picture>
 
 
 
@@ -8930,6 +9021,7 @@
 
 
 
+        /* Phase 4.2: Standardized Message Rendering with Scoped CSS Classes */
         function renderMessageElement(msg) {
 
             const msgBox = document.getElementById('chat-messages');
@@ -8964,15 +9056,15 @@
 
             if (isUser) {
 
-                div.style.cssText = "align-self: flex-end; max-width: 80%; background: rgba(0, 217, 255, 0.2); border: 1px solid #00d9ff; border-radius: 12px; padding: 12px 16px; color: #fff; font-size: 0.92rem;";
+                div.className = "nexus-chat-msg nexus-chat-msg--user";
 
                 div.innerHTML = `<div class="msg-content-holder">${formatted}</div>`;
 
             } else {
 
-                div.style.cssText = "align-self: flex-start; max-width: 85%; background: rgba(0, 217, 255, 0.1); border: 1px solid rgba(0, 217, 255, 0.25); border-radius: 12px; padding: 12px 16px; color: #e2e8f0; font-size: 0.92rem; line-height: 1.5;";
+                div.className = "nexus-chat-msg nexus-chat-msg--assistant";
 
-                div.innerHTML = `<strong style="color: #00d9ff; display: block; margin-bottom: 4px; font-family: 'Orbitron', sans-serif; font-size: 0.78rem;">NEXUS</strong><div class="msg-content-holder">${formatted}</div>${placesHtml}`;
+                div.innerHTML = `<strong class="nexus-chat-msg__sender">NEXUS</strong><div class="msg-content-holder">${formatted}</div>${placesHtml}`;
 
             }
 
@@ -8984,7 +9076,27 @@
 
 
 
-        function renderAllMessages() {
+        /* Phase 4.2: Thresholded Windowing / Pagination Architecture */
+        const CHAT_PAGINATION_THRESHOLD = 50;
+        let _visibleChatMessagesLimit = CHAT_PAGINATION_THRESHOLD;
+
+        function loadEarlierChatMessages() {
+            const msgBox = document.getElementById('chat-messages');
+            if (!msgBox) return;
+            const prevScrollHeight = msgBox.scrollHeight;
+            const prevScrollTop = msgBox.scrollTop;
+            _visibleChatMessagesLimit += 50;
+            renderAllMessages(false);
+            const heightDiff = msgBox.scrollHeight - prevScrollHeight;
+            msgBox.scrollTop = prevScrollTop + heightDiff;
+        }
+        window.loadEarlierChatMessages = loadEarlierChatMessages;
+        window.loadAllChatMessages = function() {
+            _visibleChatMessagesLimit = Infinity;
+            renderAllMessages(false);
+        };
+
+        function renderAllMessages(shouldScrollToBottom = true) {
 
             const msgBox = document.getElementById('chat-messages');
 
@@ -8997,9 +9109,23 @@
 
             msgBox.innerHTML = NEXUS_DEFAULT_GREETING_HTML;
 
-            _nexusChatMessages.forEach(m => renderMessageElement(m));
+            const total = _nexusChatMessages.length;
+            if (total > _visibleChatMessagesLimit) {
+                const hiddenCount = total - _visibleChatMessagesLimit;
+                const loadEarlierDiv = document.createElement('div');
+                loadEarlierDiv.className = 'nexus-load-earlier-wrap';
+                loadEarlierDiv.innerHTML = `<button type="button" class="nexus-load-earlier-btn" onclick="loadEarlierChatMessages()"><i class="fa-solid fa-clock-rotate-left"></i> Load Earlier Messages (${hiddenCount} older)</button>`;
+                msgBox.appendChild(loadEarlierDiv);
 
-            msgBox.scrollTop = msgBox.scrollHeight;
+                const visibleBatch = _nexusChatMessages.slice(hiddenCount);
+                visibleBatch.forEach(m => renderMessageElement(m));
+            } else {
+                _nexusChatMessages.forEach(m => renderMessageElement(m));
+            }
+
+            if (shouldScrollToBottom) {
+                msgBox.scrollTop = msgBox.scrollHeight;
+            }
 
         }
 
