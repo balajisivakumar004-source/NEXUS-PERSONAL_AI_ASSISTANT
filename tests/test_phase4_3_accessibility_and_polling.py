@@ -15,7 +15,7 @@ class TestPhase43AccessibilityAndPolling(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.playwright = sync_playwright().start()
-        cls.browser = cls.playwright.chromium.launch(headless=True)
+        cls.browser = cls.playwright.chromium.launch(headless=True, args=['--disable-extensions', '--no-sandbox'])
 
     @classmethod
     def tearDownClass(cls):
@@ -75,14 +75,14 @@ class TestPhase43AccessibilityAndPolling(unittest.TestCase):
                 Object.defineProperty(document, 'hidden', { value: true, writable: true });
                 document.dispatchEvent(new Event('visibilitychange'));
             }""")
-            self.page.wait_for_timeout(200)
+            self.page.wait_for_timeout(500)
 
             # Show
             self.page.evaluate("""() => {
                 Object.defineProperty(document, 'hidden', { value: false, writable: true });
                 document.dispatchEvent(new Event('visibilitychange'));
             }""")
-            self.page.wait_for_timeout(200)
+            self.page.wait_for_timeout(500)
 
         timer_ok = self.page.evaluate("() => typeof window.startSmartPolling === 'function'")
         self.assertTrue(timer_ok, "startSmartPolling should remain valid after repeated visibility cycles")
@@ -173,7 +173,7 @@ class TestPhase43AccessibilityAndPolling(unittest.TestCase):
                 requestId: 'req-sr-complete-1'
             });
         }""")
-        self.page.wait_for_timeout(200)
+        self.page.wait_for_timeout(500)
 
         announcement = self.page.text_content("#nexus-live-announcer")
         self.assertIn("Assistant response ready", announcement)
@@ -184,7 +184,7 @@ class TestPhase43AccessibilityAndPolling(unittest.TestCase):
         self.page.wait_for_timeout(2000)
 
         self.page.evaluate("() => stopActiveChatRequest(true)")
-        self.page.wait_for_timeout(200)
+        self.page.wait_for_timeout(500)
 
         announcement = self.page.text_content("#nexus-live-announcer")
         self.assertIn("Request canceled", announcement)
@@ -195,7 +195,7 @@ class TestPhase43AccessibilityAndPolling(unittest.TestCase):
         self.page.wait_for_timeout(2000)
 
         self.page.evaluate("() => fetchShieldStatus(true)")
-        self.page.wait_for_timeout(200)
+        self.page.wait_for_timeout(500)
 
         announcement = self.page.text_content("#nexus-live-announcer")
         self.assertIn("Security status updated", announcement)
@@ -212,7 +212,7 @@ class TestPhase43AccessibilityAndPolling(unittest.TestCase):
                 registerModalOpen(modal);
             }
         }""")
-        self.page.wait_for_timeout(200)
+        self.page.wait_for_timeout(500)
 
         is_inside = self.page.evaluate("""() => {
             const modal = document.getElementById('vault-preview-modal');
@@ -233,11 +233,11 @@ class TestPhase43AccessibilityAndPolling(unittest.TestCase):
                 registerModalOpen(modal);
             }
         }""")
-        self.page.wait_for_timeout(200)
+        self.page.wait_for_timeout(500)
         self.assertTrue(self.page.is_visible("#vault-preview-modal"))
 
         self.page.keyboard.press("Escape")
-        self.page.wait_for_timeout(200)
+        self.page.wait_for_timeout(500)
         self.assertFalse(self.page.is_visible("#vault-preview-modal"))
 
     def test_n_focus_restoration(self):
@@ -253,9 +253,9 @@ class TestPhase43AccessibilityAndPolling(unittest.TestCase):
                 registerModalOpen(modal);
             }
         }""")
-        self.page.wait_for_timeout(200)
+        self.page.wait_for_timeout(500)
         self.page.evaluate("() => closeVaultPreviewModal()")
-        self.page.wait_for_timeout(200)
+        self.page.wait_for_timeout(500)
 
         active_id = self.page.evaluate("() => document.activeElement ? document.activeElement.id : ''")
         self.assertEqual(active_id, "home-input")

@@ -8862,10 +8862,26 @@ def serve_static(filename):
 
     file_path = os.path.join(root_dir, filename)
     if os.path.isfile(file_path):
+        st = os.stat(file_path)
+        etag = f'"W/{int(st.st_mtime)}-{st.st_size}"'
+        if_none_match = request.headers.get('If-None-Match')
+        if if_none_match and if_none_match.strip() == etag:
+            not_mod = Response(status=304)
+            not_mod.headers['ETag'] = etag
+            return not_mod
+
         resp = send_from_directory(root_dir, filename)
-        resp.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
-        resp.headers['Pragma'] = 'no-cache'
-        resp.headers['Expires'] = '0'
+        resp.headers['ETag'] = etag
+
+        # Content-type cache policy
+        if ext in ('.webp', '.png', '.jpg', '.jpeg', '.gif', '.svg', '.ico', '.woff', '.woff2', '.ttf'):
+            resp.headers['Cache-Control'] = 'public, max-age=86400, stale-while-revalidate=3600'
+        elif ext in ('.css', '.js'):
+            resp.headers['Cache-Control'] = 'public, max-age=3600, must-revalidate'
+        else:
+            resp.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+            resp.headers['Pragma'] = 'no-cache'
+            resp.headers['Expires'] = '0'
         return resp
 
 

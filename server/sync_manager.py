@@ -5,6 +5,7 @@ import time
 import random
 import string
 import uuid
+import copy
 
 CONVERSATIONS_FILE = os.path.join(os.path.dirname(__file__), '../data/conversations.json')
 
@@ -50,7 +51,7 @@ class _CrossProcessFileLock:
                         locked = True
                         break
                     except (BlockingIOError, OSError):
-                        time.sleep(0.01)
+                        time.sleep(0.002)
                 if not locked:
                     os.lseek(self._local.fd, 0, os.SEEK_SET)
                     msvcrt.locking(self._local.fd, msvcrt.LK_LOCK, 1)
@@ -93,7 +94,14 @@ class _CrossProcessFileLock:
 
 _conversations_lock = _CrossProcessFileLock()
 
+_cache_lock = threading.Lock()
+_cached_target_file = None
+_cached_mtime = 0.0
+_cached_size = -1
+_cached_data = None
+
 def load_conversations():
+    global _cached_target_file, _cached_mtime, _cached_size, _cached_data
     with _conversations_lock:
         target_file = get_conversations_file()
         if not os.path.exists(target_file):
@@ -108,21 +116,41 @@ def load_conversations():
             save_conversations(default_data)
             return default_data
         try:
+            st = os.stat(target_file)
+            with _cache_lock:
+                if (
+                    _cached_target_file == target_file
+                    and _cached_mtime == st.st_mtime
+                    and _cached_size == st.st_size
+                    and _cached_data is not None
+                ):
+                    return copy.deepcopy(_cached_data)
+
             with open(target_file, 'r', encoding='utf-8') as f:
-                return json.load(f)
+                data = json.load(f)
+
+            with _cache_lock:
+                _cached_target_file = target_file
+                _cached_mtime = st.st_mtime
+                _cached_size = st.st_size
+                _cached_data = data
+
+            return copy.deepcopy(data)
         except Exception as e:
             print(f"[sync_manager] Failed to parse conversations: {e}")
             return {}
 
 def save_conversations(data):
+    global _cached_target_file, _cached_mtime, _cached_size, _cached_data
     with _conversations_lock:
         target_file = get_conversations_file()
         temp_path = None
         try:
             os.makedirs(os.path.dirname(os.path.abspath(target_file)), exist_ok=True)
             temp_path = f"{target_file}.tmp.{os.getpid()}_{threading.get_ident()}_{uuid.uuid4().hex}"
+            payload = json.dumps(data, indent=4)
             with open(temp_path, 'w', encoding='utf-8') as f:
-                json.dump(data, f, indent=4)
+                f.write(payload)
                 f.flush()
                 try:
                     os.fsync(f.fileno())
@@ -130,6 +158,15 @@ def save_conversations(data):
                     pass
             os.replace(temp_path, target_file)
             temp_path = None
+            try:
+                st = os.stat(target_file)
+                with _cache_lock:
+                    _cached_target_file = target_file
+                    _cached_mtime = st.st_mtime
+                    _cached_size = st.st_size
+                    _cached_data = copy.deepcopy(data)
+            except Exception:
+                pass
         except Exception as e:
             print(f"[sync_manager] Failed to save conversations: {e}")
         finally:
