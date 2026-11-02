@@ -5,36 +5,112 @@ Verifies WCAG 2.2 AA Accessibility, Screen Reader Live Regions, Modal Focus Trap
 Smart Page Visibility Polling, Zero Retired Endpoint Polling, and Responsive Overflow.
 """
 
+import os
+import sys
 import unittest
 import time
+import shutil
+import tempfile
+import threading
+from pathlib import Path
 from playwright.sync_api import sync_playwright
 
-BASE_URL = "http://localhost:3000/"
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+TEST_PORT = 50288
+BASE_URL = f"http://127.0.0.1:{TEST_PORT}/"
 
 class TestPhase43AccessibilityAndPolling(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # 1. Setup isolated test environment
+        cls.temp_dir = tempfile.mkdtemp(prefix="nexus_phase4_3_test_")
+        cls.temp_path = Path(cls.temp_dir)
+        cls.auth_dir = cls.temp_path / "auth"
+        cls.auth_dir.mkdir(parents=True, exist_ok=True)
+        cls.conv_file = cls.temp_path / "conversations.json"
+        cls.conv_file.write_text("{}", encoding="utf-8")
+        cls.mem_file = cls.temp_path / "memory.json"
+        cls.mem_file.write_text("{}", encoding="utf-8")
+        cls.shield_dir = cls.temp_path / "shield"
+        cls.shield_dir.mkdir(parents=True, exist_ok=True)
+        cls.cal_file = cls.temp_path / "calendar.json"
+        cls.cal_file.write_text("[]", encoding="utf-8")
+
+        cls.orig_env = dict(os.environ)
+        os.environ["NEXUS_TEST_MODE"] = "1"
+        os.environ["NEXUS_AUTH_DIR"] = str(cls.auth_dir)
+        os.environ["NEXUS_CONVERSATIONS_FILE"] = str(cls.conv_file)
+        os.environ["NEXUS_CONVERSATIONS_PATH"] = str(cls.conv_file)
+        os.environ["NEXUS_MEMORY_FILE"] = str(cls.mem_file)
+        os.environ["NEXUS_MEMORY_PATH"] = str(cls.mem_file)
+        os.environ["NEXUS_SHIELD_DIR"] = str(cls.shield_dir)
+        os.environ["NEXUS_CALENDAR_FILE"] = str(cls.cal_file)
+        os.environ["NEXUS_SHIELD_ACTION_MODE"] = "dry_run"
+        os.environ["PORT"] = str(TEST_PORT)
+        os.environ["NEXUS_HOST"] = "127.0.0.1"
+
+        from core.auth.credential_store import CredentialStore
+        from core.auth.session_manager import SessionManager
+        from core.auth.decorators import reset_auth_singletons
+
+        reset_auth_singletons(cls.auth_dir)
+        cls.cred_store = CredentialStore(data_dir=cls.auth_dir)
+        btoken = cls.cred_store.get_bootstrap_token()
+        cls.cred_store.complete_setup(btoken, "phase4_3_owner", "AccessibilityPass2026!")
+
+        cls.session_mgr = SessionManager(db_path=cls.auth_dir / "sessions.db")
+        cls.session_id, cls.csrf_token = cls.session_mgr.create_session("phase4_3_owner", role="OWNER")
+
+        # Mock brain to avoid external calls
+        from ai.brain_manager import brain_manager
+        cls._orig_gen = brain_manager.generate_chat_response
+        cls._orig_fact = brain_manager.get_instant_factual_reply
+        brain_manager.generate_chat_response = lambda *a, **k: "Accessibility mock reply"
+        brain_manager.get_instant_factual_reply = lambda *a, **k: None
+
+        # Start isolated server
+        from werkzeug.serving import make_server
+        from server.server import app
+        cls.server = make_server("127.0.0.1", TEST_PORT, app, threaded=True)
+        cls.server_thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.server_thread.start()
+
+        # Start Playwright with chromium_sandbox=True (FULL OS SANDBOX)
         cls.playwright = sync_playwright().start()
-        cls.browser = cls.playwright.chromium.launch(headless=True, args=['--disable-extensions', '--no-sandbox'])
+        cls.browser = cls.playwright.chromium.launch(
+            headless=True,
+            chromium_sandbox=True,
+            args=[
+                '--disable-extensions',
+                '--disable-component-extensions-with-background-pages'
+            ]
+        )
 
     @classmethod
     def tearDownClass(cls):
         try:
             cls.browser.close()
             cls.playwright.stop()
+            cls.server.shutdown()
+            shutil.rmtree(cls.temp_dir, ignore_errors=True)
+            from ai.brain_manager import brain_manager
+            brain_manager.generate_chat_response = cls._orig_gen
+            brain_manager.get_instant_factual_reply = cls._orig_fact
+            os.environ.clear()
+            os.environ.update(cls.orig_env)
         except Exception:
             pass
 
     def setUp(self):
-        self.context = self.browser.new_context(viewport={"width": 1920, "height": 1080})
+        self.context = self.browser.new_context(
+            viewport={"width": 1920, "height": 1080},
+            permissions=["geolocation"],
+            geolocation={"latitude": 12.9716, "longitude": 77.5946}
+        )
         self.page = self.context.new_page()
-
-    def tearDown(self):
-        try:
-            self.page.close()
-            self.context.close()
-        except Exception:
-            pass
 
     def test_a_visible_tab_polling(self):
         """Test A: Active tab polling executes necessary updates."""
@@ -48,7 +124,7 @@ class TestPhase43AccessibilityAndPolling(unittest.TestCase):
     def test_b_hidden_tab_polling(self):
         """Test B: Hidden-tab polling pauses and makes zero non-essential network requests."""
         self.page.goto(BASE_URL)
-        self.page.wait_for_timeout(2000)
+        self.page.wait_for_timeout(3500)
 
         # Simulate tab hidden
         self.page.evaluate("""() => {

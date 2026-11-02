@@ -48,7 +48,12 @@ class GroqProvider(BaseLLMProvider):
             "api_key_masked": mask_credential(self.api_key)
         }
 
-    def generate(
+    def generate(self, *args, **kwargs):
+        from core.providers.base import assert_network_egress_allowed
+        assert_network_egress_allowed("GroqProvider")
+        return self._generate_internal(*args, **kwargs)
+
+    def _generate_internal(
         self,
         prompt: Optional[str] = None,
         messages: Optional[List[Dict[str, str]]] = None,

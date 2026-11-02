@@ -36,9 +36,19 @@ class TestPrivacyAndSecureStorage(unittest.TestCase):
             f.write("{}")
         os.makedirs(cls.auth_dir, exist_ok=True)
 
+        cls.mem_file = os.path.join(cls.temp_dir, "nexus_memory.json")
+        with open(cls.mem_file, "w", encoding="utf-8") as f:
+            f.write("{}")
+
         os.environ["NEXUS_TEST_MODE"] = "1"
         os.environ["NEXUS_AUTH_DIR"] = cls.auth_dir
         os.environ["NEXUS_CONVERSATIONS_FILE"] = cls.conv_file
+        os.environ["NEXUS_MEMORY_FILE"] = cls.mem_file
+
+        from core.memory.memory_manager import memory_manager
+        cls._orig_mem_path = memory_manager.storage_path
+        memory_manager.storage_path = cls.mem_file
+        memory_manager._load_storage()
 
         reset_auth_singletons(Path(cls.auth_dir))
 
@@ -59,9 +69,14 @@ class TestPrivacyAndSecureStorage(unittest.TestCase):
             session_manager.revoke_session(cls.auth_token)
         sync_manager.delete_session(cls.test_session_id)
         reset_auth_singletons(None)
+        if hasattr(cls, '_orig_mem_path'):
+            from core.memory.memory_manager import memory_manager
+            memory_manager.storage_path = cls._orig_mem_path
+            memory_manager._load_storage()
         os.environ.pop("NEXUS_TEST_MODE", None)
         os.environ.pop("NEXUS_AUTH_DIR", None)
         os.environ.pop("NEXUS_CONVERSATIONS_FILE", None)
+        os.environ.pop("NEXUS_MEMORY_FILE", None)
         shutil.rmtree(cls.temp_dir, ignore_errors=True)
 
     # =========================================================================

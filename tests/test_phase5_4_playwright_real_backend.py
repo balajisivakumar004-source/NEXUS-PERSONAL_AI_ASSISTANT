@@ -183,10 +183,10 @@ class TestPhase54PlaywrightRealBackend(unittest.TestCase):
         cls.playwright = sync_playwright().start()
         cls.browser = cls.playwright.chromium.launch(
             headless=True,
+            chromium_sandbox=True,
             args=[
                 '--disable-extensions',
-                '--disable-component-extensions-with-background-pages',
-                '--no-sandbox'
+                '--disable-component-extensions-with-background-pages'
             ]
         )
 

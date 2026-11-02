@@ -110,6 +110,9 @@ class NvidiaProvider(BaseLLMProvider):
         """
         Executes text generation via NVIDIA NIM with strict timeout and connection pooling.
         """
+        from core.providers.base import assert_network_egress_allowed
+        assert_network_egress_allowed("NvidiaProvider")
+
         t_start = time.perf_counter()
 
         if not self.is_available():

@@ -63,6 +63,8 @@ class APIProviderManager:
         return self.search_router.search(query=query, max_results=max_results, bypass_cache=bypass_cache, request_id=request_id)
 
     def _load_env_file(self):
+        if os.environ.get("NEXUS_TEST_MODE") == "1" and os.environ.get("NEXUS_ALLOW_LIVE_PROVIDERS") != "1":
+            return
         env_file = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../.env'))
         if os.path.exists(env_file):
             try:

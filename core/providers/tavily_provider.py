@@ -105,7 +105,12 @@ class TavilyProvider:
         """
         return self.search(query=query, max_results=max_results)
 
-    def search(
+    def search(self, *args, **kwargs):
+        from core.providers.base import assert_network_egress_allowed
+        assert_network_egress_allowed("TavilyProvider")
+        return self._search_internal(*args, **kwargs)
+
+    def _search_internal(
         self,
         query: str,
         search_depth: str = "basic",

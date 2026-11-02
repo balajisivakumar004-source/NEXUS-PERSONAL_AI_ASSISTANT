@@ -103,7 +103,7 @@ class TestBrowserSmokeSuite(unittest.TestCase):
 
         # 5. Start Playwright Chromium instance
         cls.playwright = sync_playwright().start()
-        cls.browser = cls.playwright.chromium.launch(headless=True, args=['--disable-extensions', '--no-sandbox'])
+        cls.browser = cls.playwright.chromium.launch(headless=True, chromium_sandbox=True, args=['--disable-extensions', '--disable-component-extensions-with-background-pages'])
 
     @classmethod
     def tearDownClass(cls):

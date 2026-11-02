@@ -76,6 +76,19 @@ def clean_ai_response_text(text: Optional[str]) -> str:
     return cleaned.strip()
 
 
+def assert_network_egress_allowed(provider_name: str) -> None:
+    """
+    Guards against unauthorized network egress during automated testing.
+    Fails closed when NEXUS_TEST_MODE is active unless explicitly overridden
+    via NEXUS_ALLOW_LIVE_PROVIDERS=1.
+    """
+    if os.environ.get("NEXUS_TEST_MODE") == "1" and os.environ.get("NEXUS_ALLOW_LIVE_PROVIDERS") != "1":
+        raise RuntimeError(
+            f"Network egress blocked in NEXUS_TEST_MODE: Provider '{provider_name}' attempted outbound request "
+            f"without NEXUS_ALLOW_LIVE_PROVIDERS=1"
+        )
+
+
 class BaseLLMProvider(ABC):
     """
     Common LLM provider interface for NEXUS.

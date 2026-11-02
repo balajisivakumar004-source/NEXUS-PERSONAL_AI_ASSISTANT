@@ -104,6 +104,9 @@ class GeminiProvider(BaseLLMProvider):
         on_chunk: Optional[Callable[[str], None]] = None,
         model: Optional[str] = None
     ) -> str:
+        from core.providers.base import assert_network_egress_allowed
+        assert_network_egress_allowed("GeminiProvider")
+
         if not self.is_available():
             err = "Google Gemini API key is not configured in .env"
             self.last_error = err

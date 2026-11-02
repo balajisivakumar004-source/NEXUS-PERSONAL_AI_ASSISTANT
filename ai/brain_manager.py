@@ -13,6 +13,8 @@ class BrainManager:
         self.memory = memory_manager
 
     def get_gemini_api_key(self):
+        if os.environ.get("NEXUS_TEST_MODE") == "1" and os.environ.get("NEXUS_ALLOW_LIVE_PROVIDERS") != "1":
+            return ""
         key = os.environ.get('GEMINI_API_KEY') or os.environ.get('LLM_API_KEY') or ""
         if not key:
             env_file = os.path.abspath(os.path.join(os.path.dirname(__file__), '../.env'))
@@ -32,6 +34,8 @@ class BrainManager:
         return key
 
     def get_tavily_api_key(self):
+        if os.environ.get("NEXUS_TEST_MODE") == "1" and os.environ.get("NEXUS_ALLOW_LIVE_PROVIDERS") != "1":
+            return ""
         key = os.environ.get('TAVILY_API_KEY') or ""
         if not key:
             env_file = os.path.abspath(os.path.join(os.path.dirname(__file__), '../.env'))
