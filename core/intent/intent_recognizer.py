@@ -436,6 +436,14 @@ class IntentRecognizer:
 
         # Real-time Web Search / Current Information Intent (General Knowledge / Live Info)
         from core.research.query_optimizer import QueryOptimizer
+        if workspace == "research":
+            return {
+                "reasoning": "Detected explicit research workspace routing signal.",
+                "intent": "current_information",
+                "target": "live_search",
+                "parameters": {"query": message}
+            }
+
         if QueryOptimizer.is_freshness_required(message, history=history):
             return {
                 "reasoning": "Detected real-time / current information query.",
@@ -447,7 +455,8 @@ class IntentRecognizer:
         search_triggers = [
             r'^(?:search(?:\s+the\s+web)?\s+for|google|look\s+up|find\s+(?:information|info)\s+(?:about|on)|web\s+search)\s+(.*)',
             r'^(?:what\s+is\s+the\s+(?:latest|current)\s+(?:news|price|weather|score|update)|latest\s+news(?:\s+about|\s+on)?)\s*(.*)',
-            r'^(?:find\s+out\s+about|check\s+online\s+for)\s+(.*)'
+            r'^(?:find\s+out\s+about|check\s+online\s+for)\s+(.*)',
+            r'^(?:research(?:\s+into)?|find\s+current\s+sources\s+(?:about|on))\s+(.*)'
         ]
         for pattern in search_triggers:
             s_match = re.search(pattern, message, re.I)

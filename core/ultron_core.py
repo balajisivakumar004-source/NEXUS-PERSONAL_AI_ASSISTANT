@@ -134,7 +134,7 @@ class UltronCore:
 
         # Deterministic Factual Intercept (STATIC, TIME-INDEPENDENT FACTS ONLY)
         from core.research.query_optimizer import QueryOptimizer
-        if not QueryOptimizer.is_freshness_required(effective_msg, history=conversation_memory.get_history(session_id=session_id)):
+        if workspace != "research" and not QueryOptimizer.is_freshness_required(effective_msg, history=conversation_memory.get_history(session_id=session_id)):
             factual_reply = brain_manager.get_instant_factual_reply(effective_msg, messages=conversation_memory.get_history(session_id=session_id))
             if factual_reply:
                 logger.info('ENGINE', f'Instant factual reply resolved: {factual_reply}')
@@ -259,8 +259,9 @@ class UltronCore:
         # Live Search / Current Information Routing
         from core.research import fast_research_engine, QueryOptimizer
         is_fresh = QueryOptimizer.is_freshness_required(effective_msg, history=conversation_memory.get_history(session_id=session_id))
+        is_research = (workspace == "research")
 
-        if is_fresh or intent_obj.get("intent") in ["current_information", "web_search", "web_searches"]:
+        if is_fresh or is_research or intent_obj.get("intent") in ["current_information", "web_search", "web_searches"]:
             if intent_obj.get("intent") not in ["current_information", "web_search"]:
                 intent_obj["intent"] = "current_information"
                 intent_obj["target"] = "live_search"
@@ -284,7 +285,7 @@ class UltronCore:
             reply = val_out["sanitized_reply"]
 
             if not reply or res_stat in ["quota_exceeded", "search_failed", "error", "SEARCH_EMPTY"] or "Live web search is temporarily unavailable" in reply:
-                if is_fresh:
+                if is_fresh or is_research or intent_obj.get("intent") in ["current_information", "web_search", "web_searches"]:
                     verification_date = time.strftime('%B %d, %Y')
                     reply = (
                         f"Live web search is temporarily unavailable. Real-time web verification is currently unavailable (network or search offline as of {verification_date}). "

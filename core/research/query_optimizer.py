@@ -140,6 +140,15 @@ class QueryOptimizer:
         if re.search(r'^(?:now\s+)?(?:compare|contrast|explain|elaborate|show|describe)\s+(?:the|both|all|these|those)\b', clean):
             return False
 
+        # Quoted untrusted content under analytical/summarization wrappers must not gain routing authority
+        eval_text = clean
+        has_quotes = bool(re.search(r'["\'].+?["\']', clean))
+        is_wrapper = bool(re.match(r'^(?:summarize|rephrase|translate|proofread|analyze|explain|rewrite|what does|meaning of)\b', clean))
+        if has_quotes and is_wrapper:
+            unquoted = re.sub(r'["\'].*?["\']', '', clean).strip()
+            if unquoted:
+                eval_text = unquoted
+
         # 2. Refined Word-Boundary Freshness Triggers
         word_triggers = [
             r'\blatest\b', r'\bcurrent\b', r'\btoday\b', r'\brecently\b',
@@ -157,14 +166,14 @@ class QueryOptimizer:
             r'\brelease\s+date\b', r'\bstandings\b', r'\bfixture\b'
         ]
         for wt in word_triggers:
-            if re.search(wt, clean):
+            if re.search(wt, eval_text):
                 if not is_historical:
                     return True
 
         if history:
             follow_ups = ['what about', 'how about', 'who is he', 'who is she', 'where is it', 'and chennai', 'and india', 'recheck', 'verify again']
             for fu in follow_ups:
-                if fu in clean:
+                if fu in eval_text:
                     last_ast = ''
                     last_usr = ''
                     for h in reversed(history):
@@ -192,7 +201,7 @@ class QueryOptimizer:
             r'\b(current|present)\s+(office\s+holder|government\s+position|leadership|holder)\b'
         ]
         for pat in regex_patterns:
-            if re.search(pat, clean):
+            if re.search(pat, eval_text):
                 if not is_historical:
                     return True
 

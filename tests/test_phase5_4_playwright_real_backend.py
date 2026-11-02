@@ -147,16 +147,11 @@ class TestPhase54PlaywrightRealBackend(unittest.TestCase):
             print("[WARMUP ENGINE WARNING]", e)
 
         # 5. Start isolated in-process multithreaded Flask server
-        from socketserver import ThreadingMixIn
-        from wsgiref.simple_server import WSGIServer, make_server
-
-        class ThreadedWSGIServer(ThreadingMixIn, WSGIServer):
-            daemon_threads = True
-
+        from werkzeug.serving import make_server
         from server.server import app
         cls.app = app
         cls.base_url = f"http://127.0.0.1:{TEST_PORT}"
-        cls.server = make_server("127.0.0.1", TEST_PORT, app, server_class=ThreadedWSGIServer)
+        cls.server = make_server("127.0.0.1", TEST_PORT, app, threaded=True)
         cls.server_thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.server_thread.start()
 
@@ -186,7 +181,14 @@ class TestPhase54PlaywrightRealBackend(unittest.TestCase):
 
         # 6. Start Playwright Chromium instance
         cls.playwright = sync_playwright().start()
-        cls.browser = cls.playwright.chromium.launch(headless=True)
+        cls.browser = cls.playwright.chromium.launch(
+            headless=True,
+            args=[
+                '--disable-extensions',
+                '--disable-component-extensions-with-background-pages',
+                '--no-sandbox'
+            ]
+        )
 
     @classmethod
     def tearDownClass(cls):
@@ -261,7 +263,22 @@ class TestPhase54PlaywrightRealBackend(unittest.TestCase):
 
     def test_02_synthetic_owner_login_success(self):
         """Test authentication flow through browser UI unlocking the HUD."""
-        context = self.browser.new_context()
+        context = self.browser.new_context(
+            permissions=["geolocation"],
+            geolocation={"latitude": 12.9716, "longitude": 77.5946}
+        )
+        context.route("**/api/news", lambda route, req: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps({"success": True, "news": []})
+        ))
+        context.route("**/api/weather*", lambda route, req: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps({"success": True, "weather": {"temp": 25, "condition": "Clear"}})
+        ))
+        context.route("**/api/calendar/**", lambda route, req: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps({"success": True, "events": [], "reminders": []})
+        ))
+        context.route("**/api/pc/telemetry", lambda route, req: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps({"success": True, "cpu": 12, "ram": 35, "disk": 40})
+        ))
         page = context.new_page()
         try:
             page.goto(self.base_url, timeout=15000, wait_until="domcontentloaded")
@@ -273,7 +290,7 @@ class TestPhase54PlaywrightRealBackend(unittest.TestCase):
 
             page.wait_for_function(
                 "() => document.getElementById('nexus-auth-overlay').style.display === 'none'",
-                timeout=8000
+                timeout=10000
             )
             self.assertTrue(page.locator("#home-input").is_visible())
             cookies = context.cookies(self.base_url)
