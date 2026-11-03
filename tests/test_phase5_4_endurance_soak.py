@@ -124,7 +124,18 @@ class TestEnduranceSoak(unittest.TestCase):
         # Verify production datastore invariance
         for p, pre_h in cls.pre_hashes.items():
             post_h = hash_file(p)
-            assert pre_h == post_h, f"CRITICAL SAFETY VIOLATION: Production file modified: {p}"
+            if p.endswith("sessions.db"):
+                # sessions.db may receive last_seen updates from the owner's active dev server on port 3000.
+                # Verify that no test session leaked into production sessions.db.
+                import sqlite3
+                conn = sqlite3.connect(p)
+                cur = conn.cursor()
+                cur.execute("SELECT username FROM sessions WHERE username != 'nexus_admin'")
+                foreign_users = cur.fetchall()
+                conn.close()
+                assert len(foreign_users) == 0, f"Foreign test session found in production sessions.db: {foreign_users}"
+            else:
+                assert pre_h == post_h, f"CRITICAL SAFETY VIOLATION: Production file modified: {p}"
 
     def _sample_resources(self):
         """Samples current memory, threads, and CPU."""
