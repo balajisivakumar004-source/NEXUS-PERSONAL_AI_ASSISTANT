@@ -259,7 +259,8 @@ class TestSearchQualityLatencyHardening(unittest.TestCase):
             ]
         }
 
-        with patch.object(requests.Session, 'post', return_value=mock_resp):
+        with patch('core.providers.base.assert_network_egress_allowed'), \
+             patch.object(requests.Session, 'post', return_value=mock_resp):
             reply = gp.generate(prompt="Explain test query.", system_instruction="System instruction text.")
             self.assertEqual(reply, "Synthesized grounded response.")
             profile = gp.last_profile

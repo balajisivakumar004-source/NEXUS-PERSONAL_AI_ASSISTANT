@@ -50,6 +50,10 @@ class TestTavilyQuotaHandling(unittest.TestCase):
 
     def setUp(self):
         self.tavily = TavilyProvider(api_key='tvly-mock-test-key-12345678')
+        self._orig_pm_tavily = getattr(provider_manager.search_router, 'tavily', None)
+        provider_manager.search_router.tavily = self.tavily
+        self.egress_patcher = patch("core.providers.base.assert_network_egress_allowed")
+        self.egress_patcher.start()
         self.engine = FastResearchEngine()
         self._orig_nvidia_avail = provider_manager.nvidia.is_available
         provider_manager.nvidia.is_available = lambda: False
@@ -66,6 +70,8 @@ class TestTavilyQuotaHandling(unittest.TestCase):
             pass
 
     def tearDown(self):
+        self.egress_patcher.stop()
+        provider_manager.search_router.tavily = self._orig_pm_tavily
         provider_manager.nvidia.is_available = self._orig_nvidia_avail
         router = provider_manager.search_router
         router.brave, router.serper, router.duckduckgo, router.searxng = self._orig_router_state
@@ -273,7 +279,9 @@ class TestTavilyQuotaHandling(unittest.TestCase):
         mock_response.status_code = 432
         mock_response.text = json.dumps({'detail': {'error': 'This request exceeds your plan set usage limit.'}})
 
-        with patch.object(requests.Session, 'post', return_value=mock_response):
+        with patch.object(provider_manager.tavily, 'is_available', return_value=True), \
+             patch.object(provider_manager.tavily, 'api_key', 'tvly-mock-key-12345678'), \
+             patch.object(requests.Session, 'post', return_value=mock_response):
             health = APIChecker.check_tavily()
             self.assertEqual(health['status'], 'DEGRADED')
             self.assertEqual(health['health_state'], 'QUOTA_EXCEEDED')

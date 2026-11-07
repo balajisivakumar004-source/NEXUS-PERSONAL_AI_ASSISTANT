@@ -54,10 +54,15 @@ class TestSearchProviderFailover(unittest.TestCase):
 
         self.tavily = TavilyProvider(api_key='tvly-mock-test-key-12345678')
         self.alt_search = AlternateSearchProvider(provider_type='brave', api_key='BS-mock-brave-key-12345')
+        self._orig_pm_tavily = getattr(provider_manager, 'tavily', None)
+        self._orig_pm_alt = getattr(provider_manager, 'alternate_search', None)
+        self._orig_pm_router = getattr(provider_manager, 'search_router', None)
         self.router = SearchProviderRouter(primary_provider=self.tavily, alternate_provider=self.alt_search)
         provider_manager.tavily = self.tavily
         provider_manager.alternate_search = self.alt_search
         provider_manager.search_router = self.router
+        self.egress_patcher = patch("core.providers.base.assert_network_egress_allowed")
+        self.egress_patcher.start()
         self._orig_nvidia_avail = provider_manager.nvidia.is_available
         provider_manager.nvidia.is_available = lambda: False
         self._orig_ollama_avail = provider_manager.ollama.is_available
@@ -97,6 +102,10 @@ class TestSearchProviderFailover(unittest.TestCase):
         self.app.get = _authed_get
 
     def tearDown(self):
+        self.egress_patcher.stop()
+        provider_manager.tavily = self._orig_pm_tavily
+        provider_manager.alternate_search = self._orig_pm_alt
+        provider_manager.search_router = self._orig_pm_router
         import shutil
         provider_manager.nvidia.is_available = self._orig_nvidia_avail
         provider_manager.ollama.is_available = self._orig_ollama_avail

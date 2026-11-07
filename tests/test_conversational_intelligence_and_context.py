@@ -188,6 +188,8 @@ class TestConversationalIntelligenceAndContext(unittest.TestCase):
                             break
         if not api_key:
             self.skipTest("No live Gemini API key configured in environment or .env")
+        if os.environ.get("NEXUS_ALLOW_LIVE_PROVIDERS") != "1":
+            self.skipTest("Live AI provider egress not allowed in offline test mode (NEXUS_ALLOW_LIVE_PROVIDERS != 1)")
 
         from core.providers import GeminiProvider
         p = GeminiProvider()

@@ -3,8 +3,10 @@ Set fso = CreateObject("Scripting.FileSystemObject")
 strPath = fso.GetParentFolderName(WScript.ScriptFullName)
 
 strPython = "python"
-If fso.FileExists("C:\Python314\python.exe") Then
-    strPython = "C:\Python314\python.exe"
+If fso.FileExists(strPath & "\.venv\Scripts\python.exe") Then
+    strPython = strPath & "\.venv\Scripts\python.exe"
+ElseIf fso.FileExists(strPath & "\venv\Scripts\python.exe") Then
+    strPython = strPath & "\venv\Scripts\python.exe"
 End If
 
 ' Run watchdog invisibly in background (0 = hide window, False = don't wait)

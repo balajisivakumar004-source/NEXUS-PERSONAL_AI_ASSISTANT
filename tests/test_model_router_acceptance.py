@@ -157,7 +157,8 @@ class TestModelRouterAcceptance(unittest.TestCase):
         mock_res.status_code = 401
         mock_res.text = "API_KEY_INVALID"
 
-        with patch.object(requests.Session, 'post', return_value=mock_res) as mock_post:
+        with patch("core.providers.base.assert_network_egress_allowed"), \
+             patch.object(requests.Session, 'post', return_value=mock_res) as mock_post:
             reply = gemini_provider.generate(prompt="Test non retryable")
             self.assertEqual(mock_post.call_count, 1)  # 0 retries on 401
             self.assertIn("401", reply)
@@ -275,25 +276,25 @@ class TestModelRouterAcceptance(unittest.TestCase):
         results = []
         lock = threading.Lock()
 
+        mock_gemini = MagicMock()
+        mock_gemini.is_available.return_value = True
+        mock_gemini.generate.side_effect = lambda prompt, **kw: f"Response for {prompt}"
+
         def _send_req(idx):
             req_id = f"req-concurrent-{idx}-{int(time.time() * 1000)}"
-            mock_gemini = MagicMock()
-            mock_gemini.is_available.return_value = True
-            mock_gemini.generate.return_value = f"Response for thread {idx}"
+            res = self.router.execute_with_fallback(
+                prompt=f"Explain technical topic number {idx} in deep detail.",
+                request_id=req_id
+            )
+            with lock:
+                results.append((req_id, res))
 
-            with patch.object(self.router.provider_manager, 'gemini', mock_gemini):
-                res = self.router.execute_with_fallback(
-                    prompt=f"Explain technical topic number {idx} in deep detail.",
-                    request_id=req_id
-                )
-                with lock:
-                    results.append((req_id, res))
-
-        threads = [threading.Thread(target=_send_req, args=(i,)) for i in range(5)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
+        with patch.object(self.router.provider_manager, 'gemini', mock_gemini):
+            threads = [threading.Thread(target=_send_req, args=(i,)) for i in range(5)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
 
         self.assertEqual(len(results), 5)
         req_ids = [r[0] for r in results]
@@ -360,6 +361,8 @@ class TestModelRouterAcceptance(unittest.TestCase):
         mock_search_resp = MagicMock()
         mock_search_resp.status_code = 200
         mock_search_resp.json.return_value = {
+            'success': True,
+            'provider': 'tavily',
             'results': [
                 {
                     'title': 'SpaceX Official',
@@ -378,7 +381,7 @@ class TestModelRouterAcceptance(unittest.TestCase):
         mock_groq.is_available.return_value = True
         mock_groq.generate.return_value = "Starship Flight 7 launched successfully in 2026. [1]"
 
-        with patch.object(requests.Session, 'post', return_value=mock_search_resp), \
+        with patch.object(provider_manager, 'search_web', return_value=mock_search_resp.json()), \
              patch.object(provider_manager, 'gemini', mock_gemini), \
              patch.object(provider_manager, 'groq', mock_groq):
             

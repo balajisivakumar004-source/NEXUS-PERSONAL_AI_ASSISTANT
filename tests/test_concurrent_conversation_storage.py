@@ -26,6 +26,7 @@ from server import sync_manager
 def _mp_worker(temp_file_path, session_id, worker_idx, num_messages, barrier):
     """Worker function executed in a separate operating system process."""
     # Point sync_manager to the isolated test file
+    os.environ["NEXUS_CONVERSATIONS_FILE"] = temp_file_path
     sync_manager.CONVERSATIONS_FILE = temp_file_path
     
     # Wait for all processes to be ready before unleashing concurrent writes
@@ -51,9 +52,15 @@ class TestConcurrentConversationStorage(unittest.TestCase):
         self.test_dir = tempfile.mkdtemp(prefix="nexus_sync_test_")
         self.test_conv_file = os.path.join(self.test_dir, "conversations.json")
         self.orig_file = sync_manager.CONVERSATIONS_FILE
+        self.orig_env_conv = os.environ.get("NEXUS_CONVERSATIONS_FILE")
+        os.environ["NEXUS_CONVERSATIONS_FILE"] = self.test_conv_file
         sync_manager.CONVERSATIONS_FILE = self.test_conv_file
 
     def tearDown(self):
+        if self.orig_env_conv is not None:
+            os.environ["NEXUS_CONVERSATIONS_FILE"] = self.orig_env_conv
+        else:
+            os.environ.pop("NEXUS_CONVERSATIONS_FILE", None)
         sync_manager.CONVERSATIONS_FILE = self.orig_file
         if os.path.exists(self.test_dir):
             shutil.rmtree(self.test_dir, ignore_errors=True)

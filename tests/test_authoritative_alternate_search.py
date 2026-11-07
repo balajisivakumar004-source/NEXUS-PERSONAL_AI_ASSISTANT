@@ -23,10 +23,20 @@ class TestAuthoritativeAlternateSearch(unittest.TestCase):
         self.tavily = TavilyProvider(api_key='tvly-mock-test-key-12345678')
         self.alt_search = AlternateSearchProvider(provider_type='duckduckgo')
         self.router = SearchProviderRouter(primary_provider=self.tavily, alternate_provider=self.alt_search)
+        self.gemini = GeminiProvider(api_key='mock-gemini-key-12345678')
         provider_manager.tavily = self.tavily
         provider_manager.alternate_search = self.alt_search
         provider_manager.search_router = self.router
+        provider_manager.gemini = self.gemini
+        self._orig_nvidia = provider_manager.nvidia.is_available
+        provider_manager.nvidia.is_available = lambda: False
+        self.egress_patcher = patch('core.providers.base.assert_network_egress_allowed')
+        self.egress_patcher.start()
         self.engine = FastResearchEngine()
+
+    def tearDown(self):
+        self.egress_patcher.stop()
+        provider_manager.nvidia.is_available = self._orig_nvidia
 
     # -----------------------------------------------------------------
     # 1. Tavily 432 Handling & Zero Retries

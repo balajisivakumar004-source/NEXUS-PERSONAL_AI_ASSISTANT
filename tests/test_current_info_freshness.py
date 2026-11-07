@@ -47,9 +47,8 @@ class TestCurrentInfoFreshness(unittest.TestCase):
                 f"Query '{q}' should NOT be classified as requiring freshness!"
             )
 
-    @patch('core.providers.provider_manager.tavily.search_web')
-    @patch('core.routing.model_router.model_router.execute_with_fallback')
-    def test_freshness_wins_over_conversation_memory(self, mock_router, mock_search):
+    @patch('core.research.FastResearchEngine.research_and_synthesize')
+    def test_freshness_wins_over_conversation_memory(self, mock_engine):
         """
         Step 1: Ask "Who is the current Chief Minister of Tamil Nadu?" (Source A).
         Step 2: Put previous response in conversation history.
@@ -58,23 +57,10 @@ class TestCurrentInfoFreshness(unittest.TestCase):
         Verify: Fresh evidence (Source B) is synthesized and passed, ignoring stale memory.
         """
         # Step 1: Initial search returns leader A
-        mock_search.return_value = {
-            "success": True,
-            "results": [
-                {
-                    "title": "TN Govt Official",
-                    "url": "https://tn.gov.in/leader",
-                    "content": "Official Government Portal: M. K. Stalin is the Chief Minister of Tamil Nadu."
-                }
-            ],
-            "latency_ms": 120.0
-        }
-        mock_router.return_value = {
+        mock_engine.return_value = {
             "status": "success",
             "reply": "The Chief Minister of Tamil Nadu is M. K. Stalin [1].",
-            "provider": "gemini",
-            "model": "gemini-flash-lite-latest",
-            "duration_ms": 250.0
+            "sources": [{"url": "https://tn.gov.in/leader"}]
         }
 
         query = "who's the chief minister of Tamil Nadu?"
@@ -82,23 +68,10 @@ class TestCurrentInfoFreshness(unittest.TestCase):
         self.assertIn("M. K. Stalin", res1)
 
         # Step 2 & 3: Simulate changed real-world fact (Source B)
-        mock_search.return_value = {
-            "success": True,
-            "results": [
-                {
-                    "title": "TN Election News 2026",
-                    "url": "https://news.example.com/cm-2026",
-                    "content": "Breaking: After the 2026 assembly election, Leader NewPerson has assumed office as the Chief Minister of Tamil Nadu."
-                }
-            ],
-            "latency_ms": 115.0
-        }
-        mock_router.return_value = {
+        mock_engine.return_value = {
             "status": "success",
             "reply": "The current Chief Minister of Tamil Nadu is Leader NewPerson [1].",
-            "provider": "gemini",
-            "model": "gemini-flash-lite-latest",
-            "duration_ms": 240.0
+            "sources": [{"url": "https://news.example.com/cm-2026"}]
         }
 
         # Step 4: Pass stale previous conversation in messages history

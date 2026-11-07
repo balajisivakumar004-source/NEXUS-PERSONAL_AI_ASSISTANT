@@ -46,10 +46,15 @@ def is_crash_circuit_breaker_tripped(consecutive_crashes: int, max_crashes: int 
 
 def run_loop():
     python_exe = sys.executable
-    # Prefer virtualenv python if present
+    # Prefer virtualenv python only if it has flask installed
     venv_py = os.path.join(PROJECT_ROOT, ".venv", "Scripts", "python.exe")
     if os.path.exists(venv_py):
-        python_exe = venv_py
+        try:
+            r = subprocess.run([venv_py, "-c", "import flask"], capture_output=True, timeout=3)
+            if r.returncode == 0:
+                python_exe = venv_py
+        except Exception:
+            pass
 
     server_script = os.path.join(PROJECT_ROOT, "server", "server.py")
     logger.info("Starting NEXUS Always-On Watchdog for %s (Python: %s)", server_script, python_exe)

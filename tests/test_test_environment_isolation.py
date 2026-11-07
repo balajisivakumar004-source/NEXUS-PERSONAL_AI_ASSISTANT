@@ -179,10 +179,12 @@ class TestTestEnvironmentIsolation(unittest.TestCase):
     # --------------------------------------------------------------------------
     def test_09_vault_service_fails_closed_when_unconfigured(self):
         """VaultService raises RuntimeError in NEXUS_TEST_MODE if NEXUS_VAULT_DIR is unset."""
-        from core.vault_service import VaultService
         os.environ["NEXUS_TEST_MODE"] = "1"
         os.environ.pop("NEXUS_VAULT_DIR", None)
+        if "core.vault_service" in sys.modules:
+            del sys.modules["core.vault_service"]
         with self.assertRaises(RuntimeError) as ctx:
+            from core.vault_service import VaultService
             VaultService(data_dir=None)
         self.assertIn("NEXUS_VAULT_DIR is not configured", str(ctx.exception))
 
@@ -235,10 +237,13 @@ class TestTestEnvironmentIsolation(unittest.TestCase):
     # --------------------------------------------------------------------------
     def test_13_schedule_db_fails_closed_when_unconfigured(self):
         """ScheduleDatabase raises RuntimeError in NEXUS_TEST_MODE if NEXUS_SCHEDULE_DB is unset."""
-        from core.schedule.db import ScheduleDatabase
         os.environ["NEXUS_TEST_MODE"] = "1"
         os.environ.pop("NEXUS_SCHEDULE_DB", None)
+        for mod in list(sys.modules):
+            if mod.startswith("core.schedule"):
+                del sys.modules[mod]
         with self.assertRaises(RuntimeError) as ctx:
+            from core.schedule.db import ScheduleDatabase
             ScheduleDatabase()
         self.assertIn("NEXUS_SCHEDULE_DB is not configured", str(ctx.exception))
 

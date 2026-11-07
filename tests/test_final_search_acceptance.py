@@ -62,13 +62,16 @@ class TestFinalSearchAcceptance(unittest.TestCase):
         self.engine.provider_manager.alternate_search = self.alt_disabled
         
         router = self.engine.provider_manager.search_router
-        self._orig_router_state = (router.brave, router.serper, router.duckduckgo, router.searxng, getattr(router, "alternate_search", None), getattr(router, "alternate_provider", None))
+        self._orig_router_state = (router.brave, router.serper, router.duckduckgo, router.searxng, getattr(router, "alternate_search", None), getattr(router, "alternate_provider", None), getattr(router, "tavily", None))
+        router.tavily = self.tavily
         router.brave = None
         router.serper = None
         router.duckduckgo = None
         router.searxng = None
         router.alternate_search = self.alt_disabled
         router.alternate_provider = self.alt_disabled
+        self.egress_patcher = patch("core.providers.base.assert_network_egress_allowed")
+        self.egress_patcher.start()
 
         self._orig_nvidia_avail = provider_manager.nvidia.is_available
         provider_manager.nvidia.is_available = lambda: False
@@ -104,7 +107,8 @@ class TestFinalSearchAcceptance(unittest.TestCase):
         import shutil
         provider_manager.nvidia.is_available = self._orig_nvidia_avail
         router = self.engine.provider_manager.search_router
-        router.brave, router.serper, router.duckduckgo, router.searxng, router.alternate_search, router.alternate_provider = self._orig_router_state
+        self.egress_patcher.stop()
+        router.brave, router.serper, router.duckduckgo, router.searxng, router.alternate_search, router.alternate_provider, router.tavily = self._orig_router_state
         sync_manager.delete_session(self.session_id)
         os.environ.pop('NEXUS_TEST_MODE', None)
         os.environ.pop('NEXUS_CONVERSATIONS_FILE', None)

@@ -330,6 +330,9 @@ class GeminiProvider(BaseLLMProvider):
         max_tokens: int = 2048,
         temperature: float = 0.2
     ) -> Optional[str]:
+        from core.providers.base import assert_network_egress_allowed
+        assert_network_egress_allowed("GeminiProvider")
+
         if not self.is_available():
             return None
 

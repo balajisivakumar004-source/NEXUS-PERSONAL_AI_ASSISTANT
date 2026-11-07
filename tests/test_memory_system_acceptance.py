@@ -171,10 +171,20 @@ class TestMemorySystemAcceptance(unittest.TestCase):
         }
 
         from core.routing import model_router
-        with patch.object(requests.Session, 'post', return_value=mock_search_resp), \
-             patch.object(model_router, 'execute_with_fallback', mock_llm.execute_with_fallback):
-            
-            res = engine.research_and_synthesize("who's the chief minister of Tamil Nadu ??", bypass_cache=True)
+        orig_tav_key = engine.provider_manager.tavily.api_key
+        engine.provider_manager.tavily.api_key = 'tvly-mock-test-key-12345678'
+        orig_searx = engine.provider_manager.searxng.is_available
+        engine.provider_manager.searxng.is_available = lambda: False
+        try:
+            with patch('core.providers.base.assert_network_egress_allowed'), \
+                 patch.object(engine.provider_manager.nvidia, 'is_available', return_value=False), \
+                 patch.object(requests.Session, 'post', return_value=mock_search_resp), \
+                 patch.object(model_router, 'execute_with_fallback', mock_llm.execute_with_fallback):
+
+                res = engine.research_and_synthesize("who's the chief minister of Tamil Nadu ??", bypass_cache=True)
+        finally:
+            engine.provider_manager.tavily.api_key = orig_tav_key
+            engine.provider_manager.searxng.is_available = orig_searx
             self.assertEqual(res["status"], "success")
             self.assertTrue(res["gemini_called"])
             self.assertIn("[1]", res["reply"])

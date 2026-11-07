@@ -30,6 +30,9 @@ from core.system_protection.defender_monitor import DefenderMonitor
 from core.system_protection.firewall_monitor import FirewallMonitor
 from core.system_protection.service import SystemProtectionService
 
+# Ensure unit tests exercise PowerShell collection and error handlers rather than live registry
+os.environ["NEXUS_SHIELD_PREFER_REGISTRY"] = "0"
+
 
 class TestDefenderTelemetryHardening(unittest.TestCase):
     """Exhaustive testing of Defender telemetry parsing, errors, and recovery."""

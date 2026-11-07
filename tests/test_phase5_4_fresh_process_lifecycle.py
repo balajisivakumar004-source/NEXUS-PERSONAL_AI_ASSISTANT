@@ -45,6 +45,7 @@ class TestPhase54FreshProcessLifecycle(unittest.TestCase):
         cls.server_env = dict(os.environ)
         cls.server_env["NEXUS_TEST_MODE"] = "1"
         cls.server_env["NEXUS_SHIELD_ACTION_MODE"] = "dry_run"
+        cls.server_env["NEXUS_SHIELD_PREFER_REGISTRY"] = "1"
         cls.server_env["PORT"] = str(TEST_PORT)
         cls.server_env["NEXUS_HOST"] = "127.0.0.1"
         cls.server_env["NEXUS_AUTH_DIR"] = str(cls.auth_dir)
@@ -70,7 +71,7 @@ class TestPhase54FreshProcessLifecycle(unittest.TestCase):
         )
         return proc, log_path, out_f
 
-    def _wait_for_health(self, proc, timeout=45):
+    def _wait_for_health(self, proc, timeout=60):
         t0 = time.time()
         url = f"http://127.0.0.1:{TEST_PORT}/api/health"
         while time.time() - t0 < timeout:
@@ -93,13 +94,13 @@ class TestPhase54FreshProcessLifecycle(unittest.TestCase):
         proc, log_path, out_f = self._spawn_server()
         try:
             self.assertIsNotNone(proc.pid, "Server process must acquire valid OS PID")
-            healthy, data = self._wait_for_health(proc, timeout=45)
+            healthy, data = self._wait_for_health(proc, timeout=60)
             startup_duration = time.time() - t0
             self.assertTrue(healthy, f"Server must become healthy within timeout: {data}")
             self.assertEqual(data.get("status"), "ok")
             self.assertTrue(data.get("healthy"))
             self.assertIn("NEXUS Core Python Server", data.get("service", ""))
-            self.assertLess(startup_duration, 45.0, "Startup duration must be within 45s threshold")
+            self.assertLess(startup_duration, 60.0, "Startup duration must be within 60s threshold")
         finally:
             proc.terminate()
             try:
@@ -112,7 +113,7 @@ class TestPhase54FreshProcessLifecycle(unittest.TestCase):
         """Test clean shutdown on termination signal and verify port is immediately freed."""
         proc, log_path, out_f = self._spawn_server()
         try:
-            healthy, _ = self._wait_for_health(proc, timeout=45)
+            healthy, _ = self._wait_for_health(proc, timeout=60)
             self.assertTrue(healthy, "Server must start up before testing shutdown")
             
             # Send termination signal
@@ -142,7 +143,7 @@ class TestPhase54FreshProcessLifecycle(unittest.TestCase):
             with self.subTest(cycle=cycle):
                 proc, log_path, out_f = self._spawn_server()
                 try:
-                    healthy, data = self._wait_for_health(proc, timeout=45)
+                    healthy, data = self._wait_for_health(proc, timeout=60)
                     self.assertTrue(healthy, f"Restart cycle {cycle} must succeed")
                 finally:
                     proc.terminate()

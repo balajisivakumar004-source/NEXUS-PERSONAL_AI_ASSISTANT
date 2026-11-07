@@ -154,7 +154,7 @@ class FeatureRegistry:
             "required": False,
             "required_env": [],
             "severity": "MAJOR",
-            "description": "Tesseract / OpenCV OCR engine for image and screenshot analysis."
+            "description": "Multimodal cloud OCR engine powered by Gemini Vision with local Pillow image preprocessing."
         },
         {
             "id": "phone_actions",

@@ -33,6 +33,7 @@ from server.server import app
 
 class TestAuthFirstRun(unittest.TestCase):
     def setUp(self):
+        self.orig_auth_dir = os.environ.get("NEXUS_AUTH_DIR")
         self.temp_dir = tempfile.mkdtemp(prefix="nexus_auth_test_")
         self.temp_path = Path(self.temp_dir)
         os.environ["NEXUS_AUTH_DIR"] = self.temp_dir
@@ -40,8 +41,12 @@ class TestAuthFirstRun(unittest.TestCase):
         self.client = app.test_client()
 
     def tearDown(self):
-        os.environ.pop("NEXUS_AUTH_DIR", None)
-        reset_auth_singletons(None)
+        if self.orig_auth_dir:
+            os.environ["NEXUS_AUTH_DIR"] = self.orig_auth_dir
+            reset_auth_singletons(Path(self.orig_auth_dir))
+        else:
+            reset_auth_singletons(self.temp_path)
+            os.environ.pop("NEXUS_AUTH_DIR", None)
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
     # --------------------------------------------------------------------------

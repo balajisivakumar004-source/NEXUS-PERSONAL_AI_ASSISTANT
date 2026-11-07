@@ -96,10 +96,13 @@ class MemoryManager:
 
     def _save_storage(self) -> bool:
         with self._lock:
-            if os.environ.get("NEXUS_TEST_MODE") == "1" and os.path.abspath(self.storage_path) == os.path.abspath(self.DEFAULT_STORAGE_PATH):
-                raise RuntimeError(
-                    "FAIL-CLOSED: Attempted write to production memory datastore while NEXUS_TEST_MODE is active!"
-                )
+            if os.environ.get("NEXUS_TEST_MODE") == "1":
+                target_canon = os.path.normcase(os.path.realpath(self.storage_path))
+                default_canon = os.path.normcase(os.path.realpath(self.DEFAULT_STORAGE_PATH))
+                if target_canon == default_canon:
+                    raise RuntimeError(
+                        "FAIL-CLOSED: Attempted write to production memory datastore while NEXUS_TEST_MODE is active!"
+                    )
             try:
                 os.makedirs(os.path.dirname(self.storage_path), exist_ok=True)
                 data = {

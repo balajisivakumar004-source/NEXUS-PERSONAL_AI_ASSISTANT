@@ -134,5 +134,80 @@ class TestOfflineProviderIsolation(unittest.TestCase):
         self.assertIn("Operation halted", res["reply"])
 
 
+    def test_11_gemini_vision_blocks_unauthorized_egress(self):
+        """Test A: GeminiProvider.generate_vision fails closed with RuntimeError under NEXUS_TEST_MODE."""
+        from core.providers.gemini_provider import GeminiProvider
+        provider = GeminiProvider(api_key="AIzaSyD-synthetic-test-key-12345")
+
+        os.environ["NEXUS_TEST_MODE"] = "1"
+        os.environ.pop("NEXUS_ALLOW_LIVE_PROVIDERS", None)
+
+        with patch("requests.Session.post") as mock_post:
+            with self.assertRaises(RuntimeError) as ctx:
+                provider.generate_vision(
+                    image_bytes=b"fake-image-bytes-for-test",
+                    mime_type="image/jpeg",
+                    prompt="Extract all text"
+                )
+            self.assertIn("Network egress blocked in NEXUS_TEST_MODE", str(ctx.exception))
+            self.assertIn("GeminiProvider", str(ctx.exception))
+            self.assertEqual(mock_post.call_count, 0)
+
+    def test_12_gemini_vision_permitted_mocked_execution(self):
+        """Test B: When egress is permitted via live opt-in, generate_vision executes and parses response."""
+        from core.providers.gemini_provider import GeminiProvider
+        provider = GeminiProvider(api_key="AIzaSyD-synthetic-test-key-12345")
+
+        os.environ["NEXUS_TEST_MODE"] = "1"
+        os.environ["NEXUS_ALLOW_LIVE_PROVIDERS"] = "1"
+
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [{"text": "PARSED MOCK VISION TEXT 2026"}]
+                    }
+                }
+            ]
+        }
+
+        with patch("requests.Session.post", return_value=mock_resp) as mock_post:
+            res = provider.generate_vision(
+                image_bytes=b"fake-image-bytes-for-test",
+                mime_type="image/jpeg",
+                prompt="Extract all text"
+            )
+            self.assertEqual(res, "PARSED MOCK VISION TEXT 2026")
+            self.assertEqual(mock_post.call_count, 1)
+
+    def test_13_ocr_service_handles_blocked_vision_safely(self):
+        """Test C: OCRService safely handles blocked vision requests without false success or confusing empty text."""
+        from core.ocr_service import OCRService
+        ocr = OCRService()
+
+        os.environ["NEXUS_TEST_MODE"] = "1"
+        os.environ.pop("NEXUS_ALLOW_LIVE_PROVIDERS", None)
+
+        with patch.object(ocr, 'extract_text_ocr_space', return_value=None):
+            sample_img = b"fake-jpeg-image-bytes"
+            with patch.object(ocr, 'sanitize_image_bytes', return_value=(sample_img, "image/jpeg")):
+                res = ocr.extract_text(sample_img)
+                self.assertFalse(res["success"])
+                self.assertEqual(res["extracted_text"], "")
+                self.assertFalse(res["has_text"])
+                self.assertEqual(res["confidence"], "FAILED")
+                self.assertEqual(res["reply"], "OCR engine service is temporarily unavailable.")
+
+                with patch.object(ocr, 'extract_text_gemini_vision', return_value="[NO_TEXT_FOUND]"):
+                    res_empty = ocr.extract_text(sample_img)
+                    self.assertTrue(res_empty["success"])
+                    self.assertEqual(res_empty["extracted_text"], "")
+                    self.assertFalse(res_empty["has_text"])
+                    self.assertEqual(res_empty["confidence"], "FAILED")
+                    self.assertEqual(res_empty["reply"], "No readable text was detected.")
+
+
 if __name__ == "__main__":
     unittest.main()

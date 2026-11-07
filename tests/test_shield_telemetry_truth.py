@@ -27,6 +27,7 @@ Verifies:
 
 import concurrent.futures
 import json
+import os
 import threading
 import time
 import unittest
@@ -54,6 +55,9 @@ from core.system_protection.firewall_monitor import (
 )
 from core.system_protection.security_health import SecurityHealthEvaluator
 from core.system_protection.service import SystemProtectionService
+
+# Ensure unit tests exercise PowerShell collection and error handlers rather than live registry
+os.environ["NEXUS_SHIELD_PREFER_REGISTRY"] = "0"
 
 
 class TestShieldTelemetryTruth(unittest.TestCase):

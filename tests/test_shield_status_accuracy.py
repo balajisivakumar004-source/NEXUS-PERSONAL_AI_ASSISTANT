@@ -14,6 +14,7 @@ and explainability across:
 """
 
 import json
+import os
 import unittest
 from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
@@ -35,6 +36,9 @@ from core.system_protection.service import SystemProtectionService
 from core.system_protection.intelligence.evidence_retriever import EvidenceRetriever
 from core.system_protection.intelligence.explanation_engine import ExplanationEngine
 from core.system_protection.intelligence.security_context import SecurityContext
+
+# Ensure unit tests exercise PowerShell collection and error handlers rather than live registry
+os.environ["NEXUS_SHIELD_PREFER_REGISTRY"] = "0"
 
 
 class TestShieldStatusAccuracy(unittest.TestCase):

@@ -168,7 +168,8 @@ class TestOCRAcceptance(unittest.TestCase):
         Gemini receives only verified extracted text. If OCR fails, Gemini is not called to hallucinate.
         """
         # Scenario A: Successful OCR + QA
-        with patch.object(self.ocr, 'extract_text_gemini_vision') as mock_vision:
+        with patch.object(self.ocr, 'extract_text_gemini_vision') as mock_vision, \
+             patch.object(self.ocr, 'get_gemini_api_key', return_value="mock-key"):
             mock_vision.return_value = "Meeting scheduled on October 15, 2026 at 10:00 AM."
             with patch.object(model_router, 'execute_with_fallback') as mock_llm:
                 mock_llm.return_value = {"reply": "The meeting is at 10:00 AM on October 15, 2026.", "status": "success"}
@@ -218,12 +219,12 @@ class TestOCRAcceptance(unittest.TestCase):
             
             # Pass extracted text to search
             query = ocr_res["extracted_text"].replace("Question:", "").strip()
-            mock_resp = MagicMock()
-            mock_resp.status_code = 200
-            mock_resp.json.return_value = {
-                "results": [{"title": "Tesla Leadership", "url": "https://tesla.com/execs", "content": "Elon Musk is CEO of Tesla in 2026."}]
+            mock_search_payload = {
+                "success": True,
+                "provider": "tavily",
+                "results": [{"title": "Tesla Leadership", "url": "https://tesla.com/execs", "content": "Elon Musk is CEO of Tesla in 2026.", "score": 0.95}]
             }
-            with patch('requests.Session.post', return_value=mock_resp):
+            with patch.object(engine.provider_manager, 'search_web', return_value=mock_search_payload):
                 with patch.object(model_router, 'execute_with_fallback') as mock_llm:
                     mock_llm.return_value = {
                         "reply": "The CEO of Tesla is Elon Musk. [1]",
