@@ -7,6 +7,7 @@ and session cookie management across Flask endpoints.
 import os
 from pathlib import Path
 from functools import wraps
+from typing import Optional, Tuple, Dict, Any
 from flask import request, jsonify, make_response
 
 from .credential_store import CredentialStore
@@ -14,6 +15,7 @@ from .session_manager import SessionManager
 from .csrf_validator import validate_csrf_token, validate_origin, validate_host_header
 from .rate_limiter import RateLimiter
 from .auth_audit import AuthAuditLogger
+from .dev_bypass import evaluate_dev_bypass, is_local_dev_auth_bypass_configured
 
 
 # Global singleton instances
@@ -49,7 +51,7 @@ def clear_session_cookie(response):
     response.delete_cookie("nexus_session", path="/")
 
 
-def get_request_session():
+def get_request_session() -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     """
     Extracts and validates session from request cookie or Authorization header.
     Returns (session_dict, auth_method) or (None, None).
@@ -83,6 +85,7 @@ def require_auth(permission: str = "USER"):
     """
     Decorator requiring valid authentication for endpoint access.
     Enforces CSRF token check for cookie-authenticated mutating requests.
+    Supports controlled local development authentication bypass when authorized.
     """
     def decorator(fn):
         @wraps(fn)
@@ -99,28 +102,54 @@ def require_auth(permission: str = "USER"):
             # 2. Extract and validate session
             session, auth_method = get_request_session()
             if not session:
-                auth_audit.log_event("UNAUTHORIZED_ACCESS", "anonymous", request.remote_addr or "127.0.0.1", False, {"path": request.path})
-                return jsonify({
-                    "success": False,
-                    "error": "Authentication required. Please log in.",
-                    "code": 401
-                }), 401
+                is_bypass, reason, dev_principal = evaluate_dev_bypass(request)
+                if is_bypass:
+                    session = dev_principal
+                    auth_method = "local_dev_bypass"
+                    auth_audit.log_event(
+                        "LOCAL_DEV_AUTH_BYPASS_ACCESS",
+                        session["username"],
+                        request.remote_addr or "127.0.0.1",
+                        True,
+                        {"path": request.path, "method": request.method, "mode": "LOCAL DEVELOPMENT ACCESS"}
+                    )
+                else:
+                    if reason and is_local_dev_auth_bypass_configured():
+                        auth_audit.log_event(
+                            "LOCAL_DEV_AUTH_BYPASS_REJECTED",
+                            "anonymous",
+                            request.remote_addr or "127.0.0.1",
+                            False,
+                            {"reason": reason, "path": request.path, "method": request.method}
+                        )
+                    auth_audit.log_event("UNAUTHORIZED_ACCESS", "anonymous", request.remote_addr or "127.0.0.1", False, {"path": request.path})
+                    return jsonify({
+                        "success": False,
+                        "error": "Authentication required. Please log in.",
+                        "code": 401
+                    }), 401
 
             # 3. Check permission level if required
             if permission == "ADMIN" and session.get("role") != "ADMIN":
-                auth_audit.log_event("PERMISSION_DENIED", session.get("username", "unknown"), request.remote_addr or "127.0.0.1", False, {"path": request.path})
+                auth_audit.log_event(
+                    "PERMISSION_DENIED",
+                    session.get("username", "unknown"),
+                    request.remote_addr or "127.0.0.1",
+                    False,
+                    {"path": request.path, "mode": "LOCAL DEVELOPMENT ACCESS" if session.get("is_dev_bypass") else "NORMAL"}
+                )
                 return jsonify({
                     "success": False,
                     "error": "Forbidden: Administrative privileges required.",
                     "code": 403
                 }), 403
 
-            # 4. Enforce CSRF protection for cookie-authenticated mutating requests
-            if request.method in ["POST", "PUT", "DELETE", "PATCH"] and auth_method == "cookie":
+            # 4. Enforce CSRF protection for cookie-authenticated and dev-bypass mutating requests
+            if request.method in ["POST", "PUT", "DELETE", "PATCH"] and auth_method in ("cookie", "local_dev_bypass"):
                 # Origin / Referer validation
                 origin = request.headers.get("Origin")
                 referer = request.headers.get("Referer")
-                if not validate_origin(origin, referer):
+                if (origin or referer) and not validate_origin(origin, referer):
                     auth_audit.log_event("CSRF_ORIGIN_REJECTED", session.get("username", "unknown"), request.remote_addr or "127.0.0.1", False, {"origin": origin, "referer": referer})
                     return jsonify({
                         "success": False,
@@ -132,7 +161,13 @@ def require_auth(permission: str = "USER"):
                 csrf_token = request.headers.get("X-CSRF-Token")
                 expected_csrf = session.get("csrf_token")
                 if not validate_csrf_token(csrf_token, expected_csrf):
-                    auth_audit.log_event("CSRF_VIOLATION", session.get("username", "unknown"), request.remote_addr or "127.0.0.1", False, {"path": request.path})
+                    auth_audit.log_event(
+                        "CSRF_VIOLATION",
+                        session.get("username", "unknown"),
+                        request.remote_addr or "127.0.0.1",
+                        False,
+                        {"path": request.path, "mode": "LOCAL DEVELOPMENT ACCESS" if auth_method == "local_dev_bypass" else "NORMAL"}
+                    )
                     return jsonify({
                         "success": False,
                         "error": "Forbidden: CSRF token missing or invalid.",

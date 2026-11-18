@@ -7912,36 +7912,61 @@ table {
 
 
 
-        async function checkNexusAuth() {
-
-            try {
-
-                const data = await fetchNexusAuthStatus(true);
-
-                nexusIsSetupPending = !data.configured;
-
-                if (data.authenticated && data.csrf_token) {
-
-                    nexusCsrfToken = data.csrf_token;
-
-                    hideNexusAuthModal();
-
+        function renderNexusDevBypassIndicator(active) {
+            let badge = document.getElementById('nexus-dev-mode-badge');
+            if (active) {
+                if (!badge) {
+                    badge = document.createElement('div');
+                    badge.id = 'nexus-dev-mode-badge';
+                    badge.setAttribute('role', 'status');
+                    badge.setAttribute('title', 'NEXUS Local Development Authentication Bypass Active');
+                    badge.style.cssText = 'display: inline-flex; align-items: center; gap: 5px; background: rgba(255, 170, 0, 0.15); border: 1px solid rgba(255, 170, 0, 0.5); color: #ffaa00; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; padding: 3px 8px; border-radius: 4px; text-transform: uppercase; margin-right: 8px;';
+                    badge.innerHTML = '<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#ffaa00;box-shadow:0 0 6px #ffaa00;"></span>DEV ACCESS';
+                    const topBarRight = document.querySelector('.top-bar-right');
+                    if (topBarRight) {
+                        topBarRight.insertBefore(badge, topBarRight.firstChild);
+                    }
                 } else {
-
-                    showNexusAuthModal(nexusIsSetupPending);
-
+                    badge.style.display = 'inline-flex';
                 }
-
-                return data;
-
-            } catch (e) {
-
-                console.warn('[NEXUS AUTH] Status check note:', e);
-
-                return null;
-
+            } else {
+                if (badge) {
+                    badge.style.display = 'none';
+                }
             }
+        }
 
+        async function checkNexusAuth() {
+            try {
+                const data = await fetchNexusAuthStatus(true);
+                nexusIsSetupPending = !data.configured;
+                const isExplicitLoginRoute = window.location.pathname === '/login' || (new URLSearchParams(window.location.search)).has('login');
+                if (data.authenticated && data.csrf_token) {
+                    nexusCsrfToken = data.csrf_token;
+                    window._nexusAuthenticated = true;
+                    if (data.dev_bypass) {
+                        window._nexusDevBypassActive = true;
+                        renderNexusDevBypassIndicator(true);
+                    } else {
+                        window._nexusDevBypassActive = false;
+                        renderNexusDevBypassIndicator(false);
+                    }
+                    if (isExplicitLoginRoute) {
+                        showNexusAuthModal(nexusIsSetupPending);
+                    } else {
+                        hideNexusAuthModal();
+                    }
+                } else {
+                    window._nexusAuthenticated = false;
+                    window._nexusDevBypassActive = false;
+                    renderNexusDevBypassIndicator(false);
+                    showNexusAuthModal(nexusIsSetupPending);
+                }
+                return data;
+            } catch (e) {
+                console.warn('[NEXUS AUTH] Status check note:', e);
+                return null;
+            }
         }
 
 
@@ -21237,21 +21262,17 @@ table {
 
 
             <button type="submit" id="nexus-auth-submit" style="width: 100%; padding: 12px; background: linear-gradient(135deg, rgba(0, 240, 255, 0.3), rgba(0, 120, 215, 0.5)); border: 1px solid #00f0ff; border-radius: 4px; color: #fff; font-weight: 700; letter-spacing: 2px; font-size: 14px; cursor: pointer; text-transform: uppercase; transition: all 0.2s ease;">
-
                 Authorize Access
-
             </button>
 
+            <div id="nexus-auth-return-btn" style="display: none; text-align: center; margin-top: 14px;">
+                <button type="button" onclick="if(window.location.pathname === '/login'){ window.location.href='/'; } else { hideNexusAuthModal(); }" style="background: none; border: none; color: #80b0d0; font-family: monospace; font-size: 12px; cursor: pointer; text-decoration: underline; letter-spacing: 1px;">← RETURN TO DASHBOARD</button>
+            </div>
         </form>
-
     </div>
-
 </div>
 
-
-
 <script>
-
 function showNexusAuthModal(isSetup = false) {
     const overlay = document.getElementById('nexus-auth-overlay');
     if (!overlay) return;
@@ -21265,7 +21286,17 @@ function showNexusAuthModal(isSetup = false) {
     const passInput = document.getElementById('nexus-auth-pass');
     const userInput = document.getElementById('nexus-auth-user');
     const err = document.getElementById('nexus-auth-error');
+    const returnBtn = document.getElementById('nexus-auth-return-btn');
     if (err) err.style.display = 'none';
+
+    const isExplicitLoginRoute = window.location.pathname === '/login' || (new URLSearchParams(window.location.search)).has('login');
+    if (returnBtn) {
+        if (isExplicitLoginRoute || window._nexusDevBypassActive || window._nexusAuthenticated) {
+            returnBtn.style.display = 'block';
+        } else {
+            returnBtn.style.display = 'none';
+        }
+    }
 
     if (isSetup) {
         if (bgGroup) bgGroup.style.display = 'block';
@@ -21292,65 +21323,44 @@ function hideNexusAuthModal() {
 }
 
 async function submitNexusAuth() {
-
     const isSetup = document.getElementById('nexus-bootstrap-group').style.display !== 'none';
-
     const errEl = document.getElementById('nexus-auth-error');
-
     const user = (document.getElementById('nexus-auth-user').value || '').trim();
-
     const pass = document.getElementById('nexus-auth-pass').value;
-
     const btn = document.getElementById('nexus-auth-submit');
 
-
-
     if (errEl) errEl.style.display = 'none';
-
     if (btn) btn.disabled = true;
 
-
-
     try {
-
         let endpoint = isSetup ? '/api/auth/setup' : '/api/auth/login';
-
         let body = { username: user, password: pass };
-
         if (isSetup) {
-
             body.bootstrap_token = (document.getElementById('nexus-auth-bootstrap').value || '').trim();
-
         }
 
-
-
         const res = await originalFetch(endpoint, {
-
             method: 'POST',
-
             headers: { 'Content-Type': 'application/json' },
-
             body: JSON.stringify(body),
-
             credentials: 'same-origin'
-
         });
-
         const data = await res.json();
 
-
-
         if (res.ok && data.success) {
-
             nexusCsrfToken = data.csrf_token || '';
             nexusIsSetupPending = false;
             window._nexusAuthUsername = user;
+            window._nexusAuthenticated = true;
+            window._nexusDevBypassActive = false;
+            renderNexusDevBypassIndicator(false);
             hideNexusAuthModal();
+            if (window.location.pathname === '/login') {
+                window.history.pushState({}, '', '/');
+            }
             if (typeof sanitizeAllChatInputs === 'function') sanitizeAllChatInputs();
             if (typeof pollPCTelemetry === 'function') pollPCTelemetry(true);
             if (typeof restoreChatHistory === 'function') restoreChatHistory();
-
         } else {
 
             if (errEl) {
@@ -21383,11 +21393,13 @@ async function submitNexusAuth() {
 
 
 
-document.addEventListener('DOMContentLoaded', () => {
-
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => {
+        checkNexusAuth();
+    });
+} else {
     checkNexusAuth();
-
-});
+}
 
 </script>
 

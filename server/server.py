@@ -264,6 +264,9 @@ from core.auth import (
     validate_csrf_token,
     validate_origin,
     validate_host_header,
+    is_local_dev_auth_bypass_configured,
+    evaluate_dev_bypass,
+    DEV_PRINCIPAL,
 )
 
 @app.before_request
@@ -292,6 +295,7 @@ def enforce_security_and_auth():
     # 3. Explicit Public Routes Allowlist
     PUBLIC_PATHS = {
         "/",
+        "/login",
         "/health",
         "/api/health",
         "/api/status",
@@ -337,53 +341,110 @@ def enforce_security_and_auth():
     # 6. Session Extraction & Verification
     session, auth_method = get_request_session()
     if not session:
-        auth_audit.log_event(
-            "UNAUTHORIZED_ACCESS",
-            "anonymous",
-            request.remote_addr or "127.0.0.1",
-            False,
-            {"path": request.path, "method": request.method}
-        )
-        return jsonify({
-            "success": False,
-            "error": "Authentication required. Please log in.",
-            "code": 401,
-            "setup_required": not credential_store.is_configured()
-        }), 401
-
-    # 7. CSRF Protection for Cookie-Authenticated Mutating Requests
-    if request.method in ["POST", "PUT", "DELETE", "PATCH"] and auth_method == "cookie":
-        origin = request.headers.get("Origin")
-        referer = request.headers.get("Referer")
-        if not validate_origin(origin, referer):
+        # Check for controlled local development authentication bypass
+        is_bypass, reason, dev_principal = evaluate_dev_bypass(request, NEXUS_HOST)
+        if is_bypass:
+            session = dev_principal
+            auth_method = "local_dev_bypass"
             auth_audit.log_event(
-                "CSRF_ORIGIN_REJECTED",
-                session.get("username", "unknown"),
+                "LOCAL_DEV_AUTH_BYPASS_ACCESS",
+                session["username"],
+                request.remote_addr or "127.0.0.1",
+                True,
+                {"path": request.path, "method": request.method, "mode": "LOCAL DEVELOPMENT ACCESS"}
+            )
+        else:
+            if reason and is_local_dev_auth_bypass_configured():
+                auth_audit.log_event(
+                    "LOCAL_DEV_AUTH_BYPASS_REJECTED",
+                    "anonymous",
+                    request.remote_addr or "127.0.0.1",
+                    False,
+                    {"reason": reason, "path": request.path, "method": request.method}
+                )
+            auth_audit.log_event(
+                "UNAUTHORIZED_ACCESS",
+                "anonymous",
                 request.remote_addr or "127.0.0.1",
                 False,
-                {"origin": origin, "referer": referer}
+                {"path": request.path, "method": request.method}
             )
             return jsonify({
                 "success": False,
-                "error": "Forbidden: Untrusted cross-origin request rejected.",
-                "code": 403
-            }), 403
+                "error": "Authentication required. Please log in.",
+                "code": 401,
+                "setup_required": not credential_store.is_configured()
+            }), 401
 
-        csrf_token = request.headers.get("X-CSRF-Token")
-        expected_csrf = session.get("csrf_token")
-        if not validate_csrf_token(csrf_token, expected_csrf):
-            auth_audit.log_event(
-                "CSRF_VIOLATION",
-                session.get("username", "unknown"),
-                request.remote_addr or "127.0.0.1",
-                False,
-                {"path": request.path}
-            )
-            return jsonify({
-                "success": False,
-                "error": "Forbidden: CSRF verification failed. Missing or invalid X-CSRF-Token header.",
-                "code": 403
-            }), 403
+    # 7. CSRF / Origin Protection for Mutating Requests
+    if request.method in ["POST", "PUT", "DELETE", "PATCH"]:
+        if auth_method == "cookie":
+            origin = request.headers.get("Origin")
+            referer = request.headers.get("Referer")
+            if not validate_origin(origin, referer):
+                auth_audit.log_event(
+                    "CSRF_ORIGIN_REJECTED",
+                    session.get("username", "unknown"),
+                    request.remote_addr or "127.0.0.1",
+                    False,
+                    {"origin": origin, "referer": referer}
+                )
+                return jsonify({
+                    "success": False,
+                    "error": "Forbidden: Untrusted cross-origin request rejected.",
+                    "code": 403
+                }), 403
+
+            csrf_token = request.headers.get("X-CSRF-Token")
+            expected_csrf = session.get("csrf_token")
+            if not validate_csrf_token(csrf_token, expected_csrf):
+                auth_audit.log_event(
+                    "CSRF_VIOLATION",
+                    session.get("username", "unknown"),
+                    request.remote_addr or "127.0.0.1",
+                    False,
+                    {"path": request.path}
+                )
+                return jsonify({
+                    "success": False,
+                    "error": "Forbidden: CSRF verification failed. Missing or invalid X-CSRF-Token header.",
+                    "code": 403
+                }), 403
+        elif auth_method == "local_dev_bypass":
+            # 1. For local dev bypass, ensure any supplied Origin/Referer is strictly loopback
+            origin = request.headers.get("Origin")
+            referer = request.headers.get("Referer")
+            if origin or referer:
+                if not validate_origin(origin, referer):
+                    auth_audit.log_event(
+                        "CSRF_ORIGIN_REJECTED",
+                        session.get("username", "unknown"),
+                        request.remote_addr or "127.0.0.1",
+                        False,
+                        {"origin": origin, "referer": referer, "mode": "LOCAL DEVELOPMENT ACCESS"}
+                    )
+                    return jsonify({
+                        "success": False,
+                        "error": "Forbidden: Untrusted cross-origin request rejected.",
+                        "code": 403
+                    }), 403
+
+            # 2. Strict CSRF token validation: mandatory for all mutating requests under dev bypass
+            csrf_token = request.headers.get("X-CSRF-Token")
+            expected_csrf = session.get("csrf_token")
+            if not validate_csrf_token(csrf_token, expected_csrf):
+                auth_audit.log_event(
+                    "CSRF_VIOLATION",
+                    session.get("username", "unknown"),
+                    request.remote_addr or "127.0.0.1",
+                    False,
+                    {"path": request.path, "mode": "LOCAL DEVELOPMENT ACCESS"}
+                )
+                return jsonify({
+                    "success": False,
+                    "error": "Forbidden: CSRF verification failed. Missing or invalid X-CSRF-Token header.",
+                    "code": 403
+                }), 403
 
     # 8. Elevated Authorization Check for Security Administration Endpoints
     ADMIN_PREFIXES = [
@@ -402,7 +463,12 @@ def enforce_security_and_auth():
                 session.get("username", "unknown"),
                 request.remote_addr or "127.0.0.1",
                 False,
-                {"path": request.path}
+                {
+                    "path": request.path,
+                    "mode": "LOCAL DEVELOPMENT ACCESS" if session.get("is_dev_bypass") else "NORMAL",
+                    "required_role": "ADMIN",
+                    "user_role": session.get("role")
+                }
             )
             return jsonify({
                 "success": False,
@@ -430,21 +496,53 @@ def auth_status():
             "success": True,
             "configured": configured,
             "authenticated": True,
+            "dev_bypass": False,
             "user": {
                 "username": session.get("username"),
                 "role": session.get("role")
             },
             "csrf_token": session.get("csrf_token")
         }), 200
-    else:
+
+    # Check for controlled local development authentication bypass
+    is_bypass, reason, dev_principal = evaluate_dev_bypass(request, NEXUS_HOST)
+    if is_bypass:
+        auth_audit.log_event(
+            "LOCAL_DEV_AUTH_BYPASS_STATUS",
+            dev_principal["username"],
+            request.remote_addr or "127.0.0.1",
+            True,
+            {"mode": "LOCAL DEVELOPMENT ACCESS", "path": request.path}
+        )
         return jsonify({
             "success": True,
             "configured": configured,
-            "authenticated": False,
-            "bootstrap_pending": not configured,
-            "user": None,
-            "csrf_token": None
+            "authenticated": True,
+            "dev_bypass": True,
+            "user": {
+                "username": dev_principal["username"],
+                "role": dev_principal["role"]
+            },
+            "csrf_token": dev_principal["csrf_token"]
         }), 200
+    elif reason and is_local_dev_auth_bypass_configured():
+        auth_audit.log_event(
+            "LOCAL_DEV_AUTH_BYPASS_REJECTED",
+            "anonymous",
+            request.remote_addr or "127.0.0.1",
+            False,
+            {"reason": reason, "path": request.path}
+        )
+
+    return jsonify({
+        "success": True,
+        "configured": configured,
+        "authenticated": False,
+        "bootstrap_pending": not configured,
+        "dev_bypass": False,
+        "user": None,
+        "csrf_token": None
+    }), 200
 
 
 @app.route('/api/auth/setup', methods=['POST'])
@@ -901,13 +999,13 @@ def check_companion_auth():
 
 
 @app.route(
-
     '/',
-
     methods=['GET']
-
 )
-
+@app.route(
+    '/login',
+    methods=['GET']
+)
 def index():
 
 
@@ -8984,6 +9082,27 @@ if __name__ == '__main__':
         execute_preflight_checks(NEXUS_HOST, PORT)
     except Exception as e:
         print(f"[NEXUS Startup Preflight] Note: {e}")
+
+    if is_local_dev_auth_bypass_configured():
+        is_bypass, reason, _ = evaluate_dev_bypass(None, NEXUS_HOST)
+        if is_bypass:
+            print("[NEXUS Security] LOCAL DEVELOPMENT AUTHENTICATION BYPASS: ACTIVE (127.0.0.1 loopback only)")
+            auth_audit.log_event(
+                "LOCAL_DEV_AUTH_BYPASS_STARTUP",
+                "system",
+                "127.0.0.1",
+                True,
+                {"status": "active", "mode": "LOCAL DEVELOPMENT ACCESS", "bind_host": NEXUS_HOST, "port": PORT}
+            )
+        else:
+            print(f"[NEXUS Security WARNING] LOCAL DEV AUTH BYPASS REJECTED ON STARTUP: {reason}")
+            auth_audit.log_event(
+                "LOCAL_DEV_AUTH_BYPASS_STARTUP_REJECTED",
+                "system",
+                "127.0.0.1",
+                False,
+                {"reason": reason, "bind_host": NEXUS_HOST, "port": PORT}
+            )
 
     print(f"[NEXUS Python Server] Starting Flask server on http://{NEXUS_HOST}:{PORT}")
     app.run(

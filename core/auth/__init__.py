@@ -17,6 +17,14 @@ from .csrf_validator import (
 )
 from .rate_limiter import RateLimiter
 from .auth_audit import AuthAuditLogger
+from .dev_bypass import (
+    is_local_dev_auth_bypass_configured,
+    evaluate_dev_bypass,
+    DEV_PRINCIPAL,
+    get_dev_csrf_token,
+    reset_dev_csrf_token,
+    get_dev_principal,
+)
 from .decorators import (
     require_auth,
     require_admin,
@@ -52,4 +60,10 @@ __all__ = [
     "validate_csrf_token",
     "validate_origin",
     "validate_host_header",
+    "is_local_dev_auth_bypass_configured",
+    "evaluate_dev_bypass",
+    "DEV_PRINCIPAL",
+    "get_dev_csrf_token",
+    "reset_dev_csrf_token",
+    "get_dev_principal",
 ]
