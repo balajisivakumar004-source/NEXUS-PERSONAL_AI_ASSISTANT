@@ -266,7 +266,7 @@ class IntentRecognizer:
         if is_weather:
             loc_match = re.search(r'\b(?:in|at|for|near)\s+([a-zA-Z\s]+?)(?:\s+(?:today|now|tomorrow|city|area|town))?$', norm_message.strip(), re.I)
             weather_loc = loc_match.group(1).strip() if loc_match else None
-            ignore_locs = {'me', 'here', 'my location', 'current location', 'us', 'my area', 'town', 'my city', 'my place', 'nearby', 'near me', 'this location', 'our location', 'our area'}
+            ignore_locs = {'me', 'here', 'my location', 'current location', 'us', 'my area', 'town', 'my city', 'my place', 'nearby', 'near me', 'by', 'near by', 'close by', 'around here', 'around us', 'this location', 'our location', 'our area'}
             if weather_loc and weather_loc.lower() in ignore_locs:
                 weather_loc = None
             return {
@@ -320,7 +320,7 @@ class IntentRecognizer:
             loc_match = re.search(r'\b(?:in|at|for|near)\s+([a-zA-Z\s]+?)(?:\s+(?:today|now|news|city|area|town))?$', norm_message.strip(), re.I)
             if loc_match:
                 candidate_loc = loc_match.group(1).strip()
-                ignore_locs = {'me', 'here', 'my location', 'current location', 'us', 'my area', 'town', 'my city', 'my place', 'nearby', 'near me', 'today', 'news'}
+                ignore_locs = {'me', 'here', 'my location', 'current location', 'us', 'my area', 'town', 'my city', 'my place', 'nearby', 'near me', 'today', 'news', 'by', 'near by', 'close by', 'around here', 'around us'}
                 if candidate_loc.lower() not in ignore_locs and len(candidate_loc) > 2:
                     loc_name = candidate_loc
 
@@ -338,19 +338,28 @@ class IntentRecognizer:
 
         # Maps & Places Intent Detection (MUST run before live web search / LLM)
         near_phrases = [
-            "near me", "nearby", "around me", "around here", "close to me", "close by",
-            "places near me", "restaurants near me", "coffee shops near me", "hotels near me",
-            "hospitals near me", "shops near me", "find something near me", "what's near me",
-            "what is near me", "nearby places", "closest", "nearest", "directions to", "route to",
-            "how far is the nearest", "where is the nearest", "where is the closest", "find places",
-            "find a place", "places nearby", "find cafes near me", "find coffee shop near me",
-            "find coffee shops near me", "find temples near me", "find hospitals near me",
-            "find supermarkets near me", "find pharmacies near me", "what hospitals are near me",
-            "show restaurants nearby", "restaurants around me", "shops close to me"
+            "near me", "nearby", "near by", "around me", "around here", "close to me", "close by",
+            "places near me", "places nearby", "places near by", "restaurants near me", "restaurants nearby", "restaurants near by",
+            "coffee shops near me", "hotels near me", "hospitals near me", "hospitals nearby", "hospitals near by",
+            "shops near me", "shops nearby", "shops near by", "find something near me", "find something near by",
+            "what's near me", "what's near by", "what is near me", "what is near by", "nearby places", "closest", "nearest",
+            "directions to", "route to", "how far is the nearest", "where is the nearest", "where is the closest",
+            "find places", "find a place", "find cafes near me", "find cafes nearby", "find cafes near by", "find cafe near me",
+            "find cafe nearby", "find cafe near by", "find coffee shop near me", "find coffee shops near me", "find temples near me",
+            "find hospitals near me", "find hospitals nearby", "find hospitals near by", "find hospital near me", "find hospital nearby", "find hospital near by",
+            "find supermarkets near me", "find supermarkets nearby", "find supermarkets near by", "find supermarket near me", "find supermarket nearby", "find supermarket near by",
+            "find pharmacies near me", "what hospitals are near me", "show restaurants nearby", "restaurants around me", "shops close to me"
         ]
         
-        is_near_me_trigger = any(kw in lower for kw in ["near me", "nearby", "around me", "around here", "close to me", "close by", "closest", "nearest", "places nearby", "find places", "find a place", "close to us", "around us"])
+        is_near_me_trigger = any(kw in lower for kw in ["near me", "nearby", "near by", "around me", "around here", "close to me", "close by", "closest", "nearest", "places nearby", "places near by", "find places", "find a place", "close to us", "around us"])
         is_question_near = bool(re.search(r'\b(what|where|show|find|locate|search|list)\b.*\b(near|close|around|nearby|closest|nearest)\b', lower))
+        is_proximity_request = is_near_me_trigger or is_question_near or any(kw in lower for kw in near_phrases)
+
+        # Detect explicit research, comparison, policy, regulations, or nationwide web-search intent
+        is_research_intent = bool(re.search(
+            r'\b(?:search\s+the\s+web|search\s+web|google|browse|look\s+up\s+online|find\s+online|find\s+(?:information|info)\s+(?:about|on)|research(?:\s+into|\s+the|\s+about)?|compare|comparison|regulations?|policy|policies|guidelines?|laws?|rules?|reforms?|statistics|history\s+of|overview\s+of|article\s+about|what\s+are\s+the\s+best|which\s+are\s+the\s+best|top\s+\d+|best\s+[a-z\s]+\s+in)\b',
+            lower
+        )) or bool(re.search(r'^(?:what|which|how|why)\b.*\b(best|latest|top\s+\d+|regulations?|policy|guidelines?)\b', lower))
 
         category_mappings = [
             (r'\b(coffee\s*shops?|filter\s*coffee|cafes?|cafeterias?)\b', 'cafe'),
@@ -376,10 +385,8 @@ class IntentRecognizer:
                 break
         
         is_map_request = (workspace == "maps") or \
-                         is_near_me_trigger or \
-                         is_question_near or \
-                         any(kw in lower for kw in near_phrases) or \
-                         (matched_category is not None and (any(loc_word in lower for loc_word in [" in ", " at ", " near ", " near me"]) or lower.startswith("find ") or lower.startswith("show ") or lower.startswith("where ")))
+                         is_proximity_request or \
+                         (matched_category is not None and not is_research_intent and (any(loc_word in lower for loc_word in [" in ", " at ", " near ", " near me", " near by"]) or lower.startswith("find ") or lower.startswith("show ") or lower.startswith("where ") or lower.startswith("locate ")))
         
         if is_map_request:
             is_nearest = any(w in lower for w in ["nearest", "closest", "how far is the nearest", "where is the nearest", "where is the closest"])
@@ -388,37 +395,47 @@ class IntentRecognizer:
             # Extract normalized category
             cat = matched_category or "place"
             if not matched_category:
-                find_match = re.search(r'(?:find|search|where is|locate|show|list)\s+([a-zA-Z\s]+?)\s+(?:near\s+me|nearby|around\s+me|close\s+to\s+me|around\s+here)', lower)
+                find_match = re.search(r'(?:find|search|where is|locate|show|list)\s+([a-zA-Z\s]+?)\s+(?:near\s+me|nearby|near\s+by|around\s+me|close\s+to\s+me|around\s+here|close\s+by)', lower)
                 if find_match:
                     cat = find_match.group(1).strip()
                 else:
-                    near_match = re.search(r'([a-zA-Z\s]+?)\s+(?:near\s+me|nearby|around\s+me|close\s+to\s+me)', lower)
+                    near_match = re.search(r'([a-zA-Z\s]+?)\s+(?:near\s+me|nearby|near\s+by|around\s+me|close\s+to\s+me|close\s+by)', lower)
                     if near_match:
                         cat = near_match.group(1).strip()
 
             # Extract explicit location name (e.g. "in Coimbatore", "in Chennai", "in Salem", "near Attur")
             loc_name = None
-            ignore_locs = {'me', 'here', 'my location', 'current location', 'us', 'my area', 'town', 'neighborhood', 'my place', 'my city', 'nearby', 'near me'}
+            ignore_locs = {
+                'me', 'here', 'my location', 'current location', 'us', 'my area', 
+                'town', 'neighborhood', 'my place', 'my city', 'nearby', 'near me',
+                'by', 'near by', 'close by', 'around here', 'around us', 'around',
+                'close', 'this location', 'our location', 'our area'
+            }
             
-            in_match = re.search(r'\bin\s+([a-zA-Z\s]+?)(?:\s+(?:near\s+me|nearby|city|area|town))?$', norm_message.strip(), re.I)
+            in_match = re.search(r'\bin\s+([a-zA-Z\s]+?)(?:\s+(?:near\s+me|nearby|near\s+by|city|area|town))?$', norm_message.strip(), re.I)
             if in_match:
                 extracted = in_match.group(1).strip()
                 if extracted.lower() not in ignore_locs and len(extracted) > 1:
                     loc_name = extracted
 
             if not loc_name:
-                at_match = re.search(r'\b(?:at|around)\s+([a-zA-Z\s]+?)(?:\s+(?:near\s+me|nearby|city|area|town))?$', norm_message.strip(), re.I)
+                at_match = re.search(r'\b(?:at|around)\s+([a-zA-Z\s]+?)(?:\s+(?:near\s+me|nearby|near\s+by|city|area|town))?$', norm_message.strip(), re.I)
                 if at_match:
                     extracted = at_match.group(1).strip()
                     if extracted.lower() not in ignore_locs and len(extracted) > 1:
                         loc_name = extracted
 
             if not loc_name:
-                near_match = re.search(r'\bnear\s+([a-zA-Z\s]+?)(?:\s+(?:city|area|town))?$', norm_message.strip(), re.I)
-                if near_match:
-                    extracted = near_match.group(1).strip()
-                    if extracted.lower() not in ignore_locs and len(extracted) > 1:
-                        loc_name = extracted
+                # Proximity phrase check: ensure adverbials like "near by" or "close by" are never treated as locations
+                if not re.search(r'\b(?:near\s+by|close\s+by|around\s+here|around\s+us)\s*$', norm_message.strip(), re.I):
+                    near_match = re.search(r'\bnear\s+([a-zA-Z\s]+?)(?:\s+(?:city|area|town))?$', norm_message.strip(), re.I)
+                    if near_match:
+                        extracted = near_match.group(1).strip()
+                        if extracted.lower() not in ignore_locs and len(extracted) > 1:
+                            loc_name = extracted
+
+            if loc_name and loc_name.lower() in ignore_locs:
+                loc_name = None
 
             clean_query = cat
             return {
@@ -453,10 +470,13 @@ class IntentRecognizer:
             }
 
         search_triggers = [
-            r'^(?:search(?:\s+the\s+web)?\s+for|google|look\s+up|find\s+(?:information|info)\s+(?:about|on)|web\s+search)\s+(.*)',
-            r'^(?:what\s+is\s+the\s+(?:latest|current)\s+(?:news|price|weather|score|update)|latest\s+news(?:\s+about|\s+on)?)\s*(.*)',
+            r'^(?:search(?:\s+the\s+web)?(?:\s+for|\s+about)?|google|look\s+up|find\s+(?:information|info)\s+(?:about|on)|web\s+search)\s+(.*)',
+            r'^(?:what\s+(?:is|are)\s+the\s+(?:latest|current|best)\s+(?:news|price|weather|score|update|regulations?|policy|policies|hospitals?|cafes?|places?)|latest\s+(?:news|hospital|healthcare|policy)?(?:\s+about|\s+on|\s+regulations?|\s+changes?)?)\s*(.*)',
             r'^(?:find\s+out\s+about|check\s+online\s+for)\s+(.*)',
-            r'^(?:research(?:\s+into)?|find\s+current\s+sources\s+(?:about|on))\s+(.*)'
+            r'^(?:research(?:\s+into|\s+the|\s+about)?|find\s+current\s+sources\s+(?:about|on))\s+(.*)',
+            r'^(?:compare(?:\s+the)?|comparison\s+of)\s+(.*)',
+            r'^(?:what\s+are\s+the\s+best|which\s+are\s+the\s+best)\s+(.*)',
+            r'.*\b(?:hospital\s+regulations?|healthcare\s+policy|policy\s+changes?)\b.*'
         ]
         for pattern in search_triggers:
             s_match = re.search(pattern, message, re.I)

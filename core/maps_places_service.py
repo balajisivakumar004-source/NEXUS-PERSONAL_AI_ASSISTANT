@@ -42,6 +42,12 @@ CATEGORY_SEARCH_SYNONYMS = {
     "place": ["tourist attraction", "point of interest", "places to visit", "park", "temple"]
 }
 
+INVALID_EXPLICIT_LOCATIONS = {
+    "by", "near by", "nearby", "me", "near me", "here", "us", "around us",
+    "close by", "around here", "around", "close", "my area", "town",
+    "neighborhood", "my place", "my city", "this location", "our location", "our area"
+}
+
 class MapsPlacesService:
     def __init__(self):
         self.headers = {
@@ -67,7 +73,7 @@ class MapsPlacesService:
     def geocode_city_or_address(self, query: str) -> Optional[Dict[str, Any]]:
         """Geocode a city or address name to latitude and longitude using Google, Serper, or Nominatim."""
         clean_query = query.strip()
-        if not clean_query:
+        if not clean_query or clean_query.lower() in INVALID_EXPLICIT_LOCATIONS:
             return None
 
         cache_key = clean_query.lower()
@@ -99,16 +105,27 @@ class MapsPlacesService:
         # 2. Nominatim OpenStreetMap Geocoding
         try:
             import requests
-            url = f"https://nominatim.openstreetmap.org/search?q={urllib.parse.quote(clean_query)}&format=json&limit=1&addressdetails=1"
+            url = f"https://nominatim.openstreetmap.org/search?q={urllib.parse.quote(clean_query)}&format=json&limit=1&addressdetails=1&viewbox=68.1,35.5,97.4,6.5&bounded=0"
             res = requests.get(url, headers=self.headers, timeout=2.0)
             if res.status_code == 200:
                 data = res.json()
                 if data and len(data) > 0:
                     first = data[0]
+                    addresstype = str(first.get('addresstype', '')).lower()
+                    osm_type = str(first.get('type', '')).lower()
+                    osm_class = str(first.get('class', '')).lower()
+                    is_country = (
+                        addresstype == 'country'
+                        or osm_type == 'country'
+                        or (osm_class == 'boundary' and addresstype == 'country')
+                        or (len(clean_query) == 2 and addresstype == 'country')
+                    )
                     res_obj = {
                         "lat": float(first['lat']),
                         "lon": float(first['lon']),
-                        "display_name": first.get('display_name', clean_query)
+                        "display_name": first.get('display_name', clean_query),
+                        "addresstype": addresstype,
+                        "is_country": is_country
                     }
                     self._geocode_cache[cache_key] = res_obj
                     return res_obj
@@ -575,20 +592,40 @@ class MapsPlacesService:
 
         # 1. If explicit location name is provided (e.g., "in Chennai", "in Salem", "near Attur")
         if location_name and location_name.strip():
-            is_explicit_city = True
-            geo = self.geocode_city_or_address(location_name)
-            if geo:
-                center_lat = geo['lat']
-                center_lon = geo['lon']
-                resolved_city = geo['display_name'].split(',')[0].strip()
-                resolved_state = location_name
+            clean_loc = location_name.strip()
+            if clean_loc.lower() in INVALID_EXPLICIT_LOCATIONS:
+                # Conversational stopword candidate (e.g. "by", "near by", "me") - not a real explicit city
+                is_explicit_city = False
+                location_name = None
             else:
-                return {
-                    "success": False,
-                    "error": f"Could not find coordinates for location '{location_name}'. Please verify the city or area name.",
-                    "places": [],
-                    "reply": f"I couldn't locate '{location_name}'. Please check the city or locality name."
-                }
+                geo = self.geocode_city_or_address(clean_loc)
+                # Ensure geocoded location is valid and not a whole country for a local establishment search
+                if geo and geo.get("is_country", False):
+                    # Explicit country was requested for a local establishment search (e.g. "find cafe in India")
+                    # Do not silently fall back to user device coordinates. Ask for a specific city/locality.
+                    return {
+                        "success": False,
+                        "error": f"'{clean_loc}' is a country. Local places search requires a specific city or area name.",
+                        "places": [],
+                        "reply": f"'{clean_loc}' is a country. Please specify a specific city, town, or locality (e.g. 'Mumbai' or 'Chennai') to find places."
+                    }
+                elif geo and not geo.get("is_country", False):
+                    is_explicit_city = True
+                    center_lat = geo['lat']
+                    center_lon = geo['lon']
+                    resolved_city = geo['display_name'].split(',')[0].strip()
+                    resolved_state = location_name
+                elif center_lat is not None and center_lon is not None:
+                    # Valid device coordinates already exist, but explicit candidate was not a valid geocodable city
+                    is_explicit_city = False
+                    location_name = None
+                else:
+                    return {
+                        "success": False,
+                        "error": f"Could not find coordinates for location '{clean_loc}'. Please verify the city or area name.",
+                        "places": [],
+                        "reply": f"I couldn't locate '{clean_loc}'. Please check the city or locality name, or enable location access."
+                    }
 
         # 2. If no explicit location and no device coordinates provided
         if center_lat is None or center_lon is None:

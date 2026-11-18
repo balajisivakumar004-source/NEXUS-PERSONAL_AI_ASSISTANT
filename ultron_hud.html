@@ -8320,7 +8320,29 @@ table {
 
             const lower = query.toLowerCase().trim();
 
-            if (typeof isLocationDependentQuery === 'function' && isLocationDependentQuery(lower)) return true;
+            // 1. Proximity queries ALWAYS route to maps_places (not web search), even if they contain words like "search", "latest", or "compare"
+            const isProximity = /\b(near\s+me|nearby|near\s+by|around\s+me|around\s+here|close\s+to\s+me|close\s+by|closest|nearest)\b/i.test(lower);
+            if (isProximity) {
+                if (/\b(weather|forecast|temperature|rain|climate)\b/i.test(lower)) return true;
+                return false;
+            }
+
+            // 2. Explicit research, comparison, policy, regulations, or nationwide web-search intent MUST take precedence
+            const isExplicitResearchOrWebSearch = /\b(search\s+the\s+web|search\s+web|google|browse|look\s+up\s+online|find\s+online|find\s+(?:information|info)\s+(?:about|on)|research|compare|comparison|regulations?|policy|policies|guidelines?|laws?|rules?|reforms?|changes?|statistics|what\s+are\s+the\s+best|which\s+are\s+the\s+best|top\s+\d+|who\s+is|who\s+was|who\s+are|latest\s+news|news\s+on|news\s+about|stock\s+price|score\s+of|live\s+score|what\s+happened|current\s+time)\b/i.test(lower) || /^(?:what|which|how|why)\b.*\b(best|latest|top\s+\d+|regulations?|policy|guidelines?)\b/i.test(lower);
+            if (isExplicitResearchOrWebSearch) {
+                return true;
+            }
+
+            // 3. Local establishment queries without research intent (e.g. "find cafe in Chennai", "hospitals in Salem") route to maps_places
+            const isMapCategory = /\b(cafes?|coffee\s*shops?|restaurants?|hospitals?|supermarkets?|pharmacies?|hotels?|atms?|banks?|shops?|petrol\s*pumps?|malls?)\b/i.test(lower);
+            if (isMapCategory && (lower.includes(' in ') || lower.startsWith('find ') || lower.startsWith('show ') || lower.startsWith('where ') || lower.startsWith('locate '))) {
+                return false;
+            }
+
+            if (typeof isLocationDependentQuery === 'function' && isLocationDependentQuery(lower)) {
+                if (/\b(weather|forecast|temperature|rain|climate)\b/i.test(lower)) return true;
+                return false;
+            }
 
             const searchStarters = [
 
@@ -8330,7 +8352,7 @@ table {
 
                 'temperature in', 'forecast', 'stock price', 'score of', 'live score',
 
-                'what happened in', 'current time in', 'who won', 'find places', 'places near'
+                'what happened in', 'current time in', 'who won'
 
             ];
 
@@ -12090,9 +12112,9 @@ table {
 
                 const locCandidate = explicitLocMatch[1].trim();
 
-                const nonExplicit = ['me', 'here', 'my location', 'current location', 'us', 'my area', 'town', 'neighborhood', 'my place', 'my city', 'nearby', 'near me', 'this location', 'our location'];
+                const nonExplicit = ['me', 'here', 'my location', 'current location', 'us', 'my area', 'town', 'neighborhood', 'my place', 'my city', 'nearby', 'near me', 'near by', 'close by', 'by', 'this location', 'our location'];
 
-                if (!nonExplicit.includes(locCandidate) && locCandidate.length > 2 && !locCandidate.includes('near me') && !locCandidate.includes('nearby') && !locCandidate.includes('my location')) {
+                if (!nonExplicit.includes(locCandidate) && locCandidate.length > 2 && !locCandidate.includes('near me') && !locCandidate.includes('nearby') && !locCandidate.includes('near by') && !locCandidate.includes('my location')) {
 
                     // Explicit named external location provided
 
@@ -12106,17 +12128,21 @@ table {
 
             const locationPhrases = [
 
-                "near me", "nearby", "around me", "around here", "close to me", "close by",
+                "near me", "nearby", "near by", "around me", "around here", "close to me", "close by",
 
-                "places near me", "restaurants near me", "coffee shops near me", "hotels near me",
+                "places near me", "places nearby", "places near by", "restaurants near me", "restaurants nearby", "restaurants near by", "coffee shops near me", "hotels near me",
 
-                "hospitals near me", "temples near me", "supermarkets near me", "pharmacies near me",
+                "hospitals near me", "hospitals nearby", "hospitals near by", "temples near me", "supermarkets near me", "supermarkets nearby", "supermarkets near by", "pharmacies near me",
 
-                "shops near me", "find something near me", "what's near me", "what is near me",
+                "shops near me", "shops nearby", "shops near by", "find something near me", "find something near by", "what's near me", "what's near by", "what is near me", "what is near by",
 
-                "nearby places", "closest", "nearest", "find places", "find a place",
+                "nearby places", "places near by", "closest", "nearest", "find places", "find a place",
 
-                "places nearby", "find cafe near me", "find cafes near me", "find coffee shop near me",
+                "places nearby", "find cafe near me", "find cafes near me", "find cafe nearby", "find cafes nearby", "find cafe near by", "find cafes near by", "find coffee shop near me",
+
+                "find hospital near me", "find hospitals near me", "find hospital nearby", "find hospitals nearby", "find hospital near by", "find hospitals near by",
+
+                "find supermarket near me", "find supermarkets near me", "find supermarket nearby", "find supermarkets nearby", "find supermarket near by", "find supermarkets near by",
 
                 "directions to", "route to", "how far is the nearest", "where is the nearest", "where is the closest",
 
@@ -12128,7 +12154,7 @@ table {
 
 
 
-            return locationPhrases.some(phrase => lower.includes(phrase)) || /^(?:in\s+)?my\s+location$/i.test(lower);
+            return locationPhrases.some(phrase => lower.includes(phrase)) || /^(?:in\s+)?my\s+location$/i.test(lower) || /\b(near\s+me|nearby|near\s+by|around\s+me|around\s+here|close\s+to\s+me|close\s+by|closest|nearest)\b/i.test(lower);
 
         }
 
@@ -12221,8 +12247,10 @@ table {
             if (homeInput) homeInput.value = '';
             if (chatInput) chatInput.value = '';
 
-            const isSearch = isExplicitSearch || isWebSearchIntent(cleanText);
-            setNexusOrbState(isSearch ? 'SEARCHING' : 'THINKING', opId);
+            const isNearbyQuery = isLocationDependentQuery(cleanText) && !attached;
+            const isWeatherQuery = /\b(weather|forecast|temperature|rain|climate)\b/i.test(cleanText) || /^(?:in\s+)?my\s+location$/i.test(cleanText.trim());
+            const isSearch = isExplicitSearch || (isWebSearchIntent(cleanText) && !isNearbyQuery);
+            setNexusOrbState(isSearch ? 'SEARCHING' : (isNearbyQuery ? 'THINKING' : 'THINKING'), opId);
 
             const tempAssistantId = `msg-assistant-${requestId}`;
             const msgBox = document.getElementById('chat-messages');
@@ -12230,14 +12258,11 @@ table {
             tempEl.id = `temp-loading-${requestId}`;
             tempEl.className = 'nexus-temp-loading-indicator';
             tempEl.style.cssText = "align-self: flex-start; max-width: 80%; background: rgba(0, 242, 254, 0.1); border: 1px solid rgba(0, 242, 254, 0.25); border-radius: 12px; padding: 12px 16px; color: #94a3b8; font-size: 0.9rem;";
-            tempEl.innerHTML = `<strong style="color: #00F2FE; display: block; margin-bottom: 4px; font-family: 'Orbitron', sans-serif; font-size: 0.78rem;">NEXUS</strong><div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;"><div style="display: flex; align-items: center; gap: 8px;"><i class="fa-solid fa-circle-notch fa-spin" style="color: #00F2FE;"></i> <span>${isSearch ? 'Searching web & synthesizing...' : 'Thinking...'}</span></div><button type="button" onclick="stopActiveChatRequest(false)" style="background: rgba(255, 75, 75, 0.15); border: 1px solid rgba(255, 75, 75, 0.4); color: #ff6b6b; padding: 2px 8px; border-radius: 4px; font-size: 0.72rem; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;"><i class="fa-solid fa-stop"></i> Stop</button></div>`;
+            tempEl.innerHTML = `<strong style="color: #00F2FE; display: block; margin-bottom: 4px; font-family: 'Orbitron', sans-serif; font-size: 0.78rem;">NEXUS</strong><div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;"><div style="display: flex; align-items: center; gap: 8px;"><i class="fa-solid fa-circle-notch fa-spin" style="color: #00F2FE;"></i> <span>${isNearbyQuery ? 'Finding nearby places...' : (isSearch ? 'Searching web & synthesizing...' : 'Thinking...')}</span></div><button type="button" onclick="stopActiveChatRequest(false)" style="background: rgba(255, 75, 75, 0.15); border: 1px solid rgba(255, 75, 75, 0.4); color: #ff6b6b; padding: 2px 8px; border-radius: 4px; font-size: 0.72rem; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;"><i class="fa-solid fa-stop"></i> Stop</button></div>`;
             if (msgBox) {
                 msgBox.appendChild(tempEl);
                 msgBox.scrollTop = msgBox.scrollHeight;
             }
-
-            const isNearbyQuery = isLocationDependentQuery(cleanText) && !attached;
-            const isWeatherQuery = /\b(weather|forecast|temperature|rain|climate)\b/i.test(cleanText) || /^(?:in\s+)?my\s+location$/i.test(cleanText.trim());
 
             // Obtain coordinates if query is location-dependent
             let userCoords = null;
@@ -12253,7 +12278,7 @@ table {
                 }
 
                 if (!userCoords) {
-                    const isStrictLocationQuery = isWeatherQuery || /\b(near me|nearby|around me|around here|closest|nearest|here|my location)\b/i.test(cleanText);
+                    const isStrictLocationQuery = isWeatherQuery || /\b(near\s+me|nearby|near\s+by|around\s+me|around\s+here|close\s+to\s+me|close\s+by|closest|nearest|here|my\s+location)\b/i.test(cleanText);
                     if (isStrictLocationQuery) {
                         if (window._latestActiveRequestId !== requestId) return;
                         if (tempEl && tempEl.parentNode) tempEl.remove();
