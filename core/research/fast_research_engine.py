@@ -31,7 +31,8 @@ class FastResearchEngine:
         conversation_history: Optional[List[Dict[str, str]]] = None,
         max_sources: int = 4,
         bypass_cache: bool = False,
-        request_id: Optional[str] = None
+        request_id: Optional[str] = None,
+        on_progress: Optional[Callable[[str], None]] = None
     ) -> Dict[str, Any]:
         """
         Executes fast multi-source search pipeline with high-resolution monotonic profiling:
@@ -77,7 +78,7 @@ class FastResearchEngine:
         # 3. Web Search Execution via Search Provider Router
         t0 = time.perf_counter()
         raw_results = []
-        single_res = self.provider_manager.search_web(optimized_query, max_results=max_sources, bypass_cache=bypass_cache, request_id=request_id) if hasattr(self.provider_manager, "search_web") else self.provider_manager.tavily.search_web(optimized_query, max_results=max_sources)
+        single_res = self.provider_manager.search_web(optimized_query, max_results=max_sources, bypass_cache=bypass_cache, request_id=request_id, on_progress=on_progress) if hasattr(self.provider_manager, "search_web") else self.provider_manager.tavily.search_web(optimized_query, max_results=max_sources)
         if single_res.get("success") and single_res.get("results"):
             raw_results.extend(single_res["results"])
 
@@ -132,7 +133,7 @@ class FastResearchEngine:
             clean_q = user_question.strip('? ')
             refine_query = f"current {clean_q}"
 
-            refine_res = self.provider_manager.search_web(refine_query, max_results=max_sources, bypass_cache=bypass_cache) if hasattr(self.provider_manager, "search_web") else self.provider_manager.tavily.search_web(refine_query, max_results=max_sources)
+            refine_res = self.provider_manager.search_web(refine_query, max_results=max_sources, bypass_cache=bypass_cache, request_id=request_id, on_progress=on_progress) if hasattr(self.provider_manager, "search_web") else self.provider_manager.tavily.search_web(refine_query, max_results=max_sources)
             if refine_res.get("success") and refine_res.get("results"):
                 refined_sources = SourceQualityScorer.score_and_filter(refine_res["results"], refine_query)
                 if refined_sources:
@@ -265,13 +266,166 @@ class FastResearchEngine:
 
         return "\n".join(lines)
 
+    def _run_synth(
+        self,
+        user_prompt: str,
+        system_instruction: str,
+        on_chunk: Optional[Callable[[str], None]] = None,
+        req_id: Optional[str] = None,
+        timeout: float = 6.5
+    ) -> Dict[str, Any]:
+        """
+        Executes bounded LLM research synthesis following the authoritative Option 4A priority:
+        1. Gemini — primary
+        2. NVIDIA NIM — secondary
+        3. Groq — third
+        4. OpenRouter — fourth
+        5. Ollama — fifth
+        6. Existing deterministic offline response — final fallback
+        """
+        synth_box = [{"provider": "offline", "reply": "", "fallback_used": True, "model": "", "status": "offline"}]
+        t0 = time.perf_counter()
+        active_guard = threading.Event()
+        active_guard.set()
+        box_lock = threading.Lock()
+
+        # Thread-safe callback lifecycle guard: suppresses late chunks after caller returns/times out.
+        # Limitation Note: The callback lifecycle guard is strictly non-blocking to prevent the caller
+        # from hanging on user-supplied callback execution. A callback invocation that evaluates
+        # active_guard.is_set() immediately before timeout cleanup may still complete its chunk delivery
+        # after the caller returns. In-flight HTTP requests are not forcibly terminated.
+        guarded_on_chunk = None
+        if on_chunk:
+            def _guarded_cb(chunk: str):
+                if active_guard.is_set():
+                    try:
+                        on_chunk(chunk)
+                    except Exception:
+                        pass
+            guarded_on_chunk = _guarded_cb
+
+        def _worker():
+            def _has_budget(margin: float = 0.2) -> bool:
+                if not active_guard.is_set():
+                    return False
+                return (time.perf_counter() - t0) < (timeout - margin)
+
+            def _commit_success(prov_name: str, prov_obj: Any, reply: str, fallback_used: bool) -> bool:
+                with box_lock:
+                    if active_guard.is_set():
+                        synth_box[0] = {
+                            "provider": prov_name,
+                            "model": prov_obj.get_model(),
+                            "reply": reply,
+                            "status": "success",
+                            "fallback_used": fallback_used
+                        }
+                        return True
+                return False
+
+            # 1. Try Gemini directly (Primary under Option 4A)
+            if self.provider_manager.gemini.is_available() and _has_budget():
+                try:
+                    g_res = self.provider_manager.gemini.generate(
+                        prompt=user_prompt,
+                        system_instruction=system_instruction,
+                        max_tokens=350,
+                        temperature=0.2,
+                        on_chunk=guarded_on_chunk
+                    )
+                    if g_res and not g_res.startswith("Google Gemini API error:") and "error" not in g_res.lower()[:30]:
+                        if _commit_success("gemini", self.provider_manager.gemini, g_res, fallback_used=False):
+                            return
+                except Exception:
+                    pass
+
+            # 2. Try NVIDIA NIM directly (Secondary Fallback under Option 4A)
+            if self.provider_manager.nvidia.is_available() and _has_budget():
+                try:
+                    remaining = max(0.5, timeout - (time.perf_counter() - t0))
+                    n_res = self.provider_manager.nvidia.generate(
+                        prompt=user_prompt,
+                        system_instruction=system_instruction,
+                        max_tokens=350,
+                        temperature=0.2,
+                        on_chunk=guarded_on_chunk,
+                        timeout=min(remaining, 3.5)
+                    )
+                    if n_res and not n_res.startswith("NVIDIA API error:") and "error" not in n_res.lower()[:30]:
+                        if _commit_success("nvidia", self.provider_manager.nvidia, n_res, fallback_used=True):
+                            return
+                except Exception:
+                    pass
+
+            # 3. Try Groq directly (Third Tier under Option 4A)
+            if self.provider_manager.groq.is_available() and _has_budget():
+                try:
+                    gr_res = self.provider_manager.groq.generate(
+                        prompt=user_prompt,
+                        system_instruction=system_instruction,
+                        max_tokens=350,
+                        temperature=0.2,
+                        on_chunk=guarded_on_chunk
+                    )
+                    if gr_res and not gr_res.startswith("Groq API error:") and "error" not in gr_res.lower()[:30]:
+                        if _commit_success("groq", self.provider_manager.groq, gr_res, fallback_used=True):
+                            return
+                except Exception:
+                    pass
+
+            # 4. Try OpenRouter directly (Fourth Tier under Option 4A)
+            if self.provider_manager.openrouter.is_available() and _has_budget():
+                try:
+                    or_res = self.provider_manager.openrouter.generate(
+                        prompt=user_prompt,
+                        system_instruction=system_instruction,
+                        max_tokens=350,
+                        temperature=0.2,
+                        on_chunk=guarded_on_chunk
+                    )
+                    if or_res and not or_res.startswith("OpenRouter API error:") and "error" not in or_res.lower()[:30]:
+                        if _commit_success("openrouter", self.provider_manager.openrouter, or_res, fallback_used=True):
+                            return
+                except Exception:
+                    pass
+
+            # 5. Try Ollama directly (Fifth Tier - Local AI Fallback under Option 4A)
+            if self.provider_manager.ollama.is_available() and _has_budget():
+                try:
+                    o_res = self.provider_manager.ollama.generate(
+                        prompt=user_prompt,
+                        system_instruction=system_instruction,
+                        max_tokens=350,
+                        temperature=0.2,
+                        on_chunk=guarded_on_chunk
+                    )
+                    if o_res and not o_res.startswith("Ollama engine error:") and "error" not in o_res.lower()[:30]:
+                        if _commit_success("ollama", self.provider_manager.ollama, o_res, fallback_used=True):
+                            return
+                except Exception:
+                    pass
+
+            # 6. Final fallback remains offline in synth_box[0]
+
+        try:
+            synth_th = threading.Thread(target=_worker, daemon=True)
+            synth_th.start()
+            synth_th.join(timeout=timeout)
+        finally:
+            with box_lock:
+                active_guard.clear()
+                result_snapshot = dict(synth_box[0])
+
+        return result_snapshot
+
     def research_and_synthesize(
         self,
         user_question: str,
         conversation_history: Optional[List[Dict[str, str]]] = None,
         on_chunk: Optional[Callable[[str], None]] = None,
         bypass_cache: bool = False,
-        request_id: Optional[str] = None
+        request_id: Optional[str] = None,
+        on_progress: Optional[Callable[[str], None]] = None
     ) -> Dict[str, Any]:
         """
         Executes end-to-end grounded research and LLM synthesis with single-source-of-truth telemetry.
@@ -299,7 +453,7 @@ class FastResearchEngine:
         set_current_trace(trace)
 
         try:
-            search_pack = self.search_and_verify(user_question, conversation_history, bypass_cache=bypass_cache, request_id=req_id)
+            search_pack = self.search_and_verify(user_question, conversation_history, bypass_cache=bypass_cache, request_id=req_id, on_progress=on_progress)
             
             # Record Search & Verification Timings into Trace
             sb = search_pack.get("latency_breakdown", {})
@@ -487,7 +641,7 @@ class FastResearchEngine:
                 }
             )
 
-            # 2. LLM Synthesis via NVIDIA NIM (with Ollama / Gemini / Deterministic Fallback)
+            # 2. LLM Synthesis via Option 4A (Gemini -> NVIDIA NIM -> Groq -> OpenRouter -> Ollama -> Offline)
             if req_id:
                 try:
                     from core.concurrency.cancellation_registry import cancellation_registry, RequestCanceledException
@@ -497,72 +651,14 @@ class FastResearchEngine:
                     pass
             gemini_start_iso = time.strftime('%Y-%m-%d %H:%M:%S')
             t0 = time.perf_counter()
-            synth_box = [{"provider": "offline", "reply": "", "fallback_used": True}]
-            
-            def _run_synth():
-                # 1. Try NVIDIA NIM directly
-                if self.provider_manager.nvidia.is_available():
-                    try:
-                        n_res = self.provider_manager.nvidia.generate(
-                            prompt=user_prompt,
-                            system_instruction=system_instruction,
-                            max_tokens=350,
-                            temperature=0.2,
-                            on_chunk=on_chunk,
-                            timeout=6.0
-                        )
-                        if n_res and not n_res.startswith("NVIDIA API error:") and not "error" in n_res.lower()[:30]:
-                            synth_box[0] = {
-                                "provider": "nvidia",
-                                "model": self.provider_manager.nvidia.get_model(),
-                                "reply": n_res,
-                                "status": "success",
-                                "fallback_used": False
-                            }
-                            return
-                    except Exception:
-                        pass
 
-                # 2. Try Ollama (Local AI Fallback)
-                if self.provider_manager.ollama.is_available():
-                    try:
-                        o_res = self.provider_manager.ollama.generate(
-                            prompt=user_prompt,
-                            system_instruction=system_instruction,
-                            max_tokens=350,
-                            temperature=0.2,
-                            on_chunk=on_chunk
-                        )
-                        if o_res and not o_res.startswith("Ollama engine error:"):
-                            synth_box[0] = {
-                                "provider": "ollama",
-                                "model": self.provider_manager.ollama.get_model(),
-                                "reply": o_res,
-                                "status": "success",
-                                "fallback_used": True
-                            }
-                            return
-                    except Exception:
-                        pass
-
-                # 3. ModelRouter general fallback (Gemini / Groq / OpenRouter)
-                try:
-                    from core.routing import model_router
-                    synth_box[0] = model_router.execute_with_fallback(
-                        prompt=user_prompt,
-                        system_instruction=system_instruction,
-                        max_tokens=300,
-                        temperature=0.2,
-                        on_chunk=on_chunk,
-                        request_id=req_id
-                    )
-                except Exception:
-                    pass
-
-            synth_th = threading.Thread(target=_run_synth, daemon=True)
-            synth_th.start()
-            synth_th.join(timeout=6.5)
-            router_res = synth_box[0]
+            router_res = self._run_synth(
+                user_prompt=user_prompt,
+                system_instruction=system_instruction,
+                on_chunk=on_chunk,
+                req_id=req_id,
+                timeout=6.5
+            )
 
             llm_ms = round((time.perf_counter() - t0) * 1000, 2)
             gemini_end_iso = time.strftime('%Y-%m-%d %H:%M:%S')
@@ -586,7 +682,7 @@ class FastResearchEngine:
             from core.providers.base import clean_ai_response_text
             t0 = time.perf_counter()
             if not isinstance(llm_reply, str):
-                llm_reply = str(llm_reply) if llm_reply is not None and not str(type(llm_reply)).startswith("<class 'unittest.mock") else ""
+                llm_reply = "" if llm_reply is None else str(llm_reply)
             llm_reply = clean_ai_response_text(llm_reply)
             llm_reply = re.sub(r'\n+(?:###?\s*)?Sources?:?\s*[\s\S]*$', '', llm_reply, flags=re.IGNORECASE).strip()
             

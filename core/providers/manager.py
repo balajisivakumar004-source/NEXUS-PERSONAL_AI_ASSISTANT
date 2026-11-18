@@ -55,12 +55,12 @@ class APIProviderManager:
     def alternate_search(self, value):
         self._alternate_search = value
 
-    def search_web(self, query: str, max_results: int = 6, bypass_cache: bool = False, request_id: Optional[str] = None) -> Dict[str, Any]:
+    def search_web(self, query: str, max_results: int = 6, bypass_cache: bool = False, request_id: Optional[str] = None, on_progress: Optional[Any] = None) -> Dict[str, Any]:
         """
         Executes parallel multi-search across available search engines (Tavily, Serper, Brave, DuckDuckGo)
         with bounded timeouts, deduplication, and ranking.
         """
-        return self.search_router.search(query=query, max_results=max_results, bypass_cache=bypass_cache, request_id=request_id)
+        return self.search_router.search(query=query, max_results=max_results, bypass_cache=bypass_cache, request_id=request_id, on_progress=on_progress)
 
     def _load_env_file(self):
         if os.environ.get("NEXUS_TEST_MODE") == "1" and os.environ.get("NEXUS_ALLOW_LIVE_PROVIDERS") != "1":

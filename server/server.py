@@ -2267,40 +2267,38 @@ def get_news_categories():
 
 
 @app.route(
-
     '/api/research/fast',
-
     methods=['POST']
-
 )
-
 def fast_research():
-
     data = request.json or {}
-
     query = data.get("query") or data.get("message") or ""
-
     history = data.get("history") or []
-
     if not query.strip():
-
         return jsonify({"success": False, "error": "Query cannot be empty"}), 400
 
+    # Extract incoming X-Search-Timeout request header and forward safely to SearchProviderRouter
+    raw_timeout = request.headers.get("X-Search-Timeout")
 
-
+    from core.providers import provider_manager
+    from core.providers.search_router import clamp_search_timeout
     from core.research import fast_research_engine
-
     from core.utils.json_safe import to_json_safe
 
-    result = fast_research_engine.research_and_synthesize(
+    router = getattr(provider_manager, "search_router", None)
+    if router is not None and hasattr(router, "set_request_timeout"):
+        clamped_timeout = clamp_search_timeout(raw_timeout)
+        router.set_request_timeout(clamped_timeout)
 
-        query,
-
-        conversation_history=history
-
-    )
-
-    return jsonify(to_json_safe(result))
+    try:
+        result = fast_research_engine.research_and_synthesize(
+            query,
+            conversation_history=history
+        )
+        return jsonify(to_json_safe(result))
+    finally:
+        if router is not None and hasattr(router, "clear_request_timeout"):
+            router.clear_request_timeout()
 
 
 

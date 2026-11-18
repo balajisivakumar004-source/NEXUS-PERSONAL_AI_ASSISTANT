@@ -20,9 +20,10 @@ from core.providers import provider_manager
 
 class TestAuthoritativeAlternateSearch(unittest.TestCase):
     def setUp(self):
+        os.environ["ENABLE_COMMERCIAL_SEARCH"] = "true"
         self.tavily = TavilyProvider(api_key='tvly-mock-test-key-12345678')
         self.alt_search = AlternateSearchProvider(provider_type='duckduckgo')
-        self.router = SearchProviderRouter(primary_provider=self.tavily, alternate_provider=self.alt_search)
+        self.router = SearchProviderRouter(primary_provider=self.tavily, alternate_provider=self.alt_search, enable_commercial_search=True)
         self.gemini = GeminiProvider(api_key='mock-gemini-key-12345678')
         provider_manager.tavily = self.tavily
         provider_manager.alternate_search = self.alt_search
@@ -37,6 +38,7 @@ class TestAuthoritativeAlternateSearch(unittest.TestCase):
     def tearDown(self):
         self.egress_patcher.stop()
         provider_manager.nvidia.is_available = self._orig_nvidia
+        os.environ.pop("ENABLE_COMMERCIAL_SEARCH", None)
 
     # -----------------------------------------------------------------
     # 1. Tavily 432 Handling & Zero Retries
@@ -61,7 +63,7 @@ class TestAuthoritativeAlternateSearch(unittest.TestCase):
         }
 
         with patch.object(self.tavily._get_session(), 'post', return_value=mock_432) as mock_tav:
-            with patch.object(self.alt_search, 'search_web', return_value=mock_alt_results) as mock_alt:
+            with patch.object(self.alt_search, 'search', return_value=mock_alt_results) as mock_alt:
                 res = self.router.search("who's the chief minister of Tamil Nadu ??")
                 self.assertEqual(mock_tav.call_count, 1)  # Exactly 0 retries
                 self.assertEqual(mock_alt.call_count, 1)
@@ -110,7 +112,8 @@ class TestAuthoritativeAlternateSearch(unittest.TestCase):
             ]
         }
 
-        with patch.object(self.alt_search, 'search_web', side_effect=[weak_res, refined_res]) as mock_search:
+        with patch.object(self.alt_search, 'search', side_effect=[weak_res, refined_res]) as mock_search:
+            self.alt_search.search_web = mock_search
             pack = self.engine.search_and_verify("who's the chief minister of Tamil Nadu ??", bypass_cache=True)
             self.assertEqual(mock_search.call_count, 2)  # Initial + exactly 1 refinement
             self.assertTrue(pack.get("success"))
@@ -131,8 +134,8 @@ class TestAuthoritativeAlternateSearch(unittest.TestCase):
             ]
         }
 
-        with patch.object(self.alt_search, 'search_web', return_value=bad_results):
-            with patch.object(GeminiProvider, 'generate') as mock_llm:
+        with patch.object(self.alt_search, 'search', return_value=bad_results):
+            with patch.object(self.engine.provider_manager.gemini, 'generate') as mock_llm:
                 res = self.engine.research_and_synthesize("who is the chief minister of Tamil Nadu?", bypass_cache=True)
                 # LLM must NOT be called when no valid destination evidence exists
                 mock_llm.assert_not_called()
@@ -156,9 +159,9 @@ class TestAuthoritativeAlternateSearch(unittest.TestCase):
             ]
         }
 
-        with patch.object(self.tavily, 'search_web', return_value={"success": False, "status_code": 432, "error": "Quota"}):
-            with patch.object(self.alt_search, 'search_web', return_value=mock_alt_results):
-                with patch.object(GeminiProvider, 'generate', return_value="The Chief Minister of Tamil Nadu is C. Joseph Vijay [Source 1].") as mock_llm:
+        with patch.object(self.tavily, 'search', return_value={"success": False, "status_code": 432, "error": "Quota"}):
+            with patch.object(self.alt_search, 'search', return_value=mock_alt_results):
+                with patch.object(self.engine.provider_manager.gemini, 'generate', return_value="The Chief Minister of Tamil Nadu is C. Joseph Vijay [Source 1].") as mock_llm:
                     res = self.engine.research_and_synthesize("who's the chief minister of Tamil Nadu ??", bypass_cache=True)
                     self.assertEqual(mock_llm.call_count, 1)  # Strictly 1 Gemini synthesis call
                     self.assertEqual(res.get("status"), "success")

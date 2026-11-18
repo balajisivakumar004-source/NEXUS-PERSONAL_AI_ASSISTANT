@@ -47,6 +47,7 @@ class TestFinalSearchAcceptance(unittest.TestCase):
         os.environ['NEXUS_MEMORY_FILE'] = self.mem_file
         os.environ['NEXUS_SHIELD_DIR'] = self.shield_dir
         os.environ['NEXUS_CONVERSATIONS_FILE'] = self.test_conv_file
+        os.environ['ENABLE_COMMERCIAL_SEARCH'] = 'true'
 
         from core.auth.decorators import reset_auth_singletons
         from pathlib import Path
@@ -115,6 +116,7 @@ class TestFinalSearchAcceptance(unittest.TestCase):
         os.environ.pop('NEXUS_AUTH_DIR', None)
         os.environ.pop('NEXUS_MEMORY_FILE', None)
         os.environ.pop('NEXUS_SHIELD_DIR', None)
+        os.environ.pop('ENABLE_COMMERCIAL_SEARCH', None)
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
     def test_phase1_normal_success(self):
@@ -132,14 +134,7 @@ class TestFinalSearchAcceptance(unittest.TestCase):
         }
 
         with patch.object(requests.Session, 'post', return_value=mock_search_resp) as mock_search_post:
-            with patch.object(model_router, 'execute_with_fallback') as mock_llm:
-                mock_llm.return_value = {
-                    'reply': 'The Chief Minister of Tamil Nadu is M. K. Stalin. [1]',
-                    'provider': 'gemini',
-                    'model': 'gemini-2.5-flash',
-                    'fallback_used': False,
-                    'status': 'success'
-                }
+            with patch.object(self.engine.provider_manager.gemini, 'generate', return_value='The Chief Minister of Tamil Nadu is M. K. Stalin. [1]') as mock_llm:
 
                 res = self.engine.research_and_synthesize(
                     "who's the chief minister of Tamil Nadu ??",
@@ -160,7 +155,7 @@ class TestFinalSearchAcceptance(unittest.TestCase):
         mock_432_resp.text = json.dumps({'detail': {'error': "This request exceeds your plan set usage limit."}})
 
         with patch.object(requests.Session, 'post', return_value=mock_432_resp) as mock_post:
-            with patch.object(model_router, 'execute_with_fallback') as mock_llm:
+            with patch.object(self.engine.provider_manager.gemini, 'generate') as mock_llm:
                 res = self.engine.research_and_synthesize(
                     "who's the chief minister of Tamil Nadu ??",
                     bypass_cache=True
@@ -191,8 +186,7 @@ class TestFinalSearchAcceptance(unittest.TestCase):
         }
 
         with patch.object(requests.Session, 'post', return_value=mock_search_resp) as mock_search_post:
-            with patch.object(model_router, 'execute_with_fallback') as mock_llm:
-                mock_llm.return_value = {'reply': 'The Chief Minister is M. K. Stalin [1]', 'provider': 'gemini', 'model': 'gemini-2.5-flash', 'status': 'success'}
+            with patch.object(provider_manager.gemini, 'generate', return_value='The Chief Minister is M. K. Stalin [1]') as mock_llm:
 
                 responses = []
                 for _ in range(5):
@@ -222,8 +216,7 @@ class TestFinalSearchAcceptance(unittest.TestCase):
         }
 
         with patch.object(requests.Session, 'post', return_value=mock_search_resp):
-            with patch.object(model_router, 'execute_with_fallback') as mock_llm:
-                mock_llm.return_value = {'reply': 'The Chief Minister is M. K. Stalin [1]', 'provider': 'gemini', 'model': 'gemini-2.5-flash', 'status': 'success'}
+            with patch.object(provider_manager.gemini, 'generate', return_value='The Chief Minister is M. K. Stalin [1]') as mock_llm:
 
                 req1 = f"req-repeat-1-{int(time.time() * 1000)}"
                 resp1 = self.app.post('/api/chat', data=json.dumps({
@@ -260,23 +253,17 @@ class TestFinalSearchAcceptance(unittest.TestCase):
         }
 
         with patch.object(requests.Session, 'post', return_value=mock_search_resp):
-            with patch.object(model_router, 'execute_with_fallback') as mock_llm:
-                mock_llm.return_value = {
-                    'reply': 'Grounded answer from fallback [1]',
-                    'provider': 'ollama',
-                    'model': 'llama3.2:latest',
-                    'fallback_used': True,
-                    'status': 'success'
-                }
+            with patch.object(self.engine.provider_manager.gemini, 'generate', side_effect=Exception('Gemini error')):
+                with patch.object(self.engine.provider_manager.ollama, 'is_available', return_value=True):
+                    with patch.object(self.engine.provider_manager.ollama, 'generate', return_value='Grounded answer from fallback [1]'):
+                        res = self.engine.research_and_synthesize(
+                            "who's the chief minister of Tamil Nadu ??",
+                            bypass_cache=True
+                        )
 
-                res = self.engine.research_and_synthesize(
-                    "who's the chief minister of Tamil Nadu ??",
-                    bypass_cache=True
-                )
-
-                self.assertEqual(res['status'], 'success')
-                self.assertIn('fallback', res['reply'])
-                self.assertEqual(len(res['sources']), 1)
+                        self.assertEqual(res['status'], 'success')
+                        self.assertIn('fallback', res['reply'])
+                        self.assertEqual(len(res['sources']), 1)
 
     def test_phase6_tavily_transient_failure(self):
         mock_transient = MagicMock()
@@ -349,15 +336,14 @@ class TestFinalSearchAcceptance(unittest.TestCase):
         }
 
         with patch.object(requests.Session, 'post', return_value=mock_search_resp):
-            with patch.object(model_router, 'execute_with_fallback') as mock_llm:
-                def _mock_execute(*args, **kwargs):
-                    cb = kwargs.get('on_chunk')
-                    if cb:
-                        for token in ['The ', 'Chief ', 'Minister ', 'is ', 'M. K. Stalin.']:
-                            cb(token)
-                    return {'reply': 'The Chief Minister is M. K. Stalin. [1]', 'provider': 'gemini', 'model': 'gemini-2.5-flash', 'status': 'success'}
+            def _mock_generate(*args, **kwargs):
+                cb = kwargs.get('on_chunk')
+                if cb:
+                    for token in ['The ', 'Chief ', 'Minister ', 'is ', 'M. K. Stalin.']:
+                        cb(token)
+                return 'The Chief Minister is M. K. Stalin. [1]'
 
-                mock_llm.side_effect = _mock_execute
+            with patch.object(self.engine.provider_manager.gemini, 'generate', side_effect=_mock_generate) as mock_llm:
 
                 res = self.engine.research_and_synthesize(
                     "who's the chief minister of Tamil Nadu ??",

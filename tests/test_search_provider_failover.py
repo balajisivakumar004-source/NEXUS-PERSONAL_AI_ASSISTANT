@@ -54,10 +54,11 @@ class TestSearchProviderFailover(unittest.TestCase):
 
         self.tavily = TavilyProvider(api_key='tvly-mock-test-key-12345678')
         self.alt_search = AlternateSearchProvider(provider_type='brave', api_key='BS-mock-brave-key-12345')
+        os.environ['ENABLE_COMMERCIAL_SEARCH'] = 'true'
         self._orig_pm_tavily = getattr(provider_manager, 'tavily', None)
         self._orig_pm_alt = getattr(provider_manager, 'alternate_search', None)
         self._orig_pm_router = getattr(provider_manager, 'search_router', None)
-        self.router = SearchProviderRouter(primary_provider=self.tavily, alternate_provider=self.alt_search)
+        self.router = SearchProviderRouter(primary_provider=self.tavily, alternate_provider=self.alt_search, enable_commercial_search=True)
         provider_manager.tavily = self.tavily
         provider_manager.alternate_search = self.alt_search
         provider_manager.search_router = self.router
@@ -67,7 +68,20 @@ class TestSearchProviderFailover(unittest.TestCase):
         provider_manager.nvidia.is_available = lambda: False
         self._orig_ollama_avail = provider_manager.ollama.is_available
         provider_manager.ollama.is_available = lambda: False
+        self._orig_gemini_generate = getattr(provider_manager.gemini, 'generate', None)
+        def _synth_forwarder(prompt=None, system_instruction=None, on_chunk=None, **kwargs):
+            res = model_router.execute_with_fallback(
+                task="synthesis",
+                prompt=prompt,
+                system_instruction=system_instruction,
+                on_chunk=on_chunk
+            )
+            if isinstance(res, dict):
+                return res.get("reply", "")
+            return str(res) if res is not None else ""
         self.engine = FastResearchEngine()
+        self.engine.provider_manager.gemini.generate = _synth_forwarder
+        provider_manager.gemini.generate = _synth_forwarder
         self.session_id = f"test_failover_session_{int(time.time() * 1000)}"
         sync_manager.clear_session(self.session_id)
         with server._processed_requests_lock:
@@ -102,6 +116,8 @@ class TestSearchProviderFailover(unittest.TestCase):
         self.app.get = _authed_get
 
     def tearDown(self):
+        if hasattr(self, '_orig_gemini_generate') and self._orig_gemini_generate:
+            provider_manager.gemini.generate = self._orig_gemini_generate
         self.egress_patcher.stop()
         provider_manager.tavily = self._orig_pm_tavily
         provider_manager.alternate_search = self._orig_pm_alt
@@ -115,6 +131,7 @@ class TestSearchProviderFailover(unittest.TestCase):
         os.environ.pop('NEXUS_AUTH_DIR', None)
         os.environ.pop('NEXUS_MEMORY_FILE', None)
         os.environ.pop('NEXUS_SHIELD_DIR', None)
+        os.environ.pop('ENABLE_COMMERCIAL_SEARCH', None)
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
     # -----------------------------------------------------------------
@@ -134,7 +151,8 @@ class TestSearchProviderFailover(unittest.TestCase):
             ]
         }
 
-        with patch.object(self.tavily, 'search_web', wraps=self.tavily.search_web) as spy_tavily:
+        with patch.object(self.tavily, 'search', wraps=self.tavily.search) as spy_tavily:
+            self.tavily.search_web = spy_tavily
             with patch.object(requests.Session, 'post', return_value=mock_resp) as mock_post:
                 with patch.object(self.alt_search, 'search') as mock_alt:
                     with patch.object(model_router, 'execute_with_fallback') as mock_llm:
@@ -790,6 +808,37 @@ class TestSearchProviderFailover(unittest.TestCase):
                 data = json.loads(resp.data.decode('utf-8'))
                 self.assertTrue(data.get("success"))
                 self.assertGreater(len(data.get("updates", [])), 0)
+
+    # -----------------------------------------------------------------
+    # TEST P: INTERNAL TYPEERROR DOES NOT CAUSE RETRY & PROCEEDS TO FAILOVER
+    # -----------------------------------------------------------------
+    def test_p_internal_typeerror_exact_once_failover(self):
+        call_count_tavily = 0
+        def buggy_search(*args, **kwargs):
+            nonlocal call_count_tavily
+            call_count_tavily += 1
+            raise TypeError("Simulated internal provider type error")
+
+        mock_alt = MagicMock()
+        mock_alt.status_code = 200
+        mock_alt.json.return_value = {
+            "web": {
+                "results": [
+                    {
+                        "title": "Brave Failover Result",
+                        "url": "https://brave.com/result",
+                        "description": "Recovered from primary failure."
+                    }
+                ]
+            }
+        }
+
+        with patch.object(self.tavily, 'search', side_effect=buggy_search):
+            with patch.object(requests.Session, 'get', return_value=mock_alt):
+                res = self.router.search("test failover query", bypass_cache=True)
+                self.assertEqual(call_count_tavily, 1, "Primary provider must be invoked exactly once")
+                self.assertTrue(res.get("success"))
+                self.assertTrue(res.get("fallback_triggered") or res.get("provider_failover"))
 
 
 if __name__ == '__main__':

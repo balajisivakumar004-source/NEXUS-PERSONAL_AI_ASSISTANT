@@ -133,8 +133,8 @@ class ProviderHealthManager:
             cooldown_sec = 10  # Non-retryable error short cooldown
 
         # Check Circuit Breaker Condition
-        if status_code in (401, 403, 404):
-            # Hard endpoint or entitlement error: open circuit immediately to prioritize fallback
+        if status_code in (401, 403, 404, 429):
+            # Hard endpoint, entitlement, or quota exhaustion error: open circuit immediately to prioritize fallback
             rec["circuit_state"] = "OPEN"
             rec["status"] = "CIRCUIT_OPEN"
             rec["cooldown_until"] = time.time() + max(cooldown_sec, self.DEFAULT_COOLDOWN_SEC)

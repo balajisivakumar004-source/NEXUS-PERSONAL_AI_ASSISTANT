@@ -21,6 +21,7 @@ from core.providers import provider_manager
 
 class TestSearchQualityLatencyHardening(unittest.TestCase):
     def setUp(self):
+        os.environ['ENABLE_COMMERCIAL_SEARCH'] = 'true'
         self.tavily = TavilyProvider(api_key='tvly-mock-test-key-12345678')
         self.alt_search = AlternateSearchProvider(provider_type='duckduckgo')
         self.router = SearchProviderRouter(primary_provider=self.tavily, alternate_provider=self.alt_search)
@@ -28,6 +29,9 @@ class TestSearchQualityLatencyHardening(unittest.TestCase):
         provider_manager.alternate_search = self.alt_search
         provider_manager.search_router = self.router
         self.engine = FastResearchEngine()
+
+    def tearDown(self):
+        os.environ.pop('ENABLE_COMMERCIAL_SEARCH', None)
 
     # -----------------------------------------------------------------
     # 1. Tavily 432 -> DuckDuckGo Failover
@@ -52,13 +56,13 @@ class TestSearchQualityLatencyHardening(unittest.TestCase):
             ]
         }
 
-        with patch.object(self.tavily, 'search_web', return_value={
+        with patch.object(self.tavily, 'search', return_value={
             "success": False,
             "status": "QUOTA_EXCEEDED",
             "status_code": 432,
             "error_category": "quota_exceeded"
         }) as mock_tav:
-            with patch.object(self.alt_search, 'search_web', return_value=mock_ddg_results) as mock_alt:
+            with patch.object(self.alt_search, 'search', return_value=mock_ddg_results) as mock_alt:
                 res = self.router.search("current Chief Minister of Tamil Nadu")
                 self.assertEqual(mock_tav.call_count, 1)
                 self.assertEqual(mock_alt.call_count, 1)
@@ -230,14 +234,7 @@ class TestSearchQualityLatencyHardening(unittest.TestCase):
         }
 
         with patch.object(self.engine.provider_manager.search_router, 'search', return_value=mock_search_res):
-            with patch.object(model_router, 'execute_with_fallback') as mock_llm:
-                mock_llm.return_value = {
-                    "reply": "The Chief Minister of Tamil Nadu is C. Joseph Vijay. [1]",
-                    "provider": "gemini",
-                    "model": "gemini-flash-lite-latest",
-                    "fallback_used": False,
-                    "status": "success"
-                }
+            with patch.object(self.engine.provider_manager.gemini, 'generate', return_value="The Chief Minister of Tamil Nadu is C. Joseph Vijay. [1]") as mock_llm:
                 res = self.engine.research_and_synthesize("who is the chief minister of Tamil Nadu?", bypass_cache=True)
                 self.assertEqual(mock_llm.call_count, 1)
                 self.assertEqual(res["status"], "success")

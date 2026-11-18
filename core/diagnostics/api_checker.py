@@ -302,6 +302,75 @@ class APIChecker:
         }
 
     @classmethod
+    def check_searxng(cls, quick: bool = False) -> Dict[str, Any]:
+        searxng = getattr(provider_manager, "searxng", None)
+        raw_url = os.environ.get("SEARXNG_URL", "")
+        configured = bool(raw_url.strip()) if "SEARXNG_URL" in os.environ else bool(getattr(searxng, "base_url", None))
+        if not configured:
+            return {
+                "id": "searxng",
+                "name": "SearXNG Local Search",
+                "configured": False,
+                "available": False,
+                "status": "NOT_CONFIGURED",
+                "latency_ms": 0,
+                "details": "SEARXNG_URL is not configured in .env",
+                "url": None
+            }
+
+        if not searxng:
+            return {
+                "id": "searxng",
+                "name": "SearXNG Local Search",
+                "configured": False,
+                "available": False,
+                "status": "NOT_CONFIGURED",
+                "latency_ms": 0,
+                "details": "SearxNG provider not initialized",
+                "url": None
+            }
+
+        url = getattr(searxng, "base_url", "")
+        try:
+            health = searxng.check_health(force_probe=(not quick))
+            is_healthy = bool(health.get("healthy", False))
+            status_str = "WORKING" if is_healthy else "FAILED"
+            latency = health.get("latency_ms", 0)
+            status_code = health.get("status_code")
+
+            if is_healthy:
+                details = f"Online & Reachable ({url})"
+            else:
+                err = health.get("error") or health.get("status", "Health probe failed")
+                details = f"Unhealthy ({err}) at {url}"
+
+            return {
+                "id": "searxng",
+                "name": "SearXNG Local Search",
+                "configured": True,
+                "available": is_healthy,
+                "status": status_str,
+                "latency_ms": latency,
+                "status_code": status_code,
+                "details": details,
+                "url": url,
+                "cached": health.get("cached", False)
+            }
+        except Exception as ex:
+            return {
+                "id": "searxng",
+                "name": "SearXNG Local Search",
+                "configured": True,
+                "available": False,
+                "status": "FAILED",
+                "latency_ms": 0,
+                "status_code": None,
+                "details": f"Probe error: {str(ex)[:100]}",
+                "url": url,
+                "cached": False
+            }
+
+    @classmethod
     def check_search_router(cls) -> Dict[str, Any]:
         router = getattr(provider_manager, "search_router", None)
         if not router:

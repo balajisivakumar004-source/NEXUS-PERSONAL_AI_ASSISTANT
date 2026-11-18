@@ -1,9 +1,17 @@
 import os
+import ipaddress
 import re
 import time
 import urllib.parse
 import threading
+import socket
 from typing import Dict, Any, Optional, List, Tuple, Union, Set
+
+import urllib3
+from urllib3.connection import HTTPConnection, HTTPSConnection
+from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
+from urllib3.poolmanager import PoolManager
+from urllib3.exceptions import NewConnectionError
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -438,6 +446,362 @@ def sanitize_unresponsive_engines(unresponsive_list: List[Tuple[str, str]]) -> L
 
 
 # =====================================================================
+# SSRF & DNS REBINDING PROTECTION ARCHITECTURE
+# =====================================================================
+
+_dns_pinning_lock = threading.Lock()
+_pinned_host_ips: Dict[str, Set[str]] = {}
+
+
+def pin_authorized_dns(host: str, ips: Set[str]) -> None:
+    """Thread-safe pinning of validated resolved IP addresses for a host."""
+    with _dns_pinning_lock:
+        _pinned_host_ips[host.lower()] = set(ips)
+
+
+def get_pinned_dns(host: str) -> Optional[Set[str]]:
+    """Retrieves pinned authorized IP addresses for a host."""
+    with _dns_pinning_lock:
+        ips = _pinned_host_ips.get(host.lower())
+        return set(ips) if ips else None
+
+
+def clear_pinned_dns() -> None:
+    """Clears all pinned DNS host mappings."""
+    with _dns_pinning_lock:
+        _pinned_host_ips.clear()
+
+
+def is_ip_prohibited(ip_val: Union[str, ipaddress.IPv4Address, ipaddress.IPv6Address]) -> Tuple[bool, Optional[str]]:
+    """
+    Validates whether an IP address is in a prohibited or dangerous subnet:
+    - Cloud metadata (169.254.169.254)
+    - Link-local (169.254.0.0/16, fe80::/10)
+    - Unspecified (0.0.0.0, ::)
+    - Multicast (224.0.0.0/4, ff00::/8)
+    - Broadcast (255.255.255.255)
+    - Current network (0.0.0.0/8)
+    - IPv4-mapped representations of prohibited IPv4 addresses
+    """
+    try:
+        if isinstance(ip_val, (ipaddress.IPv4Address, ipaddress.IPv6Address)):
+            ip_obj = ip_val
+        else:
+            cleaned = str(ip_val).strip().strip("[]")
+            ip_obj = ipaddress.ip_address(cleaned)
+    except ValueError as e:
+        return True, f"Invalid IP address format: {e}"
+
+    # Check IPv4-mapped IPv6 address (e.g. ::ffff:169.254.169.254)
+    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped:
+        mapped_prohib, mapped_reason = is_ip_prohibited(ip_obj.ipv4_mapped)
+        if mapped_prohib:
+            return True, f"IPv4-mapped prohibited address: {mapped_reason}"
+
+    # Cloud metadata explicit IP
+    if str(ip_obj) == "169.254.169.254":
+        return True, "Cloud metadata IP (169.254.169.254) is prohibited"
+
+    # Link-local
+    if ip_obj.is_link_local:
+        return True, f"Link-local IP ({ip_obj}) is prohibited"
+
+    # Unspecified
+    if ip_obj.is_unspecified:
+        return True, f"Unspecified IP ({ip_obj}) is prohibited"
+
+    # Multicast
+    if ip_obj.is_multicast:
+        return True, f"Multicast IP ({ip_obj}) is prohibited"
+
+    # Broadcast
+    if str(ip_obj) == "255.255.255.255":
+        return True, "Broadcast IP (255.255.255.255) is prohibited"
+
+    # 0.0.0.0/8 current network
+    if isinstance(ip_obj, ipaddress.IPv4Address) and ip_obj in ipaddress.ip_network("0.0.0.0/8"):
+        return True, f"Current network IP ({ip_obj}) is prohibited"
+
+    return False, None
+
+
+def parse_allowed_hosts_config() -> List[Dict[str, Any]]:
+    """
+    Parses the explicit endpoint allowlist.
+    Always includes standard local loopback on SearXNG default port 8888.
+    Additional endpoints may be specified via SEARXNG_ALLOWED_HOSTS (comma-separated).
+    Validates complete identity: scheme, host, and port.
+    """
+    allowed = [
+        {"scheme": "http", "host": "127.0.0.1", "port": 8888},
+        {"scheme": "http", "host": "localhost", "port": 8888},
+        {"scheme": "http", "host": "::1", "port": 8888},
+    ]
+
+    env_val = os.environ.get("SEARXNG_ALLOWED_HOSTS", "").strip()
+    if not env_val:
+        return allowed
+
+    entries = [e.strip() for e in env_val.split(",") if e.strip()]
+    for entry in entries:
+        if "://" in entry:
+            try:
+                parsed = urllib.parse.urlsplit(entry)
+                scheme = parsed.scheme.lower()
+                host = parsed.hostname.lower() if parsed.hostname else ""
+                port = parsed.port or (443 if scheme == "https" else 80)
+                if host:
+                    allowed.append({"scheme": scheme, "host": host, "port": port})
+            except Exception:
+                pass
+        else:
+            parts = entry.split(":")
+            if len(parts) == 2:
+                host = parts[0].strip().lower().strip("[]")
+                try:
+                    port = int(parts[1].strip())
+                except ValueError:
+                    port = 8888
+                allowed.append({"scheme": "http", "host": host, "port": port})
+                allowed.append({"scheme": "https", "host": host, "port": port})
+            elif len(parts) == 1:
+                host = parts[0].strip().lower().strip("[]")
+                allowed.append({"scheme": "http", "host": host, "port": 8888})
+                allowed.append({"scheme": "https", "host": host, "port": 8888})
+    return allowed
+
+
+def is_endpoint_allowed(scheme: str, host: str, port: int) -> bool:
+    """Matches an endpoint against the configured explicit allowlist."""
+    clean_host = host.lower().strip("[]")
+    clean_scheme = scheme.lower()
+    allowed_list = parse_allowed_hosts_config()
+
+    for item in allowed_list:
+        item_host = item["host"].lower().strip("[]")
+        item_scheme = item["scheme"].lower()
+        item_port = item["port"]
+
+        if item_scheme != clean_scheme:
+            continue
+        if item_port != port:
+            continue
+        if item_host == clean_host:
+            return True
+        # Allow loopback aliases interchangeably on the authorized loopback port
+        if clean_host in ("127.0.0.1", "localhost", "::1") and item_host in ("127.0.0.1", "localhost", "::1"):
+            return True
+
+    return False
+
+
+def is_peer_ip_authorized_for_host(host: str, peer_ip: str) -> Tuple[bool, Optional[str]]:
+    """
+    Verifies that the actual connected peer IP is safe and authorized for the target host.
+    Blocks DNS rebinding where a domain was allowlisted but rebound to an unauthorized IP.
+    """
+    clean_peer = str(peer_ip).strip("[]")
+    prohibited, reason = is_ip_prohibited(clean_peer)
+    if prohibited:
+        return False, f"Prohibited peer IP: {reason}"
+
+    clean_host = host.lower().strip("[]")
+
+    # If host is loopback identifier, peer MUST be a loopback IP
+    if clean_host in ("127.0.0.1", "localhost", "::1"):
+        try:
+            peer_obj = ipaddress.ip_address(clean_peer)
+            if peer_obj.is_loopback:
+                return True, None
+            return False, f"Expected loopback peer for '{clean_host}', got non-loopback {peer_ip}"
+        except ValueError:
+            return False, f"Invalid peer IP format: {peer_ip}"
+
+    # If host is an IP literal
+    try:
+        host_ip_obj = ipaddress.ip_address(clean_host)
+        peer_obj = ipaddress.ip_address(clean_peer)
+        if host_ip_obj == peer_obj:
+            return True, None
+        return False, f"Peer IP {peer_ip} does not match host IP literal {clean_host}"
+    except ValueError:
+        pass
+
+    # Host is a domain name: verify against pinned authorized IPs
+    pinned = get_pinned_dns(clean_host)
+    if pinned:
+        if clean_peer in pinned:
+            return True, None
+        return False, f"Peer IP {peer_ip} not among pinned authorized IPs {pinned} for host '{clean_host}'"
+
+    # If not pinned, domain was never validated
+    return False, f"Host '{clean_host}' has no validated DNS pins"
+
+
+def _validate_and_guard_connection(conn: Union[HTTPConnection, HTTPSConnection], sock: socket.socket) -> socket.socket:
+    """
+    Validates that a newly established socket's peer IP is authorized and safe.
+    Enforces a single, clearly owned cleanup path: closes the socket exactly once on any rejection or failure.
+    """
+    try:
+        peer_ip = sock.getpeername()[0]
+        clean_peer = str(peer_ip).strip("[]")
+        is_prohib, reason = is_ip_prohibited(clean_peer)
+        if is_prohib:
+            raise NewConnectionError(conn, f"SSRF/DNS rebinding blocked: Connected peer IP {clean_peer} is prohibited ({reason})")
+
+        is_auth, auth_err = is_peer_ip_authorized_for_host(conn.host, clean_peer)
+        if not is_auth:
+            raise NewConnectionError(conn, f"DNS rebinding blocked: Connected peer IP {clean_peer} is not authorized for host '{conn.host}': {auth_err}")
+        return sock
+    except BaseException:
+        try:
+            sock.close()
+        except Exception:
+            pass
+        raise
+
+
+class ValidatedHTTPConnection(HTTPConnection):
+    """HTTPConnection subclass that verifies the actual connected peer IP to prevent SSRF and DNS rebinding."""
+    def _new_conn(self) -> socket.socket:
+        sock = super()._new_conn()
+        return _validate_and_guard_connection(self, sock)
+
+
+class ValidatedHTTPSConnection(HTTPSConnection):
+    """HTTPSConnection subclass that verifies the actual connected peer IP while preserving TLS SNI and cert checks."""
+    def _new_conn(self) -> socket.socket:
+        sock = super()._new_conn()
+        return _validate_and_guard_connection(self, sock)
+
+
+class ValidatedHTTPConnectionPool(HTTPConnectionPool):
+    ConnectionCls = ValidatedHTTPConnection
+
+
+class ValidatedHTTPSConnectionPool(HTTPSConnectionPool):
+    ConnectionCls = ValidatedHTTPSConnection
+
+
+class ValidatedPoolManager(PoolManager):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.pool_classes_by_scheme = {
+            "http": ValidatedHTTPConnectionPool,
+            "https": ValidatedHTTPSConnectionPool,
+        }
+
+
+class ValidatedHTTPAdapter(HTTPAdapter):
+    """HTTPAdapter using ValidatedPoolManager to enforce peer IP verification on every new connection."""
+    def init_poolmanager(self, connections, maxsize, block=False, **pool_kwargs):
+        self.poolmanager = ValidatedPoolManager(
+            num_pools=connections,
+            maxsize=maxsize,
+            block=block,
+            **pool_kwargs
+        )
+
+
+def validate_searxng_endpoint(url: Optional[str]) -> Tuple[bool, Optional[str]]:
+    """
+    Validates a SearXNG endpoint URL for scheme, format, allowlist authorization, and SSRF/DNS rebinding safety.
+    Rejects:
+    - Empty or non-string URLs
+    - Non-HTTP/HTTPS schemes
+    - Embedded userinfo credentials (user:pass@host)
+    - Missing hostnames or invalid ports (<1 or >65535)
+    - Cloud metadata IP addresses (169.254.169.254, metadata.google.internal)
+    - Link-local IP ranges (169.254.0.0/16, fe80::/10)
+    - Unspecified IP addresses (0.0.0.0, ::)
+    - Broadcast and multicast IP addresses
+    - Endpoints not in the explicit allowlist (SEARXNG_ALLOWED_HOSTS or default loopback:8888)
+    - Domain names resolving to prohibited IP addresses
+    """
+    if not url or not isinstance(url, str) or not url.strip():
+        return False, "Missing or empty endpoint URL"
+    try:
+        parsed = urllib.parse.urlsplit(url.strip())
+    except Exception as e:
+        return False, f"Malformed URL: {e}"
+
+    scheme = parsed.scheme.lower()
+    if scheme not in ("http", "https"):
+        return False, f"Invalid scheme '{parsed.scheme}': only http and https are allowed"
+
+    # Userinfo check
+    if parsed.username or parsed.password or ("@" in (parsed.netloc.split(":")[0] if parsed.netloc else "")) or ("@" in url.split("/")[2] if len(url.split("/")) > 2 else False):
+        return False, "User credentials in URL are prohibited"
+
+    if not parsed.hostname:
+        return False, "Missing hostname in endpoint URL"
+
+    host = parsed.hostname.lower().strip()
+
+    # Port range validation
+    try:
+        port = parsed.port or (443 if scheme == "https" else 80)
+    except ValueError as pe:
+        return False, f"Invalid port: {pe}"
+
+    if not (1 <= port <= 65535):
+        return False, f"Port out of range: {port}"
+
+    # Cloud metadata patterns
+    metadata_patterns = [
+        "169.254.169.254",
+        "metadata.google.internal",
+        "metadata.internal",
+        "instance-data"
+    ]
+    if any(m in host for m in metadata_patterns):
+        return False, f"SSRF blocked: access to cloud metadata service '{host}' is prohibited"
+
+    if host.startswith("169.254."):
+        return False, f"SSRF blocked: link-local host '{host}' is prohibited"
+
+    # Check if host is an IP literal
+    is_ip = False
+    clean_host = host.strip("[]")
+    try:
+        ip_obj = ipaddress.ip_address(clean_host)
+        is_ip = True
+        prohibited, reason = is_ip_prohibited(ip_obj)
+        if prohibited:
+            return False, f"SSRF blocked: {reason}"
+    except ValueError:
+        pass
+
+    # Check allowlist authorization
+    if not is_endpoint_allowed(scheme, host, port):
+        if host in ("127.0.0.1", "localhost", "::1"):
+            return False, f"Unauthorized endpoint: port {port} is not authorized for loopback (default: 8888; configure SEARXNG_ALLOWED_HOSTS to allow other ports)"
+        return False, f"Unauthorized endpoint: '{scheme}://{host}:{port}' is not in authorized allowlist (SEARXNG_ALLOWED_HOSTS)"
+
+    # For domain names (including localhost), resolve DNS and validate all A/AAAA records
+    if not is_ip:
+        try:
+            res = socket.getaddrinfo(host, port, family=socket.AF_UNSPEC, type=socket.SOCK_STREAM)
+            resolved_ips = set()
+            for r in res:
+                sockaddr = r[4]
+                ip_str = sockaddr[0]
+                clean_ip = ip_str.strip("[]")
+                prohib, reason = is_ip_prohibited(clean_ip)
+                if prohib:
+                    return False, f"SSRF/DNS rebinding blocked: domain '{host}' resolved to prohibited IP '{clean_ip}' ({reason})"
+                resolved_ips.add(clean_ip)
+            if not resolved_ips:
+                return False, f"Cannot resolve hostname '{host}'"
+            pin_authorized_dns(host, resolved_ips)
+        except socket.gaierror as ge:
+            return False, f"DNS resolution failed for '{host}': {ge}"
+
+    return True, None
+
+
+# =====================================================================
 # SEARXNG PROVIDER IMPLEMENTATION
 # =====================================================================
 
@@ -460,9 +824,17 @@ class SearxNGProvider(BaseSearchProvider):
         self.last_error: Optional[str] = None
         self._server_down_until: float = 0.0
 
+        # Health probe caching and synchronization
+        self._health_cache_lock = threading.Lock()
+        self._cached_health: Optional[Dict[str, Any]] = None
+        self._cached_health_timestamp: float = 0.0
+        self._health_cache_expires_at: float = 0.0
+        self._health_cache_ttl: float = 300.0  # 5 minutes for healthy status
+        self._failure_cache_ttl: float = 15.0  # 15 seconds for transient failures
+
         self._session = requests.Session()
 
-        adapter = HTTPAdapter(
+        adapter = ValidatedHTTPAdapter(
             pool_connections=20,
             pool_maxsize=20,
             pool_block=False
@@ -471,47 +843,202 @@ class SearxNGProvider(BaseSearchProvider):
         self._session.mount("http://", adapter)
         self._session.mount("https://", adapter)
 
-    def reload_config(self):
-        self.base_url = os.environ.get(
-            "SEARXNG_URL",
-            "http://127.0.0.1:8888"
-        ).rstrip("/")
+    def clear_health_cache(self) -> None:
+        """Clears the cached health-probe status."""
+        with self._health_cache_lock:
+            self._cached_health = None
+            self._cached_health_timestamp = 0.0
+            self._health_cache_expires_at = 0.0
 
-    def is_available(self) -> bool:
-        return bool(self.base_url)
+    def reload_config(self, base_url: Optional[str] = None):
+        """Reloads endpoint configuration and clears health-probe cache."""
+        if base_url is not None:
+            self.base_url = (base_url or "").rstrip("/")
+        else:
+            self.base_url = os.environ.get(
+                "SEARXNG_URL",
+                "http://127.0.0.1:8888"
+            ).rstrip("/")
+        self.clear_health_cache()
 
-    def health_check(self) -> Dict[str, Any]:
+    def check_health(self, force_probe: bool = False, timeout: float = 1.5) -> Dict[str, Any]:
+        """
+        Standalone, bounded health-probe for SearXNG service.
+        Checks reachability, HTTP response code, and latency with strict timeout (bounded <= 1.5s).
+        Enforces separate connect and read timeout bounds (sum strictly <= bounded_timeout).
+        Caches healthy results for 300 seconds (thread-safe); caches failure results for 15 seconds.
+        """
+        # Strict timeout enforcement: bounded at maximum 1.5 seconds
+        bounded_timeout = min(max(0.1, float(timeout)), 1.5)
+        connect_timeout = min(0.5, bounded_timeout / 2.0)
+        read_timeout = round(bounded_timeout - connect_timeout, 4)
+        split_timeout = (connect_timeout, read_timeout)
+        now = time.time()
+
+        if not force_probe:
+            with self._health_cache_lock:
+                if self._cached_health is not None and now < self._health_cache_expires_at:
+                    cached_res = dict(self._cached_health)
+                    cached_res["cached"] = True
+                    cached_res["cache_age_sec"] = round(now - self._cached_health_timestamp, 2)
+                    return cached_res
+
+        is_valid, validation_error = validate_searxng_endpoint(self.base_url)
+        if not is_valid:
+            res = {
+                "provider": "searxng",
+                "healthy": False,
+                "status": "INVALID_CONFIG",
+                "status_code": None,
+                "latency_ms": 0.0,
+                "error": validation_error or "Invalid SearXNG configuration",
+                "url": self.base_url,
+                "cached": False,
+                "timestamp": now,
+            }
+            with self._health_cache_lock:
+                self._cached_health = dict(res)
+                self._cached_health_timestamp = now
+                self._health_cache_expires_at = now + self._failure_cache_ttl
+            return res
+
+        start_t = time.perf_counter()
         try:
             response = self._session.get(
                 self.base_url,
-                timeout=(1.0, 2.0)
+                timeout=split_timeout,
+                allow_redirects=False
             )
+            elapsed_ms = round((time.perf_counter() - start_t) * 1000, 2)
+            self.last_latency_ms = elapsed_ms
 
-            if response.status_code == 200:
-                return {
-                    "status": "available",
+            if 200 <= response.status_code < 300:
+                self.last_success_time = time.time()
+                self.last_error = None
+                res = {
                     "provider": "searxng",
+                    "healthy": True,
+                    "status": "HEALTHY",
+                    "status_code": response.status_code,
+                    "latency_ms": elapsed_ms,
+                    "error": None,
                     "url": self.base_url,
-                    "healthy_engines_fast": self.health_tracker.get_healthy_engines("fast"),
-                    "cooldown_engines": self.health_tracker.get_cooldown_engines()
+                    "cached": False,
+                    "timestamp": time.time(),
                 }
+                with self._health_cache_lock:
+                    self._cached_health = dict(res)
+                    self._cached_health_timestamp = res["timestamp"]
+                    self._health_cache_expires_at = res["timestamp"] + self._health_cache_ttl
+                return res
+            else:
+                err_msg = f"HTTP {response.status_code}"
+                if getattr(response, "is_redirect", False) or (300 <= response.status_code < 400):
+                    err_msg = f"Redirect rejected: HTTP {response.status_code}"
+                self.last_error = err_msg
+                res = {
+                    "provider": "searxng",
+                    "healthy": False,
+                    "status": "UNHEALTHY",
+                    "status_code": response.status_code,
+                    "latency_ms": elapsed_ms,
+                    "error": err_msg,
+                    "url": self.base_url,
+                    "cached": False,
+                    "timestamp": time.time(),
+                }
+                with self._health_cache_lock:
+                    self._cached_health = dict(res)
+                    self._cached_health_timestamp = res["timestamp"]
+                    self._health_cache_expires_at = res["timestamp"] + self._failure_cache_ttl
+                return res
 
-            return {
-                "status": "unavailable",
+        except requests.exceptions.Timeout as tex:
+            elapsed_ms = round((time.perf_counter() - start_t) * 1000, 2)
+            err_msg = f"Probe timed out after {bounded_timeout}s: {tex}"
+            self.last_error = err_msg
+            res = {
                 "provider": "searxng",
-                "status_code": response.status_code,
-                "healthy_engines_fast": self.health_tracker.get_healthy_engines("fast"),
-                "cooldown_engines": self.health_tracker.get_cooldown_engines()
+                "healthy": False,
+                "status": "TIMEOUT",
+                "status_code": None,
+                "latency_ms": elapsed_ms,
+                "error": err_msg,
+                "url": self.base_url,
+                "cached": False,
+                "timestamp": time.time(),
             }
+            with self._health_cache_lock:
+                self._cached_health = dict(res)
+                self._cached_health_timestamp = res["timestamp"]
+                self._health_cache_expires_at = res["timestamp"] + self._failure_cache_ttl
+            return res
 
-        except Exception as exc:
-            return {
-                "status": "unavailable",
+        except requests.exceptions.ConnectionError as cex:
+            err_msg = f"Connection failed: {cex}"
+            self.last_error = err_msg
+            res = {
                 "provider": "searxng",
-                "error": str(exc),
-                "healthy_engines_fast": self.health_tracker.get_healthy_engines("fast"),
-                "cooldown_engines": self.health_tracker.get_cooldown_engines()
+                "healthy": False,
+                "status": "UNREACHABLE",
+                "status_code": None,
+                "latency_ms": 0.0,
+                "error": err_msg,
+                "url": self.base_url,
+                "cached": False,
+                "timestamp": time.time(),
             }
+            with self._health_cache_lock:
+                self._cached_health = dict(res)
+                self._cached_health_timestamp = res["timestamp"]
+                self._health_cache_expires_at = res["timestamp"] + self._failure_cache_ttl
+            return res
+
+        except Exception as ex:
+            err_msg = f"Unexpected probe error: {ex}"
+            self.last_error = err_msg
+            res = {
+                "provider": "searxng",
+                "healthy": False,
+                "status": "UNREACHABLE",
+                "status_code": None,
+                "latency_ms": 0.0,
+                "error": err_msg,
+                "url": self.base_url,
+                "cached": False,
+                "timestamp": time.time(),
+            }
+            with self._health_cache_lock:
+                self._cached_health = dict(res)
+                self._cached_health_timestamp = res["timestamp"]
+                self._health_cache_expires_at = res["timestamp"] + self._failure_cache_ttl
+            return res
+
+    def is_available(self) -> bool:
+        """
+        Returns True only if base_url is configured and check_health indicates healthy.
+        Uses cached health status to ensure fast routing (<1ms).
+        """
+        if not self.base_url:
+            return False
+        return self.check_health(force_probe=False).get("healthy", False)
+
+    def health_check(self) -> Dict[str, Any]:
+        """Backward-compatible health check delegating to check_health()."""
+        health = self.check_health(force_probe=True)
+        res = {
+            "status": "available" if health.get("healthy") else "unavailable",
+            "provider": "searxng",
+            "url": self.base_url,
+            "healthy": health.get("healthy", False),
+            "healthy_engines_fast": self.health_tracker.get_healthy_engines("fast"),
+            "cooldown_engines": self.health_tracker.get_cooldown_engines()
+        }
+        if health.get("status_code") is not None:
+            res["status_code"] = health["status_code"]
+        if health.get("error"):
+            res["error"] = health["error"]
+        return res
 
     def search_web(
         self,
@@ -609,6 +1136,34 @@ class SearxNGProvider(BaseSearchProvider):
         if selected_engines:
             params["engines"] = ",".join(selected_engines)
 
+        # Validate endpoint before search
+        is_valid, validation_error = validate_searxng_endpoint(self.base_url)
+        if not is_valid:
+            self.last_error = f"Invalid SearXNG configuration: {validation_error}"
+            return {
+                "provider": "searxng",
+                "success": False,
+                "status": "SEARCH_FAILED",
+                "query": clean_query,
+                "results": [],
+                "relevant_count": 0,
+                "irrelevant_count": 0,
+                "avg_relevance": 0.0,
+                "top_relevance": 0.0,
+                "latency_ms": 0.0,
+                "searxng_total_ms": 0.0,
+                "searxng_fast_ms": 0.0,
+                "searxng_deep_ms": 0.0,
+                "profile": profile,
+                "engine_count_requested": len(selected_engines),
+                "engines_requested": selected_engines,
+                "engine_failures": 0,
+                "engine_cooldowns": len(self.health_tracker.get_cooldown_engines()),
+                "unresponsive_engines": [],
+                "attempts": 0,
+                "error": f"Invalid SearXNG configuration: {validation_error}"
+            }
+
         unresponsive_raw = []
         try:
             response = self._session.get(
@@ -618,8 +1173,36 @@ class SearxNGProvider(BaseSearchProvider):
                     "Accept": "application/json",
                     "User-Agent": "NEXUS-AI/1.0"
                 },
-                timeout=(1.0, request_timeout)
+                timeout=(1.0, request_timeout),
+                allow_redirects=False
             )
+
+            if getattr(response, "is_redirect", False) or (300 <= response.status_code < 400):
+                self.last_error = f"Redirect rejected: HTTP {response.status_code}"
+                elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
+                return {
+                    "provider": "searxng",
+                    "success": False,
+                    "status": "SEARCH_FAILED",
+                    "query": clean_query,
+                    "results": [],
+                    "relevant_count": 0,
+                    "irrelevant_count": 0,
+                    "avg_relevance": 0.0,
+                    "top_relevance": 0.0,
+                    "latency_ms": elapsed_ms,
+                    "searxng_total_ms": elapsed_ms,
+                    "searxng_fast_ms": elapsed_ms if profile == "fast" else 0.0,
+                    "searxng_deep_ms": elapsed_ms if profile != "fast" else 0.0,
+                    "profile": profile,
+                    "engine_count_requested": len(selected_engines),
+                    "engines_requested": selected_engines,
+                    "engine_failures": 0,
+                    "engine_cooldowns": len(self.health_tracker.get_cooldown_engines()),
+                    "unresponsive_engines": [],
+                    "attempts": 1,
+                    "error": f"Redirect rejected: HTTP {response.status_code}"
+                }
 
             response.raise_for_status()
             data = response.json()
