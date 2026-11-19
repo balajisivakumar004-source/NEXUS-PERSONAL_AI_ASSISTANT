@@ -353,7 +353,7 @@ class BrainManager:
 
         # 2. Intelligent Model Router Multi-Provider Selection & Failover
         from core.routing import model_router
-        explicit_p = target_provider if target_provider in ['gemini', 'groq', 'openrouter', 'ollama'] else (
+        explicit_p = target_provider if target_provider in ['gemini', 'nvidia', 'groq', 'openrouter', 'ollama'] else (
             'ollama' if target_page == 'offline' else None
         )
 

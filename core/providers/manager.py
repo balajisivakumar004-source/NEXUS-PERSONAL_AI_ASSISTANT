@@ -107,9 +107,9 @@ class APIProviderManager:
         enable_tavily: bool = True
     ) -> Dict[str, Any]:
         """
-        Standardized Fallback Flow:
-        1. Try NVIDIA NIM Provider if available.
-        2. Try Gemini Provider if available.
+        Standardized Fallback Flow (Option 4A: Gemini Primary, NVIDIA NIM Secondary):
+        1. Try Gemini Provider if available.
+        2. Try NVIDIA NIM Provider if available.
         3. Try Groq Provider if available.
         4. Try OpenRouter Provider if available.
         5. Try Ollama Provider.
@@ -119,23 +119,7 @@ class APIProviderManager:
         if messages:
             last_user_msg = next((m.get('content', '') for m in reversed(messages) if m.get('role') == 'user'), prompt or '')
 
-        # 1. Try NVIDIA NIM
-        if self.nvidia.is_available():
-            try:
-                res = self.nvidia.generate(
-                    prompt=prompt,
-                    messages=messages,
-                    system_instruction=system_instruction,
-                    max_tokens=max_tokens,
-                    temperature=temperature,
-                    on_chunk=on_chunk
-                )
-                if res and not res.startswith("NVIDIA API error:"):
-                    return {"provider": "nvidia", "reply": res, "fallback_used": False}
-            except Exception:
-                pass
-
-        # 2. Try Gemini
+        # 1. Try Gemini (Primary under Option 4A)
         if self.gemini.is_available():
             try:
                 res = self.gemini.generate(
@@ -147,7 +131,23 @@ class APIProviderManager:
                     on_chunk=on_chunk
                 )
                 if res and not res.startswith("Google Gemini API error:"):
-                    return {"provider": "gemini", "reply": res, "fallback_used": True}
+                    return {"provider": "gemini", "reply": res, "fallback_used": False}
+            except Exception:
+                pass
+
+        # 2. Try NVIDIA NIM (Secondary Fallback under Option 4A)
+        if self.nvidia.is_available():
+            try:
+                res = self.nvidia.generate(
+                    prompt=prompt,
+                    messages=messages,
+                    system_instruction=system_instruction,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                    on_chunk=on_chunk
+                )
+                if res and not res.startswith("NVIDIA API error:"):
+                    return {"provider": "nvidia", "reply": res, "fallback_used": True}
             except Exception:
                 pass
 
@@ -204,6 +204,17 @@ class APIProviderManager:
             "reply": "Live web search and AI generation are temporarily unavailable.",
             "fallback_used": True
         }
+
+    def close(self):
+        """Close any open provider connections/sessions."""
+        if hasattr(self.nvidia, "close"):
+            self.nvidia.close()
+        if hasattr(self.searxng, "close"):
+            self.searxng.close()
+        if hasattr(self.alternate_search, "close"):
+            self.alternate_search.close()
+        if hasattr(self.search_router, "close"):
+            self.search_router.close()
 
 
 provider_manager = APIProviderManager()

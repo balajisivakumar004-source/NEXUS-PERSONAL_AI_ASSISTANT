@@ -48,6 +48,16 @@ class NvidiaProvider(BaseLLMProvider):
                     self._session = session
         return self._session
 
+    def close(self):
+        """Closes the underlying requests session cleanly."""
+        with self._lock:
+            if self._session is not None:
+                try:
+                    self._session.close()
+                except Exception:
+                    pass
+                self._session = None
+
     def reload_config(self, api_key: Optional[str] = None, default_model: Optional[str] = None):
         with self._lock:
             if api_key is not None:
@@ -168,34 +178,67 @@ class NvidiaProvider(BaseLLMProvider):
             elapsed_sec = round(elapsed_ms / 1000, 2)
 
             if res.status_code == 200:
-                body = res.json()
-                choices = body.get("choices", [])
-                if choices:
-                    raw_text = choices[0].get("message", {}).get("content", "")
-                    clean_text = self._clean_response_text(raw_text)
-                    if on_chunk and clean_text:
-                        on_chunk(clean_text)
+                try:
+                    body = res.json()
+                except Exception as json_err:
+                    self.last_error = f"NVIDIA NIM malformed JSON: {json_err}"
+                    print(f"[AI] NVIDIA NIM: malformed JSON ({elapsed_sec}s)")
+                    return f"NVIDIA API error: malformed JSON response: {json_err}"
 
-                    self.last_latency_ms = elapsed_ms
-                    self.last_success_time = time.time()
-                    self.last_used_model = target_model
-                    self.last_error = None
-                    print(f"[AI] NVIDIA NIM: success {elapsed_sec}s")
-                    return clean_text
+                choices = body.get("choices", [])
+                if choices and isinstance(choices, list):
+                    first_choice = choices[0]
+                    if isinstance(first_choice, dict):
+                        raw_text = first_choice.get("message", {}).get("content", "")
+                        if raw_text is not None and isinstance(raw_text, str) and raw_text.strip():
+                            clean_text = self._clean_response_text(raw_text)
+                            if on_chunk and clean_text:
+                                on_chunk(clean_text)
+
+                            self.last_latency_ms = elapsed_ms
+                            self.last_success_time = time.time()
+                            self.last_used_model = target_model
+                            self.last_error = None
+                            print(f"[AI] NVIDIA NIM: success {elapsed_sec}s")
+                            return clean_text
+                        else:
+                            self.last_error = "NVIDIA NIM returned empty content."
+                            print(f"[AI] NVIDIA NIM: empty content ({elapsed_sec}s)")
+                            return "NVIDIA API error: empty content in response"
+                    else:
+                        self.last_error = "NVIDIA NIM choice format invalid."
+                        print(f"[AI] NVIDIA NIM: invalid choice structure ({elapsed_sec}s)")
+                        return "NVIDIA API error: invalid choice structure in response"
                 else:
                     self.last_error = "NVIDIA NIM returned empty choices list."
-                    print(f"[AI] NVIDIA NIM: empty response ({elapsed_sec}s)")
+                    print(f"[AI] NVIDIA NIM: empty choices ({elapsed_sec}s)")
                     return "NVIDIA API error: empty choices list"
             else:
-                self.last_error = f"NVIDIA NIM HTTP {res.status_code}: {res.text[:120]}"
+                status_desc = {
+                    400: "Invalid Request",
+                    401: "Unauthorized",
+                    403: "Forbidden",
+                    404: "Model Not Found",
+                    429: "Rate Limit / Quota Exceeded",
+                    500: "Internal Server Error",
+                    502: "Bad Gateway",
+                    503: "Service Unavailable"
+                }.get(res.status_code, "Error")
+                self.last_error = f"NVIDIA NIM HTTP {res.status_code} ({status_desc}): {res.text[:120]}"
                 print(f"[AI] NVIDIA NIM: failed HTTP {res.status_code} ({elapsed_sec}s)")
-                return f"NVIDIA API error: HTTP {res.status_code}"
+                return f"NVIDIA API error: HTTP {res.status_code} - {status_desc}: {res.text[:120]}"
 
-        except requests.exceptions.Timeout:
+        except requests.exceptions.Timeout as tex:
             elapsed_sec = round((time.perf_counter() - t_start), 2)
-            self.last_error = f"NVIDIA NIM timed out after {req_timeout}s"
+            self.last_error = f"NVIDIA NIM timed out after {req_timeout}s: {tex}"
             print(f"[AI] NVIDIA NIM: timeout {elapsed_sec}s")
-            return f"NVIDIA API error: request timed out after {req_timeout}s"
+            return f"NVIDIA API error: request timed out after {req_timeout}s: {tex}"
+
+        except requests.exceptions.ConnectionError as cex:
+            elapsed_sec = round((time.perf_counter() - t_start), 2)
+            self.last_error = f"NVIDIA NIM connection failed: {cex}"
+            print(f"[AI] NVIDIA NIM: connection failed ({elapsed_sec}s)")
+            return f"NVIDIA API error: connection failed: {cex}"
 
         except Exception as ex:
             elapsed_sec = round((time.perf_counter() - t_start), 2)

@@ -50,25 +50,34 @@ class ModelRouter:
         # If user/caller explicitly requested a provider
         if explicit_provider and explicit_provider.lower() in ["nvidia", "gemini", "groq", "openrouter", "ollama"]:
             target_p = explicit_provider.lower()
-            models = ModelRegistry.get_provider_models(target_p)
-            candidates = []
-            for m in models:
-                candidates.append({
-                    "provider": target_p,
-                    "model": m["model_id"],
-                    "reason": f"Explicitly requested {target_p}"
-                })
-            # Add other providers as fallback
-            for fb in self.PROVIDER_PREFERENCES.get(task_type, ["nvidia", "gemini", "groq", "openrouter", "ollama"]):
-                if fb != target_p:
-                    m_id = ModelRegistry.get_default_model(fb)
-                    if m_id:
-                        candidates.append({
-                            "provider": fb,
-                            "model": m_id,
-                            "reason": f"Fallback provider for {task_type}"
-                        })
-            return candidates
+            # Strict capability safety: never route vision-dependent requests to text-only providers (e.g. nvidia)
+            if "vision" in required_capabilities and target_p == "nvidia":
+                target_p = None
+            else:
+                models = ModelRegistry.get_provider_models(target_p)
+                if required_capabilities:
+                    models = [m for m in models if set(required_capabilities).issubset(set(m.get("capabilities", [])))]
+                candidates = []
+                for m in models:
+                    candidates.append({
+                        "provider": target_p,
+                        "model": m["model_id"],
+                        "reason": f"Explicitly requested {target_p}"
+                    })
+                # Add other providers as fallback (filtered by capabilities)
+                fallback_prefs = self.PROVIDER_PREFERENCES.get(task_type, ["gemini", "nvidia", "groq", "openrouter", "ollama"])
+                compatible_models = ModelRegistry.get_models_for_capabilities(required_capabilities)
+                for fb in fallback_prefs:
+                    if fb != target_p:
+                        fb_models = [m for m in compatible_models if m["provider"] == fb]
+                        if fb_models:
+                            candidates.append({
+                                "provider": fb,
+                                "model": fb_models[0]["model_id"],
+                                "reason": f"Fallback provider for {task_type}"
+                            })
+                if candidates:
+                    return candidates
 
         preference_order = self.PROVIDER_PREFERENCES.get(task_type, ["gemini", "groq", "openrouter", "ollama"])
         
@@ -423,7 +432,7 @@ class ModelRouter:
             "providers_health": self.health_manager.get_all_health(),
             "registry_models_count": len(ModelRegistry.MODELS),
             "configured_providers": [
-                p for p in ["gemini", "groq", "openrouter", "ollama"]
+                p for p in ["gemini", "nvidia", "groq", "openrouter", "ollama"]
                 if getattr(self.provider_manager, p, None) and getattr(self.provider_manager, p).is_available()
             ]
         }
