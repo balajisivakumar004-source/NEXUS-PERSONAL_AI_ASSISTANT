@@ -7,10 +7,41 @@ import os
 import sys
 import threading
 import statistics
+import tempfile
+import shutil
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../server')))
+
+# Configure isolated test environment and ensure datastore guard is armed for unittest runs
+if os.environ.get('NEXUS_TEST_MODE') != '1':
+    os.environ['NEXUS_TEST_MODE'] = '1'
+
+_BOOTSTRAP_TEMP_DIR = os.path.join(tempfile.gettempdir(), 'nexus_ocr_bootstrap')
+os.makedirs(_BOOTSTRAP_TEMP_DIR, exist_ok=True)
+if not os.environ.get('NEXUS_AUTH_DIR'):
+    os.environ['NEXUS_AUTH_DIR'] = os.path.join(_BOOTSTRAP_TEMP_DIR, 'auth')
+    os.makedirs(os.environ['NEXUS_AUTH_DIR'], exist_ok=True)
+if not os.environ.get('NEXUS_MEMORY_FILE'):
+    os.environ['NEXUS_MEMORY_FILE'] = os.path.join(_BOOTSTRAP_TEMP_DIR, 'nexus_test_dummy_mem.json')
+    if not os.path.exists(os.environ['NEXUS_MEMORY_FILE']):
+        with open(os.environ['NEXUS_MEMORY_FILE'], 'w', encoding='utf-8') as f:
+            f.write("{}")
+if not os.environ.get('NEXUS_CONVERSATIONS_FILE'):
+    os.environ['NEXUS_CONVERSATIONS_FILE'] = os.path.join(_BOOTSTRAP_TEMP_DIR, 'conversations.json')
+    if not os.path.exists(os.environ['NEXUS_CONVERSATIONS_FILE']):
+        with open(os.environ['NEXUS_CONVERSATIONS_FILE'], 'w', encoding='utf-8') as f:
+            f.write("{}")
+if not os.environ.get('NEXUS_SHIELD_DIR'):
+    os.environ['NEXUS_SHIELD_DIR'] = os.path.join(_BOOTSTRAP_TEMP_DIR, 'shield')
+    os.makedirs(os.environ['NEXUS_SHIELD_DIR'], exist_ok=True)
+
+from tests.datastore_guard import (
+    ensure_unittest_guard_armed,
+    reset_application_singletons,
+)
+ensure_unittest_guard_armed()
 
 from core.ocr_service import OCRService, ocr_service
 from core.memory.memory_manager import MemoryManager
@@ -31,20 +62,35 @@ def _create_test_image(text="SAMPLE TEXT", width=300, height=100, bg="white", fg
 class TestOCRAcceptance(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        import tempfile
-        cls.temp_dir = tempfile.mkdtemp()
+        cls._temp_dir_obj = tempfile.TemporaryDirectory()
+        cls.temp_dir = cls._temp_dir_obj.name
+        cls.test_auth_dir = os.path.join(cls.temp_dir, 'auth')
+        os.makedirs(cls.test_auth_dir, exist_ok=True)
         cls.test_conv_file = os.path.join(cls.temp_dir, 'conversations.json')
+        cls.test_mem_file = os.path.join(cls.temp_dir, 'nexus_memory.json')
+        cls.test_shield_dir = os.path.join(cls.temp_dir, 'shield')
+        os.makedirs(cls.test_shield_dir, exist_ok=True)
         with open(cls.test_conv_file, 'w', encoding='utf-8') as f:
             f.write("{}")
+        with open(cls.test_mem_file, 'w', encoding='utf-8') as f:
+            f.write("{}")
         os.environ['NEXUS_TEST_MODE'] = '1'
+        os.environ['NEXUS_AUTH_DIR'] = cls.test_auth_dir
         os.environ['NEXUS_CONVERSATIONS_FILE'] = cls.test_conv_file
+        os.environ['NEXUS_MEMORY_FILE'] = cls.test_mem_file
+        os.environ['NEXUS_SHIELD_DIR'] = cls.test_shield_dir
+        reset_application_singletons(auth_dir=cls.test_auth_dir, memory_file=cls.test_mem_file)
 
     @classmethod
     def tearDownClass(cls):
-        import shutil
+        reset_application_singletons(auth_dir=None, memory_file=None)
         os.environ.pop('NEXUS_TEST_MODE', None)
+        os.environ.pop('NEXUS_AUTH_DIR', None)
         os.environ.pop('NEXUS_CONVERSATIONS_FILE', None)
-        shutil.rmtree(cls.temp_dir, ignore_errors=True)
+        os.environ.pop('NEXUS_MEMORY_FILE', None)
+        os.environ.pop('NEXUS_SHIELD_DIR', None)
+        if hasattr(cls, '_temp_dir_obj') and cls._temp_dir_obj:
+            cls._temp_dir_obj.cleanup()
 
     def setUp(self):
         self.ocr = OCRService()
@@ -191,21 +237,28 @@ class TestOCRAcceptance(unittest.TestCase):
         """
         TEST 9 — OCR + MEMORY
         Memory write, isolation, and delete of OCR text when explicitly saved.
+        Uses an isolated temporary directory to ensure tests/test_ocr_mem.json
+        is never modified.
         """
-        mem = MemoryManager(storage_path=os.path.join(os.path.dirname(__file__), "test_ocr_mem.json"))
-        session_id = "sess_ocr_mem"
+        orig_fixture_path = os.path.join(os.path.dirname(__file__), "test_ocr_mem.json")
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            temp_mem_path = os.path.join(tmp_dir, "test_ocr_mem.json")
+            shutil.copy2(orig_fixture_path, temp_mem_path)
 
-        # Explicit save of OCR receipt data
-        ocr_text = "Receipt #404: $85.00 Total"
-        mem.store_memory(session_id=session_id, key="receipt_404", content=ocr_text)
+            mem = MemoryManager(storage_path=temp_mem_path)
+            session_id = "sess_ocr_mem"
 
-        mems = mem.get_memories(session_id=session_id)
-        self.assertEqual(len(mems), 1)
-        self.assertEqual(mems[0]["content"], ocr_text)
+            # Explicit save of OCR receipt data
+            ocr_text = "Receipt #404: $85.00 Total"
+            mem.store_memory(session_id=session_id, key="receipt_404", content=ocr_text)
 
-        # Delete
-        mem.delete_memory(session_id=session_id, key_or_id="receipt_404")
-        self.assertEqual(len(mem.get_memories(session_id=session_id)), 0)
+            mems = mem.get_memories(session_id=session_id)
+            self.assertEqual(len(mems), 1)
+            self.assertEqual(mems[0]["content"], ocr_text)
+
+            # Delete
+            mem.delete_memory(session_id=session_id, key_or_id="receipt_404")
+            self.assertEqual(len(mem.get_memories(session_id=session_id)), 0)
 
     def test_10_ocr_plus_search(self):
         """
@@ -235,8 +288,10 @@ class TestOCRAcceptance(unittest.TestCase):
                     search_res = engine.research_and_synthesize(query, bypass_cache=True)
                     self.assertEqual(search_res["status"], "success")
                     self.assertIn("Elon Musk", search_res["reply"])
-                    self.assertIn("[1]", search_res["reply"])
+                    self.assertIn("Tesla Leadership", search_res["reply"])
+                    self.assertIn("https://tesla.com/execs", search_res["reply"])
                     self.assertIn("Sources:", search_res["reply"])
+                    self.assertTrue(any(s.get("url") == "https://tesla.com/execs" for s in search_res.get("sources", [])))
 
     def test_11_malformed_input(self):
         """
