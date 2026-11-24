@@ -1,5 +1,56 @@
+import os
+import sys
+import json
 import re
-from typing import Dict, Any, Optional, List, Tuple
+from typing import Dict, Any, Optional, List, Tuple, Callable
+
+
+_location_resolver_callback: Optional[Callable[[], Optional[Dict[str, Any]]]] = None
+
+def set_location_resolver(resolver: Optional[Callable[[], Optional[Dict[str, Any]]]]) -> None:
+    """Register a lightweight resolver function to provide location context without import cycles."""
+    global _location_resolver_callback
+    _location_resolver_callback = resolver
+
+def get_location_resolver() -> Optional[Callable[[], Optional[Dict[str, Any]]]]:
+    global _location_resolver_callback
+    return _location_resolver_callback
+
+def resolve_location_context(
+    current_location: Optional[Dict[str, Any]] = None,
+    location_resolver: Optional[Callable[[], Optional[Dict[str, Any]]]] = None
+) -> Optional[Dict[str, Any]]:
+    """Resolves location context without an inline module import cycle."""
+    if current_location is not None:
+        return current_location
+    if location_resolver is not None:
+        try:
+            return location_resolver()
+        except Exception:
+            pass
+    if _location_resolver_callback is not None:
+        try:
+            return _location_resolver_callback()
+        except Exception:
+            pass
+    # If core.location_service is already imported in sys.modules, read from it safely
+    loc_mod = sys.modules.get("core.location_service")
+    if loc_mod and hasattr(loc_mod, "location_service"):
+        try:
+            return loc_mod.location_service.get_current_location()
+        except Exception:
+            pass
+    # Lightweight direct file read (no module import required)
+    loc_file = os.environ.get("NEXUS_LOCATION_FILE") or os.path.abspath(
+        os.path.join(os.path.dirname(__file__), "..", "..", "data", "location_state.json")
+    )
+    if os.path.exists(loc_file):
+        try:
+            with open(loc_file, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return None
 
 
 class QueryOptimizer:
@@ -243,7 +294,13 @@ class QueryOptimizer:
         return user_text
 
     @classmethod
-    def optimize_query(cls, user_text: str, history: Optional[List[Dict[str, str]]] = None) -> Tuple[str, str, List[str]]:
+    def optimize_query(
+        cls,
+        user_text: str,
+        history: Optional[List[Dict[str, str]]] = None,
+        current_location: Optional[Dict[str, Any]] = None,
+        location_resolver: Optional[Callable[[], Optional[Dict[str, Any]]]] = None,
+    ) -> Tuple[str, str, List[str]]:
         """
         Returns (primary_search_query, intent, sub_queries).
         Enforces privacy sanitization and maximum query length bounding.
@@ -282,8 +339,10 @@ class QueryOptimizer:
             has_city = bool(re.search(r'\b(in|at|for)\s+([a-zA-Z\s]+)', lower_q))
             if not has_city:
                 try:
-                    from core.location_service import location_service
-                    cur_loc = location_service.get_current_location()
+                    cur_loc = resolve_location_context(
+                        current_location=current_location,
+                        location_resolver=location_resolver
+                    )
                     if cur_loc and cur_loc.get("city") and cur_loc.get("city") != "Current Area":
                         cleaned = f"{cleaned} in {cur_loc.get('city')}"
                         lower_q = cleaned.lower()

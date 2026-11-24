@@ -1,4 +1,5 @@
 import os
+import sys
 import re
 import math
 import json
@@ -49,26 +50,42 @@ INVALID_EXPLICIT_LOCATIONS = {
 }
 
 class MapsPlacesService:
-    def __init__(self):
+    def __init__(self, google_api_key: Optional[str] = None, serper_api_key: Optional[str] = None):
         self.headers = {
             'User-Agent': 'NEXUS-AI-Assistant/2.0 (Windows NT 10.0; Win64; x64)'
         }
         self._geocode_cache = {}
         self._reverse_cache = {}
+        self._google_api_key = google_api_key
+        self._serper_api_key = serper_api_key
 
     def get_google_api_key(self) -> str:
-        try:
-            from core.providers import provider_manager
-            return provider_manager.maps.api_key or os.environ.get("GOOGLE_MAPS_API_KEY", "")
-        except Exception:
-            return os.environ.get("GOOGLE_MAPS_API_KEY", "")
+        if self._google_api_key:
+            return self._google_api_key
+        key = os.environ.get("GOOGLE_MAPS_API_KEY", "")
+        if key:
+            return key
+        # Safe fallback: check sys.modules for loaded provider_manager without triggering circular import
+        prov_mod = sys.modules.get("core.providers") or sys.modules.get("core.providers.manager")
+        if prov_mod:
+            pm = getattr(prov_mod, "provider_manager", None)
+            if pm and hasattr(pm, "maps") and pm.maps.api_key:
+                return pm.maps.api_key
+        return ""
 
     def get_serper_api_key(self) -> str:
-        try:
-            from core.providers import provider_manager
-            return provider_manager.serper.api_key or os.environ.get("SERPER_API_KEY", "")
-        except Exception:
-            return os.environ.get("SERPER_API_KEY", "")
+        if self._serper_api_key:
+            return self._serper_api_key
+        key = os.environ.get("SERPER_API_KEY", "")
+        if key:
+            return key
+        # Safe fallback: check sys.modules for loaded provider_manager without triggering circular import
+        prov_mod = sys.modules.get("core.providers") or sys.modules.get("core.providers.manager")
+        if prov_mod:
+            pm = getattr(prov_mod, "provider_manager", None)
+            if pm and hasattr(pm, "serper") and pm.serper.api_key:
+                return pm.serper.api_key
+        return ""
 
     def geocode_city_or_address(self, query: str) -> Optional[Dict[str, Any]]:
         """Geocode a city or address name to latitude and longitude using Google, Serper, or Nominatim."""

@@ -20,10 +20,21 @@ class LocationService:
     Strictly enforces verified location sources and rejects guesses, search inferences, or unknown origins.
     """
 
-    def __init__(self):
+    def __init__(self, maps_service: Optional[Any] = None):
         self._lock = threading.Lock()
         self._current_location: Optional[Dict[str, Any]] = None
+        self._maps_service = maps_service
         self._load_saved_location()
+
+    def _get_maps_service(self) -> Optional[Any]:
+        """Resolves maps and places service instance (injected or canonical singleton)."""
+        if self._maps_service is not None:
+            return self._maps_service
+        try:
+            from core.maps_places_service import maps_places_service
+            return maps_places_service
+        except Exception:
+            return None
 
     def _normalize_source(self, source: Optional[str]) -> str:
         if not source:
@@ -125,13 +136,13 @@ class LocationService:
         # Reverse geocode if city/region/name not provided
         if not city or not region or not name:
             try:
-                from core.maps_places_service import MapsPlacesService
-                maps_svc = MapsPlacesService()
-                geo = maps_svc.reverse_geocode(lat, lon)
-                if geo:
-                    geo_city = geo.get("city") or geo.get("district") or ""
-                    geo_state = geo.get("state") or geo.get("region") or ""
-                    geo_country = geo.get("country") or ""
+                maps_svc = self._get_maps_service()
+                if maps_svc:
+                    geo = maps_svc.reverse_geocode(lat, lon)
+                    if geo:
+                        geo_city = geo.get("city") or geo.get("district") or ""
+                        geo_state = geo.get("state") or geo.get("region") or ""
+                        geo_country = geo.get("country") or ""
                     
                     if not city:
                         city = geo_city or "Current Area"
@@ -182,22 +193,22 @@ class LocationService:
         if not clean_query:
             return None
 
-        try:
-            from core.maps_places_service import MapsPlacesService
-            maps_svc = MapsPlacesService()
-            geo = maps_svc.geocode_city_or_address(clean_query)
-            if geo and "lat" in geo and "lon" in geo:
-                return self.update_location(
-                    latitude=geo["lat"],
-                    longitude=geo["lon"],
-                    source="manual-location",
-                    name=geo.get("display_name", clean_query),
-                    city=geo.get("city") or clean_query,
-                    region=geo.get("state") or "",
-                    country=geo.get("country") or ""
-                )
-        except Exception as e:
-            print(f"[LocationService] Geocoding manual location error: {e}")
+        maps_svc = self._get_maps_service()
+        if maps_svc:
+            try:
+                geo = maps_svc.geocode_city_or_address(clean_query)
+                if geo and "lat" in geo and "lon" in geo:
+                    return self.update_location(
+                        latitude=geo["lat"],
+                        longitude=geo["lon"],
+                        source="manual-location",
+                        name=geo.get("display_name", clean_query),
+                        city=geo.get("city") or clean_query,
+                        region=geo.get("state") or "",
+                        country=geo.get("country") or ""
+                    )
+            except Exception as e:
+                print(f"[LocationService] Geocoding manual location error: {e}")
 
         return None
 

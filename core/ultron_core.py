@@ -10,11 +10,28 @@ from task_router.device_router import device_router
 from core.math_evaluator import math_evaluator
 
 class UltronCore:
-    def __init__(self):
+    def __init__(self, history_provider=None):
         logger.info('ENGINE', 'Ultron Core Python AI Engine initialized.')
         self.memory = MemoryManager()
+        self._history_provider = history_provider
 
-    def process_message(self, user_message, confidence="0.95", on_chunk=None, on_thought=None, page='home', provider=None, latitude=None, longitude=None, location_source=None, image_data=None, file_data=None, file_name=None, file_type=None, conversation_id=None, intent=None, file_id=None, workspace=None, selected_place=None, request_id=None):
+    @staticmethod
+    def _resolve_history_provider():
+        """Resolves conversation history provider without importing server/__init__.py / Flask application."""
+        sm = sys.modules.get("server.sync_manager") or sys.modules.get("sync_manager")
+        if sm and hasattr(sm, "get_session_history"):
+            return sm
+        try:
+            import server.sync_manager as sync_manager_mod
+            return sync_manager_mod
+        except Exception:
+            try:
+                import sync_manager as sync_manager_mod
+                return sync_manager_mod
+            except Exception:
+                return None
+
+    def process_message(self, user_message, confidence="0.95", on_chunk=None, on_thought=None, page='home', provider=None, latitude=None, longitude=None, location_source=None, image_data=None, file_data=None, file_name=None, file_type=None, conversation_id=None, intent=None, file_id=None, workspace=None, selected_place=None, request_id=None, history_provider=None):
         if (not user_message or not user_message.strip()) and not image_data and not file_data and not file_id and not selected_place:
             raise ValueError("Empty message received.")
 
@@ -32,11 +49,13 @@ class UltronCore:
         session_id = str(conversation_id or "default_session")
         conversation_memory.set_session(session_id)
 
-        # Restore history from persistent sync_manager if conversation memory is empty for this session
+        # Restore history from persistent history provider if conversation memory is empty for this session
         if not conversation_memory.get_history(session_id):
             try:
-                from server import sync_manager
-                stored_msgs = sync_manager.get_session_history(session_id)
+                hp = history_provider or self._history_provider
+                if hp is None:
+                    hp = self._resolve_history_provider()
+                stored_msgs = hp.get_session_history(session_id) if (hp and hasattr(hp, "get_session_history")) else None
                 # [Sub-Phase 3.2 Dynamic Context] Budgeted session history restoration
                 if stored_msgs:
                     from core.context import context_budget_manager

@@ -81,89 +81,23 @@ logger = logging.getLogger("nexus.research.quick")
 # SOURCE TYPE & DOMAIN HEURISTICS
 # =====================================================================
 
-OFFICIAL_TLDS = ('.gov', '.mil', '.int', '.gov.in', '.nic.in', '.gov.uk', '.gov.au', '.gc.ca', '.europa.eu')
-ACADEMIC_TLDS = ('.edu', '.ac.uk', '.edu.in', '.ac.in')
-
-OFFICIAL_DOMAINS = {
-    'who.int', 'nasa.gov', 'un.org', 'cdc.gov', 'fda.gov', 'energy.gov',
-    'whitehouse.gov', 'epa.gov', 'nhtsa.gov', 'darpa.mil', 'uspto.gov',
-    'ornl.gov', 'anl.gov', 'lbl.gov', 'nrel.gov', 'pnl.gov', 'sandia.gov',
-    'nih.gov', 'ncbi.nlm.nih.gov'
-}
-
-ACADEMIC_DOMAINS = {
-    'arxiv.org', 'nature.com', 'sciencedirect.com', 'cell.com', 'springer.com',
-    'pnas.org', 'biorxiv.org', 'chemrxiv.org', 'medrxiv.org', 'science.org',
-    'thelancet.com', 'nejm.org', 'royalsocietypublishing.org', 'frontiersin.org',
-    'mdpi.com', 'plos.org', 'wiley.com', 'tandfonline.com', 'cambridge.org',
-    'oxfordacademic.com', 'iop.org', 'aps.org', 'acs.org', 'rsc.org'
-}
-
-STANDARDS_DOMAINS = {
-    'w3.org', 'ieee.org', 'iso.org', 'ietf.org', 'nist.gov', 'sae.org',
-    'iec.ch', 'itu.int', '3gpp.org', 'ansi.org', 'bluetooth.com', 'usb.org'
-}
-
-TECH_PUB_DOMAINS = {
-    'spectrum.ieee.org', 'arstechnica.com', 'anandtech.com', 'semianalysis.com',
-    'battery-news.com', 'electrek.co', 'chargedevs.com', 'cleantechnica.com',
-    'techcrunch.com', 'theverge.com', 'wired.com', 'developer.mozilla.org',
-    'docs.python.org', 'github.com', 'tomshardware.com', 'venturebeat.com',
-    'zdnet.com', 'engadget.com', 'slashdot.org', 'thenextweb.com', 'eetimes.com',
-    'electronicdesign.com', 'batteriesnews.com', 'green-car-congress.com'
-}
-
-NEWS_DOMAINS = {
-    'reuters.com', 'apnews.com', 'bloomberg.com', 'bbc.com', 'wsj.com',
-    'ft.com', 'nytimes.com', 'theguardian.com', 'thehindu.com', 'economist.com',
-    'cnbc.com', 'forbes.com', 'marketwatch.com', 'nikkei.com', 'politico.com',
-    'washingtonpost.com'
-}
-
-COMMUNITY_DOMAINS = {
-    'reddit.com', 'quora.com', 'stackoverflow.com', 'stackexchange.com',
-    'news.ycombinator.com', 'discord.com'
-}
-
-BLOG_DOMAINS = {
-    'medium.com', 'substack.com', 'blogspot.com', 'wordpress.com',
-    'ghost.io', 'hashnode.dev', 'dev.to'
-}
-
-
-def extract_clean_domain(url: str) -> str:
-    """Extracts lowercase domain name without www prefix."""
-    try:
-        netloc = urlparse(url).netloc.lower()
-        if netloc.startswith("www."):
-            return netloc[4:]
-        return netloc or "unknown"
-    except Exception:
-        return "unknown"
-
-
-def classify_quick_source_type(url: str, title: str = "") -> str:
-    """Classifies source type for preference hierarchy."""
-    domain = extract_clean_domain(url)
-    path = urlparse(url).path.lower()
-
-    if any(domain.endswith(tld) for tld in OFFICIAL_TLDS) or domain in OFFICIAL_DOMAINS:
-        return "official"
-    if any(domain.endswith(tld) for tld in ACADEMIC_TLDS) or domain in ACADEMIC_DOMAINS or '/doi/' in path or '/pmc/' in path or '/abs/' in path:
-        return "academic"
-    if domain in STANDARDS_DOMAINS or any(s in path for s in ('/standards/', '/spec/', '/rfc/')):
-        return "standards"
-    if any(domain.startswith(sub) for sub in ('investor.', 'ir.', 'newsroom.', 'press.', 'developer.', 'docs.', 'engineering.', 'research.', 'about.')):
-        return "company_primary"
-    if domain in TECH_PUB_DOMAINS:
-        return "technical_publication"
-    if domain in NEWS_DOMAINS:
-        return "news"
-    if domain in BLOG_DOMAINS:
-        return "blog"
-    if domain in COMMUNITY_DOMAINS:
-        return "community"
-    return "general"
+# ---------------------------------------------------------------------
+# SHARED PRIMITIVES INTEGRATION (Roadmap Step 2.1)
+# ---------------------------------------------------------------------
+from core.research.common.url_utils import extract_clean_domain
+from core.research.common.domain_taxonomy import (
+    OFFICIAL_TLDS,
+    ACADEMIC_TLDS,
+    QUICK_OFFICIAL_DOMAINS as OFFICIAL_DOMAINS,
+    QUICK_ACADEMIC_DOMAINS as ACADEMIC_DOMAINS,
+    STANDARDS_DOMAINS,
+    QUICK_TECH_PUB_DOMAINS as TECH_PUB_DOMAINS,
+    NEWS_DOMAINS,
+    COMMUNITY_DOMAINS,
+    BLOG_DOMAINS,
+    classify_quick_source_type,
+)
+from core.research.common.citations import validate_quick_citations as shared_validate_quick_citations
 
 
 def score_quick_source(item: Dict[str, Any]) -> float:
@@ -236,28 +170,13 @@ def validate_quick_citations(report_text: str, valid_source_ids: List[str]) -> T
     """
     Validates [S#] citations in report text.
     Removes unsupported citation IDs and returns cleaned text and sorted list of cited IDs.
+    Delegates to shared citation primitive core.research.common.citations.
     """
-    if not report_text:
-        return "", []
-
-    valid_set = set(valid_source_ids)
-    cited_ids: Set[str] = set()
-
-    def _replace_citation(match: re.Match) -> str:
-        token = match.group(1).upper()
-        if token in valid_set:
-            cited_ids.add(token)
-            return f"[{token}]"
-        logger.warning(f"[QuickResearchEngine] Stripped invalid citation [{token}].")
-        return ""
-
-    cleaned = re.sub(r'\[(S\d+)\]', _replace_citation, report_text, flags=re.IGNORECASE)
-    cleaned = re.sub(r' +', ' ', cleaned)
-    cleaned = re.sub(r' \.', '.', cleaned)
-    cleaned = re.sub(r' \,', ',', cleaned)
-
-    sorted_cited = sorted(list(cited_ids), key=lambda x: int(x[1:]) if x[1:].isdigit() else 999)
-    return cleaned, sorted_cited
+    return shared_validate_quick_citations(
+        report_text,
+        valid_source_ids,
+        caller_label="QuickResearchEngine"
+    )
 
 
 # =====================================================================

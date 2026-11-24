@@ -477,14 +477,9 @@ class TimeBudgetGuard:
 # =====================================================================
 
 def extract_clean_domain(url: str) -> str:
-    """Extracts a clean lowercase domain name without www prefix."""
-    try:
-        netloc = urllib.parse.urlparse(url).netloc.lower()
-        if netloc.startswith("www."):
-            return netloc[4:]
-        return netloc or "unknown"
-    except Exception:
-        return "unknown"
+    """Extracts a clean lowercase domain name without www prefix. Delegated to core.research.common.url_utils."""
+    from core.research.common.url_utils import extract_clean_domain as _extract
+    return _extract(url)
 
 
 def is_searxng_result_sufficient(

@@ -235,82 +235,29 @@ RESEARCH_MODEL_CONFIG = {
     }
 }
 
-# Tracking parameters to strip during URL deduplication
-TRACKING_PARAMS = {
-    'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content',
-    'utm_id', 'ref', 'source', 'fbclid', 'gclid', '_ga', '_gl', 'ncid',
-    'mbid', 'cmpid', 'rss', 'curator', 'spm', 'from', 'feature'
-}
-
-# Domain & TLD scoring classifications
-GOV_ACADEMIC_TLDS = {
-    '.gov', '.edu', '.mil', '.int', '.gov.in', '.nic.in', '.ac.uk', '.edu.in',
-    '.ac.in', '.gov.uk', '.gov.au', '.gc.ca', '.europa.eu'
-}
-
-STANDARDS_DOMAINS = {
-    'w3.org', 'ieee.org', 'iso.org', 'ietf.org', 'nist.gov', 'sae.org',
-    'iec.ch', 'itu.int', '3gpp.org', 'ansi.org', 'bluetooth.com', 'usb.org'
-}
-
-ACADEMIC_DOMAINS = {
-    'arxiv.org', 'nature.com', 'sciencedirect.com', 'cell.com', 'springer.com',
-    'pnas.org', 'biorxiv.org', 'chemrxiv.org', 'medrxiv.org', 'nih.gov',
-    'ncbi.nlm.nih.gov', 'pubmed.ncbi.nlm.nih.gov', 'science.org', 'thelancet.com',
-    'nejm.org', 'royalsocietypublishing.org', 'frontiersin.org', 'mdpi.com',
-    'plos.org', 'wiley.com', 'tandfonline.com', 'cambridge.org', 'oxfordacademic.com',
-    'iop.org', 'aps.org', 'acs.org', 'rsc.org', 'biorxiv.org'
-}
-
-OFFICIAL_DOMAINS = {
-    'who.int', 'nasa.gov', 'un.org', 'cdc.gov', 'fda.gov', 'energy.gov',
-    'whitehouse.gov', 'epa.gov', 'nhtsa.gov', 'darpa.mil', 'uspto.gov',
-    'ornl.gov', 'anl.gov', 'lbl.gov', 'nrel.gov', 'pnl.gov', 'sandia.gov'
-}
-
-TECH_PUB_DOMAINS = {
-    'spectrum.ieee.org', 'arstechnica.com', 'anandtech.com', 'semianalysis.com',
-    'battery-news.com', 'electrek.co', 'chargedevs.com', 'cleantechnica.com',
-    'techcrunch.com', 'theverge.com', 'wired.com', 'developer.mozilla.org',
-    'docs.python.org', 'github.com', 'tomshardware.com', 'venturebeat.com',
-    'zdnet.com', 'engadget.com', 'slashdot.org', 'thenextweb.com', 'eetimes.com',
-    'electronicdesign.com', 'batteriesnews.com', 'green-car-congress.com',
-    'greencarreports.com'
-}
-
-NEWS_DOMAINS = {
-    'reuters.com', 'apnews.com', 'bloomberg.com', 'bbc.com', 'wsj.com',
-    'ft.com', 'nytimes.com', 'theguardian.com', 'thehindu.com', 'economist.com',
-    'cnbc.com', 'forbes.com', 'marketwatch.com', 'nikkei.com', 'politico.com',
-    'washingtonpost.com'
-}
-
-COMMUNITY_DOMAINS = {
-    'reddit.com', 'quora.com', 'stackoverflow.com', 'stackexchange.com',
-    'news.ycombinator.com', 'discord.com'
-}
-
-BLOG_DOMAINS = {
-    'medium.com', 'substack.com', 'blogspot.com', 'wordpress.com',
-    'ghost.io', 'hashnode.dev', 'dev.to'
-}
-
-HIGH_AUTHORITY_DOMAINS = OFFICIAL_DOMAINS.union(ACADEMIC_DOMAINS).union(STANDARDS_DOMAINS).union(NEWS_DOMAINS)
-
-LOW_QUALITY_INDICATORS = {
-    'buzzfeed', 'clickbait', 'pinterest', 'answers.yahoo', 'brainly',
-    'answers.com', 'coupon', 'deals', 'survey', 'freebie', 'keygen', 'crack'
-}
-
-# Stop words for lightweight deterministic story fingerprinting
-FINGERPRINT_STOP_WORDS = {
-    'the', 'and', 'for', 'with', 'that', 'this', 'from', 'have', 'about',
-    'will', 'into', 'after', 'more', 'than', 'over', 'says', 'said', 'what',
-    'where', 'when', 'which', 'who', 'how', 'why', 'are', 'was', 'were',
-    'has', 'had', 'been', 'its', 'their', 'they', 'them', 'his', 'her',
-    'new', 'top', 'best', 'out', 'all', 'can', 'could', 'may', 'might',
-    'report', 'reports', 'article', 'news', 'update', 'updates', 'latest'
-}
+# ---------------------------------------------------------------------
+# SHARED PRIMITIVES INTEGRATION (Roadmap Step 2.1)
+# ---------------------------------------------------------------------
+from core.research.common.url_utils import (
+    TRACKING_PARAMS,
+    canonicalize_url,
+    extract_domain
+)
+from core.research.common.domain_taxonomy import (
+    GOV_ACADEMIC_TLDS,
+    STANDARDS_DOMAINS,
+    RESEARCH_ACADEMIC_DOMAINS as ACADEMIC_DOMAINS,
+    RESEARCH_OFFICIAL_DOMAINS as OFFICIAL_DOMAINS,
+    RESEARCH_TECH_PUB_DOMAINS as TECH_PUB_DOMAINS,
+    NEWS_DOMAINS,
+    COMMUNITY_DOMAINS,
+    BLOG_DOMAINS,
+    HIGH_AUTHORITY_DOMAINS,
+    LOW_QUALITY_INDICATORS,
+    FINGERPRINT_STOP_WORDS,
+    classify_research_source_type
+)
+from core.research.common.citations import validate_citations as shared_validate_citations
 
 
 # =====================================================================
@@ -330,70 +277,7 @@ def classify_source_type(item: Dict[str, Any]) -> str:
       - 'blog'
       - 'unknown'
     """
-    url = (item.get("url") or "").lower().strip()
-    source = (item.get("source") or "").lower().strip()
-    title = (item.get("title") or "").lower().strip()
-
-    try:
-        parsed = urlparse(url)
-        netloc = parsed.netloc.lower()
-        if netloc.startswith("www."):
-            netloc = netloc[4:]
-        path = parsed.path.lower()
-    except Exception:
-        netloc = ""
-        path = ""
-
-    # 1. Technical Publications & Deep Industry Analysis (check first to catch specific tech media subdomains like spectrum.ieee.org)
-    if any(t_dom in netloc or netloc == t_dom for t_dom in TECH_PUB_DOMAINS):
-        return "technical_publication"
-
-    # 2. Standards Bodies (check standards paths or specific standards org domains)
-    if any(s_dom == netloc or netloc.endswith('.' + s_dom) for s_dom in STANDARDS_DOMAINS) or any(s in path for s in ('/standards/', '/spec/', '/rfc/')):
-        if not any(t_dom in netloc for t_dom in TECH_PUB_DOMAINS):
-            return "standards"
-
-    # 3. Official / Government
-    if any(netloc.endswith(tld) for tld in ('.gov', '.mil', '.int', '.gov.in', '.nic.in', '.gov.uk', '.gov.au', '.gc.ca', '.europa.eu')):
-        return "official"
-    if any(o_dom == netloc or netloc.endswith('.' + o_dom) for o_dom in OFFICIAL_DOMAINS):
-        return "official"
-
-    # 4. Academic & Scientific Research
-    if any(netloc.endswith(tld) for tld in ('.edu', '.ac.uk', '.edu.in', '.ac.in')):
-        return "academic"
-    if any(a_dom == netloc or netloc.endswith('.' + a_dom) for a_dom in ACADEMIC_DOMAINS):
-        return "academic"
-    if any(kw in path or kw in url for kw in ('/doi/', '/pmc/articles/', '/abs/', 'academic.oup.com', 'journals.', '/article/s')):
-        return "academic"
-
-    # 5. Community / Forums / Q&A
-    if any(c_dom in netloc for c_dom in COMMUNITY_DOMAINS) or any(ind in netloc for ind in ('forum.', 'discuss.', 'community.')):
-        return "community"
-
-    # 6. Blogs & User-generated Publish Platforms
-    if any(b_dom in netloc for b_dom in BLOG_DOMAINS) or '.blogspot.' in netloc or '.wordpress.' in netloc:
-        return "blog"
-
-    # 7. Major Reputable News Agencies
-    if any(n_dom in netloc for n_dom in NEWS_DOMAINS):
-        return "news"
-
-    # 8. Company Primary / Official Announcements / Engineering Specs
-    company_subdomains = ('investor.', 'ir.', 'newsroom.', 'press.', 'developer.', 'docs.', 'engineering.', 'research.', 'about.')
-    if any(netloc.startswith(sub) for sub in company_subdomains):
-        return "company_primary"
-    if any(term in path or term in title for term in ('press-release', 'press release', 'investor relations', 'whitepaper', 'datasheet', 'technical specifications')):
-        if not any(n_dom in netloc for n_dom in NEWS_DOMAINS) and not any(t_dom in netloc for t_dom in TECH_PUB_DOMAINS):
-            return "company_primary"
-
-    # Fallback heuristics
-    if "news" in netloc or "times" in netloc or "post" in netloc or "daily" in netloc or "journal" in netloc:
-        return "news"
-    if "tech" in netloc or "dev" in netloc or "code" in netloc or "eng" in netloc:
-        return "technical_publication"
-
-    return "unknown"
+    return classify_research_source_type(item)
 
 
 def detect_primary_source(item: Dict[str, Any], source_type: str) -> bool:
@@ -717,55 +601,9 @@ def select_relevant_passages(
 
 
 # =====================================================================
-# URL CANONICALIZATION & DEDUPLICATION
+# URL CANONICALIZATION & DEDUPLICATION (Delegated to core.research.common.url_utils)
 # =====================================================================
-
-def canonicalize_url(raw_url: str) -> str:
-    """
-    Standardizes a URL for deduplication:
-      - Lowercases scheme & netloc
-      - Strips fragment (#)
-      - Strips tracking query parameters (utm_*, ref, etc.)
-      - Strips trailing slash on path
-    """
-    if not raw_url or not isinstance(raw_url, str):
-        return ""
-
-    raw_clean = raw_url.strip()
-    try:
-        parsed = urlparse(raw_clean)
-        scheme = parsed.scheme.lower() or "https"
-        netloc = parsed.netloc.lower()
-        if netloc.startswith("www."):
-            netloc = netloc[4:]
-
-        path = parsed.path.rstrip("/")
-        if not path:
-            path = "/"
-
-        # Filter query params
-        if parsed.query:
-            query_pairs = parse_qsl(parsed.query, keep_blank_values=False)
-            filtered_pairs = [(k, v) for k, v in query_pairs if k.lower() not in TRACKING_PARAMS]
-            filtered_pairs.sort()
-            clean_query = urlencode(filtered_pairs)
-        else:
-            clean_query = ""
-
-        return urlunparse((scheme, netloc, path, "", clean_query, ""))
-    except Exception:
-        return raw_clean.rstrip("/")
-
-
-def extract_domain(raw_url: str) -> str:
-    """Extracts a clean lowercase domain name without www prefix."""
-    try:
-        netloc = urlparse(raw_url).netloc.lower()
-        if netloc.startswith("www."):
-            return netloc[4:]
-        return netloc or "unknown"
-    except Exception:
-        return "unknown"
+# Note: canonicalize_url and extract_domain are imported above from core.research.common.url_utils
 
 
 def decompose_deep_query(question: str) -> List[str]:
@@ -3177,32 +3015,13 @@ class ResearchEngine:
         Validates all citation tokens [S_n] in the report text.
         Removes any fabricated or out-of-range citations (e.g. [S9] when only S1-S3 exist).
         Returns the cleaned report text and a sorted list of actually cited source IDs.
+        Delegates to shared citation primitive core.research.common.citations.
         """
-        if not report_text:
-            return "", []
-
-        valid_set = set(valid_source_ids)
-        found_citations: Set[str] = set()
-
-        def citation_replacer(match: re.Match) -> str:
-            cid = match.group(1).upper()
-            if cid in valid_set:
-                found_citations.add(cid)
-                return f"[{cid}]"
-            logger.warning(f"[ResearchEngine] Stripped invalid citation [{cid}] from synthesized report.")
-            return ""
-
-        cleaned_report = re.sub(r'\[(S\d+)\]', citation_replacer, report_text, flags=re.IGNORECASE)
-        cleaned_report = re.sub(r' +', ' ', cleaned_report)
-        cleaned_report = re.sub(r' \.', '.', cleaned_report)
-        cleaned_report = re.sub(r' \,', ',', cleaned_report)
-
-        sorted_cited = sorted(
-            list(found_citations),
-            key=lambda x: int(x[1:]) if x[1:].isdigit() else 999
+        return shared_validate_citations(
+            report_text,
+            valid_source_ids,
+            caller_label="ResearchEngine"
         )
-
-        return cleaned_report, sorted_cited
 
     # -----------------------------------------------------------------
     # Full Pipeline Execution: run_research

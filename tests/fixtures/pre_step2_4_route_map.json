@@ -1,0 +1,2503 @@
+[
+  {
+    "rule": "/",
+    "endpoint": "index",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/<path:filename>",
+    "endpoint": "serve_static",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "filename"
+    ]
+  },
+  {
+    "rule": "/NEXUS_project/<path:filename>",
+    "endpoint": "static",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "filename"
+    ]
+  },
+  {
+    "rule": "/api/auth/login",
+    "endpoint": "auth_login",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/auth/logout",
+    "endpoint": "auth_logout",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/auth/revoke-all",
+    "endpoint": "auth_revoke_all",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/auth/setup",
+    "endpoint": "auth_setup",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/auth/status",
+    "endpoint": "auth_status",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/brain/config",
+    "endpoint": "get_brain_config",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/brain/config",
+    "endpoint": "update_brain_config",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/calendar",
+    "endpoint": "get_calendar_events",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/calendar/events",
+    "endpoint": "create_calendar_event",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/calendar/events",
+    "endpoint": "get_calendar_events",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/calendar/events/<event_id>",
+    "endpoint": "delete_calendar_event",
+    "methods": [
+      "DELETE"
+    ],
+    "all_methods": [
+      "DELETE",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "event_id"
+    ]
+  },
+  {
+    "rule": "/api/calendar/events/<event_id>",
+    "endpoint": "update_calendar_event",
+    "methods": [
+      "PUT"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "PUT"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "event_id"
+    ]
+  },
+  {
+    "rule": "/api/calendar/reminders/ack",
+    "endpoint": "acknowledge_calendar_reminders",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/calendar/reminders/check",
+    "endpoint": "check_calendar_reminders",
+    "methods": [
+      "GET",
+      "POST"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/calendar/reminders/pending",
+    "endpoint": "get_pending_calendar_reminders",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/chat",
+    "endpoint": "process_chat",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/chat/cancel",
+    "endpoint": "cancel_chat_request",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/chat/clear",
+    "endpoint": "clear_session_endpoint",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/chat/history",
+    "endpoint": "sync_history",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/chat/new",
+    "endpoint": "clear_session_endpoint",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/chat/new-session",
+    "endpoint": "clear_session_endpoint",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/database/chat-history",
+    "endpoint": "get_database_chat_history",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/diagnostics/baseline",
+    "endpoint": "diagnostics_get_baseline",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/diagnostics/baseline/create",
+    "endpoint": "diagnostics_create_baseline",
+    "methods": [
+      "GET",
+      "POST"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/diagnostics/continuous-monitor",
+    "endpoint": "diagnostics_continuous_monitor",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/diagnostics/explain-failure",
+    "endpoint": "diagnostics_explain_failure",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/diagnostics/full-check",
+    "endpoint": "diagnostics_full_check",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/diagnostics/health/full",
+    "endpoint": "run_full_health_endpoint",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/diagnostics/history",
+    "endpoint": "diagnostics_history",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/diagnostics/incidents",
+    "endpoint": "diagnostics_incidents",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/diagnostics/performance",
+    "endpoint": "run_performance_report_endpoint",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/diagnostics/quick-check",
+    "endpoint": "diagnostics_quick_check",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/diagnostics/quick-check",
+    "endpoint": "run_quick_check_endpoint",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/diagnostics/realworld-qa",
+    "endpoint": "diagnostics_realworld_qa",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/diagnostics/regression",
+    "endpoint": "diagnostics_regression",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/diagnostics/regression/compare",
+    "endpoint": "diagnostics_regression_compare",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/diagnostics/regression/full",
+    "endpoint": "diagnostics_regression_full",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/diagnostics/regression/quick",
+    "endpoint": "diagnostics_regression_quick",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/diagnostics/release-gate",
+    "endpoint": "diagnostics_release_gate",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/diagnostics/routing",
+    "endpoint": "get_routing_diagnostics",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/diagnostics/system-check",
+    "endpoint": "diagnostics_system_check",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/diagnostics/system-check",
+    "endpoint": "run_system_check_endpoint",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/document/understand",
+    "endpoint": "process_document_understanding",
+    "methods": [
+      "GET",
+      "POST"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/documents/clear",
+    "endpoint": "api_documents_clear",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/documents/query",
+    "endpoint": "api_documents_query",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/documents/summarize",
+    "endpoint": "api_documents_summarize",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/documents/upload",
+    "endpoint": "api_documents_upload",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/files",
+    "endpoint": "get_vault_files",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/generate-image",
+    "endpoint": "api_generate_image",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/health",
+    "endpoint": "health_check",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/health/providers",
+    "endpoint": "get_provider_health",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/image/generate",
+    "endpoint": "api_generate_image",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/image/history",
+    "endpoint": "api_image_history",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/image/view/<path:filename>",
+    "endpoint": "api_image_view",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "filename"
+    ]
+  },
+  {
+    "rule": "/api/location/clear",
+    "endpoint": "clear_location_endpoint",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/location/current",
+    "endpoint": "get_current_location_endpoint",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/location/manual",
+    "endpoint": "manual_location_endpoint",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/location/update",
+    "endpoint": "update_location_endpoint",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/maps/places",
+    "endpoint": "get_maps_places",
+    "methods": [
+      "GET",
+      "POST"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/nearby",
+    "endpoint": "get_maps_places",
+    "methods": [
+      "GET",
+      "POST"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/news",
+    "endpoint": "get_latest_news_api",
+    "methods": [
+      "GET",
+      "POST"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/news/categories",
+    "endpoint": "get_news_categories",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/news/latest",
+    "endpoint": "get_latest_news_api",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/news/refresh",
+    "endpoint": "refresh_news_api",
+    "methods": [
+      "GET",
+      "POST"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/ocr",
+    "endpoint": "process_ocr",
+    "methods": [
+      "GET",
+      "POST"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/pc/action",
+    "endpoint": "execute_pc_action",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/pc/apps",
+    "endpoint": "get_pc_apps",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/pc/open-app",
+    "endpoint": "open_pc_app",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/pc/processes",
+    "endpoint": "get_pc_processes",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/pc/status",
+    "endpoint": "get_pc_status",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/pc/telemetry",
+    "endpoint": "get_pc_telemetry",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/phone/action",
+    "endpoint": "execute_phone_action",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/phone/apps",
+    "endpoint": "get_phone_apps",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/phone/open-app",
+    "endpoint": "open_phone_app",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/phone/refresh",
+    "endpoint": "refresh_phone_status",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/phone/status",
+    "endpoint": "get_phone_status",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/places/nearby",
+    "endpoint": "get_maps_places",
+    "methods": [
+      "GET",
+      "POST"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/research",
+    "endpoint": "api_run_research",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/research/fast",
+    "endpoint": "fast_research",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/research/run",
+    "endpoint": "api_run_research",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/schedule/agenda",
+    "endpoint": "api_schedule_agenda",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/schedule/health",
+    "endpoint": "api_schedule_health",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/schedule/items",
+    "endpoint": "api_schedule_create_item",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/schedule/items",
+    "endpoint": "api_schedule_list_items",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/schedule/items/<item_id>",
+    "endpoint": "api_schedule_delete_item",
+    "methods": [
+      "DELETE"
+    ],
+    "all_methods": [
+      "DELETE",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "item_id"
+    ]
+  },
+  {
+    "rule": "/api/schedule/items/<item_id>",
+    "endpoint": "api_schedule_get_item",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "item_id"
+    ]
+  },
+  {
+    "rule": "/api/schedule/items/<item_id>",
+    "endpoint": "api_schedule_update_item",
+    "methods": [
+      "PATCH",
+      "PUT"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "PATCH",
+      "PUT"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "item_id"
+    ]
+  },
+  {
+    "rule": "/api/schedule/notifications/ack",
+    "endpoint": "api_schedule_notifications_ack",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/schedule/notifications/pending",
+    "endpoint": "api_schedule_notifications_pending",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/schedule/parse",
+    "endpoint": "api_schedule_parse_preview",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/schedule/snooze",
+    "endpoint": "api_schedule_snooze",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/scheduler/cancel",
+    "endpoint": "scheduler_cancel",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/scheduler/create",
+    "endpoint": "scheduler_create",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/scheduler/edit",
+    "endpoint": "scheduler_edit",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/scheduler/list",
+    "endpoint": "scheduler_list",
+    "methods": [
+      "GET",
+      "POST"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/scheduler/notified",
+    "endpoint": "scheduler_notified",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/scheduler/sync",
+    "endpoint": "scheduler_sync",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/actions",
+    "endpoint": "api_shield_actions",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/actions/<action_id>",
+    "endpoint": "api_shield_action_detail",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "action_id"
+    ]
+  },
+  {
+    "rule": "/api/shield/actions/<action_id>/approve",
+    "endpoint": "api_shield_action_approve",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "action_id"
+    ]
+  },
+  {
+    "rule": "/api/shield/actions/<action_id>/challenge",
+    "endpoint": "api_shield_action_challenge",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "action_id"
+    ]
+  },
+  {
+    "rule": "/api/shield/actions/<action_id>/deny",
+    "endpoint": "api_shield_action_reject",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "action_id"
+    ]
+  },
+  {
+    "rule": "/api/shield/actions/<action_id>/reject",
+    "endpoint": "api_shield_action_reject",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "action_id"
+    ]
+  },
+  {
+    "rule": "/api/shield/actions/audit",
+    "endpoint": "api_shield_actions_audit",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/actions/audit/integrity",
+    "endpoint": "api_shield_actions_audit_integrity",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/actions/pending",
+    "endpoint": "api_shield_actions_pending",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/actions/request-quick-scan",
+    "endpoint": "api_shield_actions_request_quick_scan",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/alerts",
+    "endpoint": "api_shield_alerts",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/alerts/<alert_id>/ack",
+    "endpoint": "api_shield_alert_ack",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "alert_id"
+    ]
+  },
+  {
+    "rule": "/api/shield/defender",
+    "endpoint": "api_shield_defender",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/devices",
+    "endpoint": "api_shield_devices",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/devices/enroll",
+    "endpoint": "api_shield_enroll_device",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/devices/revoke",
+    "endpoint": "api_shield_revoke_device",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/devices/trusted",
+    "endpoint": "api_shield_trusted_devices",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/events",
+    "endpoint": "api_shield_events",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/events/recent",
+    "endpoint": "api_shield_events_recent",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/firewall",
+    "endpoint": "api_shield_firewall",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/health",
+    "endpoint": "api_shield_health",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/intelligence/ask",
+    "endpoint": "api_shield_intelligence_ask",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/intelligence/briefing",
+    "endpoint": "api_shield_intelligence_briefing",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/intelligence/context/<assessment_id>",
+    "endpoint": "api_shield_intelligence_context",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "assessment_id"
+    ]
+  },
+  {
+    "rule": "/api/shield/intelligence/evidence/<evidence_id>",
+    "endpoint": "api_shield_intelligence_evidence",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "evidence_id"
+    ]
+  },
+  {
+    "rule": "/api/shield/mode",
+    "endpoint": "api_shield_mode",
+    "methods": [
+      "GET",
+      "POST"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/monitor/health",
+    "endpoint": "api_shield_monitor_health",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/policies",
+    "endpoint": "api_shield_policies",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/policies/<policy_id>/disable",
+    "endpoint": "api_shield_policy_disable",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "policy_id"
+    ]
+  },
+  {
+    "rule": "/api/shield/policies/<policy_id>/enable",
+    "endpoint": "api_shield_policy_enable",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "policy_id"
+    ]
+  },
+  {
+    "rule": "/api/shield/policies/<policy_id>/mode",
+    "endpoint": "api_shield_policy_set_mode",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "policy_id"
+    ]
+  },
+  {
+    "rule": "/api/shield/processes",
+    "endpoint": "api_shield_processes",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/refresh",
+    "endpoint": "api_shield_refresh",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/risk-summary",
+    "endpoint": "api_shield_risk_summary",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/scoring/health",
+    "endpoint": "api_shield_scoring_health",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/services",
+    "endpoint": "api_shield_services",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/sessions",
+    "endpoint": "api_shield_sessions",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/startup",
+    "endpoint": "api_shield_startup",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/status",
+    "endpoint": "api_shield_status",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/tasks",
+    "endpoint": "api_shield_tasks",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/threats",
+    "endpoint": "api_shield_threats",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/threats/<threat_id>",
+    "endpoint": "api_shield_threat_detail",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "threat_id"
+    ]
+  },
+  {
+    "rule": "/api/shield/threats/active",
+    "endpoint": "api_shield_threats_active",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/trust/items",
+    "endpoint": "api_shield_trust_items",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/shield/trust/items/<item_id>/delete",
+    "endpoint": "api_shield_trust_remove",
+    "methods": [
+      "DELETE",
+      "POST"
+    ],
+    "all_methods": [
+      "DELETE",
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "item_id"
+    ]
+  },
+  {
+    "rule": "/api/shield/trust/suppress",
+    "endpoint": "api_shield_trust_suppress",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/status",
+    "endpoint": "get_status",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/sync/conversation",
+    "endpoint": "delete_conversation",
+    "methods": [
+      "DELETE"
+    ],
+    "all_methods": [
+      "DELETE",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/sync/conversations",
+    "endpoint": "sync_conversations",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/sync/history",
+    "endpoint": "sync_history",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/sync/message",
+    "endpoint": "sync_message",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/sync/new-session",
+    "endpoint": "clear_session_endpoint",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/sync/ping",
+    "endpoint": "sync_ping",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/sync/verify-token",
+    "endpoint": "verify_token",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/tasks",
+    "endpoint": "create_task_endpoint",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/tasks",
+    "endpoint": "get_tasks_endpoint",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/tasks/<task_id>",
+    "endpoint": "delete_task_endpoint",
+    "methods": [
+      "DELETE"
+    ],
+    "all_methods": [
+      "DELETE",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "task_id"
+    ]
+  },
+  {
+    "rule": "/api/tasks/<task_id>",
+    "endpoint": "update_task_endpoint",
+    "methods": [
+      "PUT"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "PUT"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "task_id"
+    ]
+  },
+  {
+    "rule": "/api/tasks/<task_id>/toggle",
+    "endpoint": "toggle_task_endpoint",
+    "methods": [
+      "PATCH",
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "PATCH",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "task_id"
+    ]
+  },
+  {
+    "rule": "/api/tavily/updates",
+    "endpoint": "tavily_updates",
+    "methods": [
+      "GET",
+      "POST"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/ultron",
+    "endpoint": "process_chat",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/upload",
+    "endpoint": "upload_vault_file",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/vault/download/<file_id>",
+    "endpoint": "download_vault_file",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "file_id"
+    ]
+  },
+  {
+    "rule": "/api/vault/files",
+    "endpoint": "get_vault_files",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/vault/files/<file_id>",
+    "endpoint": "delete_vault_file",
+    "methods": [
+      "DELETE"
+    ],
+    "all_methods": [
+      "DELETE",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "file_id"
+    ]
+  },
+  {
+    "rule": "/api/vault/files/<file_id>",
+    "endpoint": "get_vault_file_meta",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "file_id"
+    ]
+  },
+  {
+    "rule": "/api/vault/files/<file_id>",
+    "endpoint": "rename_vault_file",
+    "methods": [
+      "PATCH",
+      "PUT"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "PATCH",
+      "PUT"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "file_id"
+    ]
+  },
+  {
+    "rule": "/api/vault/files/<file_id>/content",
+    "endpoint": "get_vault_file_content",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "file_id"
+    ]
+  },
+  {
+    "rule": "/api/vault/files/<file_id>/summarize",
+    "endpoint": "summarize_vault_file",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "file_id"
+    ]
+  },
+  {
+    "rule": "/api/vault/stats",
+    "endpoint": "get_vault_stats",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/vault/upload",
+    "endpoint": "upload_vault_file",
+    "methods": [
+      "POST"
+    ],
+    "all_methods": [
+      "OPTIONS",
+      "POST"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/vault/view/<file_id>",
+    "endpoint": "view_vault_file",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": [
+      "file_id"
+    ]
+  },
+  {
+    "rule": "/api/weather",
+    "endpoint": "get_weather",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/api/weather/current",
+    "endpoint": "get_weather",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/health",
+    "endpoint": "get_health_root",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/health",
+    "endpoint": "health_check",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  },
+  {
+    "rule": "/login",
+    "endpoint": "index",
+    "methods": [
+      "GET"
+    ],
+    "all_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "subdomain": "",
+    "arguments": []
+  }
+]
