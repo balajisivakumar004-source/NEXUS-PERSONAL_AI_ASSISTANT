@@ -412,25 +412,25 @@ class IntentRecognizer:
                 'close', 'this location', 'our location', 'our area'
             }
             
-            in_match = re.search(r'\bin\s+([a-zA-Z\s]+?)(?:\s+(?:near\s+me|nearby|near\s+by|city|area|town))?$', norm_message.strip(), re.I)
+            in_match = re.search(r'\bin\s+([a-zA-Z0-9\s,.\-]+?)(?:\s+(?:near\s+me|nearby|near\s+by|city|area|town))?$', norm_message.strip(), re.I)
             if in_match:
-                extracted = in_match.group(1).strip()
+                extracted = in_match.group(1).strip(' .,')
                 if extracted.lower() not in ignore_locs and len(extracted) > 1:
                     loc_name = extracted
 
             if not loc_name:
-                at_match = re.search(r'\b(?:at|around)\s+([a-zA-Z\s]+?)(?:\s+(?:near\s+me|nearby|near\s+by|city|area|town))?$', norm_message.strip(), re.I)
+                at_match = re.search(r'\b(?:at|around)\s+([a-zA-Z0-9\s,.\-]+?)(?:\s+(?:near\s+me|nearby|near\s+by|city|area|town))?$', norm_message.strip(), re.I)
                 if at_match:
-                    extracted = at_match.group(1).strip()
+                    extracted = at_match.group(1).strip(' .,')
                     if extracted.lower() not in ignore_locs and len(extracted) > 1:
                         loc_name = extracted
 
             if not loc_name:
                 # Proximity phrase check: ensure adverbials like "near by" or "close by" are never treated as locations
                 if not re.search(r'\b(?:near\s+by|close\s+by|around\s+here|around\s+us)\s*$', norm_message.strip(), re.I):
-                    near_match = re.search(r'\bnear\s+([a-zA-Z\s]+?)(?:\s+(?:city|area|town))?$', norm_message.strip(), re.I)
+                    near_match = re.search(r'\bnear\s+([a-zA-Z0-9\s,.\-]+?)(?:\s+(?:city|area|town))?$', norm_message.strip(), re.I)
                     if near_match:
-                        extracted = near_match.group(1).strip()
+                        extracted = near_match.group(1).strip(' .,')
                         if extracted.lower() not in ignore_locs and len(extracted) > 1:
                             loc_name = extracted
 

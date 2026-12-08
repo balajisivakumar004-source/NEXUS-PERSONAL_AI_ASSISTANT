@@ -9,6 +9,7 @@ import urllib.parse
 import threading
 import requests
 from typing import Dict, Any, List, Optional
+from core.config.test_isolation import resolve_path_for_mode
 from core.logger.logger import logger
 
 class ImageService:
@@ -18,9 +19,18 @@ class ImageService:
     Generative AI Models and High-Resolution Neural Imagery with local vault caching.
     """
 
+    DEFAULT_OUTPUT_DIR = os.path.abspath(
+        os.path.join(os.path.dirname(__file__), '..', 'data', 'generated_images')
+    )
+
     def __init__(self):
-        self.output_dir = os.path.abspath(
-            os.path.join(os.path.dirname(__file__), '..', 'data', 'generated_images')
+        self.output_dir = str(
+            resolve_path_for_mode(
+                self.DEFAULT_OUTPUT_DIR,
+                'generated_images',
+                'NEXUS_GENERATED_IMAGES_DIR',
+                is_dir=True,
+            )
         )
         os.makedirs(self.output_dir, exist_ok=True)
         self.manifest_path = os.path.join(self.output_dir, 'manifest.json')

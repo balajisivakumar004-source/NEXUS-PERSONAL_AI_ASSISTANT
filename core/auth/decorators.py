@@ -16,6 +16,7 @@ from .csrf_validator import validate_csrf_token, validate_origin, validate_host_
 from .rate_limiter import RateLimiter
 from .auth_audit import AuthAuditLogger
 from .dev_bypass import evaluate_dev_bypass, is_local_dev_auth_bypass_configured
+from .companion_token import validate_token as validate_companion_token
 
 
 # Global singleton instances
@@ -75,10 +76,24 @@ def get_request_session() -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
         return None, None
 
     session = session_manager.validate_session(raw_token)
-    if not session:
-        return None, None
+    if session:
+        return session, auth_method
 
-    return session, auth_method
+    # If raw_token is not a web session, check if it is a valid companion bearer token
+    if auth_method == "bearer":
+        is_comp, comp_owner, comp_meta = validate_companion_token(raw_token)
+        if is_comp:
+            companion_session = {
+                "session_id": f"comp_{raw_token[:8]}",
+                "user_id": comp_owner,
+                "username": comp_owner,
+                "role": "USER",
+                "is_companion": True,
+                "token_metadata": comp_meta,
+            }
+            return companion_session, "companion_bearer"
+
+    return None, None
 
 
 def require_auth(permission: str = "USER"):
@@ -185,3 +200,24 @@ def require_auth(permission: str = "USER"):
 def require_admin(fn):
     """Convenience decorator for ADMIN-only endpoints."""
     return require_auth(permission="ADMIN")(fn)
+
+
+def require_authenticated_principal(fn):
+    """
+    Decorator requiring a valid session/token bound to a verified tenant owner.
+    Rejects anonymous access, unauthenticated callers, and unowned legacy tokens.
+    """
+    @require_auth(permission="USER")
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        if not getattr(request, "current_user", None):
+            return jsonify({
+                "success": False,
+                "error": "Forbidden: Requesting entity has no bound tenant owner.",
+                "code": 403
+            }), 403
+        return fn(*args, **kwargs)
+    return wrapper
+
+
+require_principal = require_authenticated_principal

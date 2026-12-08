@@ -25,6 +25,9 @@ class APIProviderManager:
     """
 
     def __init__(self):
+        from core.config.test_isolation import assert_no_live_provider_bypass
+
+        assert_no_live_provider_bypass()
         self._load_env_file()
         self.nvidia = NvidiaProvider()
         self.gemini = GeminiProvider()
@@ -63,7 +66,10 @@ class APIProviderManager:
         return self.search_router.search(query=query, max_results=max_results, bypass_cache=bypass_cache, request_id=request_id, on_progress=on_progress)
 
     def _load_env_file(self):
-        if os.environ.get("NEXUS_TEST_MODE") == "1" and os.environ.get("NEXUS_ALLOW_LIVE_PROVIDERS") != "1":
+        from core.config.test_isolation import assert_no_live_provider_bypass, is_test_mode
+
+        assert_no_live_provider_bypass()
+        if is_test_mode():
             return
         env_file = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../.env'))
         if os.path.exists(env_file):
@@ -81,6 +87,9 @@ class APIProviderManager:
                 print(f"[APIProviderManager] Notice loading .env: {e}")
 
     def reload_all(self):
+        from core.config.test_isolation import assert_no_live_provider_bypass
+
+        assert_no_live_provider_bypass()
         self._load_env_file()
         self.nvidia.reload_config()
         self.gemini.reload_config()

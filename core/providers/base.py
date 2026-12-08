@@ -79,13 +79,15 @@ def clean_ai_response_text(text: Optional[str]) -> str:
 def assert_network_egress_allowed(provider_name: str) -> None:
     """
     Guards against unauthorized network egress during automated testing.
-    Fails closed when NEXUS_TEST_MODE is active unless explicitly overridden
-    via NEXUS_ALLOW_LIVE_PROVIDERS=1.
+    Fails closed whenever NEXUS_TEST_MODE=1, including if
+    NEXUS_ALLOW_LIVE_PROVIDERS=1 is set.
     """
-    if os.environ.get("NEXUS_TEST_MODE") == "1" and os.environ.get("NEXUS_ALLOW_LIVE_PROVIDERS") != "1":
+    from core.config.test_isolation import assert_no_live_provider_bypass, is_test_mode
+
+    assert_no_live_provider_bypass()
+    if is_test_mode():
         raise RuntimeError(
-            f"Network egress blocked in NEXUS_TEST_MODE: Provider '{provider_name}' attempted outbound request "
-            f"without NEXUS_ALLOW_LIVE_PROVIDERS=1"
+            f"Network egress blocked in NEXUS_TEST_MODE: Provider '{provider_name}' attempted outbound request."
         )
 
 

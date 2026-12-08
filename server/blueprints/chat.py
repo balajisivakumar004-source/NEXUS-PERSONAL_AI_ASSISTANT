@@ -32,6 +32,8 @@ try:
 except (ImportError, ModuleNotFoundError):
     from chat_orchestrator import ChatRequest, chat_orchestrator
 
+from core.auth.decorators import require_authenticated_principal
+
 
 chat_bp = Blueprint("chat", __name__)
 
@@ -320,6 +322,7 @@ def set_ultron_core_engine(engine):
 
 
 @chat_bp.route('/api/chat/cancel', methods=['POST'])
+@require_authenticated_principal
 def cancel_chat_request():
     try:
         data = request.json or {}
@@ -328,13 +331,20 @@ def cancel_chat_request():
             return jsonify({'error': 'Missing requestId parameter.'}), 400
 
         session_id = data.get('conversationId') or data.get('sessionId') or data.get('session_id')
+        current_user = getattr(request, "current_user", None)
         from core.concurrency import cancellation_registry
-        success, status_code = cancellation_registry.cancel_request(req_id, session_id=session_id)
-        if not success and status_code == "cross_session_rejected":
-            return jsonify({
-                'error': 'Forbidden: Cannot cancel a request originating from another session.',
-                'status': 'rejected'
-            }), 403
+        success, status_code = cancellation_registry.cancel_request(req_id, session_id=session_id, principal=current_user)
+        if not success:
+            if status_code in ("cross_session_rejected", "cross_tenant_rejected"):
+                return jsonify({
+                    'error': 'Forbidden: Cannot cancel a request originating from another session or tenant.',
+                    'status': 'rejected'
+                }), 403
+            if status_code == "cannot_cancel_committing":
+                return jsonify({
+                    'error': 'Conflict: Request has passed the commit point of no return and cannot be canceled.',
+                    'status': 'cannot_cancel_committing'
+                }), 409
 
         with _canceled_chat_requests_lock:
             _canceled_chat_requests.add(req_id)
@@ -355,9 +365,13 @@ def cancel_chat_request():
 
 @chat_bp.route('/api/ultron', methods=['POST'])
 @chat_bp.route('/api/chat', methods=['POST'])
+@require_authenticated_principal
 def process_chat():
     t_chat_start = time.time()
     try:
+        current_user = getattr(request, "current_user", None)
+        current_session = getattr(request, "current_session", {}) or {}
+        is_admin = (current_session.get("role") == "ADMIN")
         data = request.json or {}
 
         message = data.get("message", "")
@@ -401,6 +415,16 @@ def process_chat():
         location_source = data.get("location_source")
         conversation_id = data.get("conversationId")
 
+        # Tenant ownership validation on requested conversation
+        if conversation_id:
+            exists, authorized = sync_manager.check_session_access(conversation_id, current_user, is_admin=is_admin)
+            if exists and not authorized:
+                return jsonify({
+                    "success": False,
+                    "error": "Forbidden: Access denied to conversation.",
+                    "code": 403
+                }), 403
+
         # Extract or generate stable request and message IDs
         req_id = data.get("requestId") or data.get("request_id") or f"req-{uuid.uuid4().hex[:12]}"
         user_msg_id = data.get("messageId") or data.get("message_id") or f"msg-user-{req_id}"
@@ -434,26 +458,22 @@ def process_chat():
             file_id=file_id,
             workspace=workspace,
             selected_place=selected_place,
+            owner=current_user,
+            device="web",
+            is_admin=is_admin,
         )
-
-        result = chat_orchestrator.orchestrate(chat_req)
-
-        if result.is_canceled or result.is_cached or result.is_guard_blocked:
-            return jsonify(result.payload), result.status_code
 
         if stream:
             def generate():
-                yield json.dumps({
-                    "type": "chunk",
-                    "text": result.reply_text,
-                    "requestId": result.req_id,
-                    "messageId": result.assistant_msg_id,
-                }) + "\n"
-                final_payload = dict(result.payload)
-                final_payload["type"] = "final"
-                yield json.dumps(final_payload) + "\n"
+                for stream_item in chat_orchestrator.orchestrate_stream(chat_req):
+                    yield json.dumps(stream_item) + "\n"
 
             return Response(stream_with_context(generate()), mimetype="application/x-ndjson")
+
+        result = chat_orchestrator.orchestrate(chat_req)
+
+        if result.is_canceled or result.is_cached or result.is_guard_blocked or result.status_code != 200:
+            return jsonify(result.payload), result.status_code
 
         return jsonify(result.payload), result.status_code
 
@@ -478,6 +498,7 @@ def process_chat():
 
 
 @chat_bp.route('/api/database/chat-history', methods=['GET'])
+@require_authenticated_principal
 def get_database_chat_history():
     if os.environ.get("NEXUS_TEST_MODE") == "1" or app.config.get("TESTING"):
         return jsonify({"success": True, "conversations": []})
@@ -502,9 +523,9 @@ def get_database_chat_history():
 
 
 
+        current_user = getattr(request, "current_user", None)
 
-
-        user_id = get_or_create_user()
+        user_id = get_or_create_user(principal_name=current_user)
 
 
 

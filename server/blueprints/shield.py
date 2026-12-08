@@ -3,11 +3,12 @@ NEXUS System Protection (Shield) Routes Blueprint
 Phase 2, Step 2.4 Controlled Architectural Extraction
 """
 from flask import Blueprint, request, jsonify
-from core.auth import get_request_session
+from core.auth import get_request_session, require_admin
 
 shield_bp = Blueprint("shield", __name__, url_prefix="/api/shield")
 
 @shield_bp.route('/status', methods=['GET'])
+@require_admin
 
 def api_shield_status():
 
@@ -845,8 +846,10 @@ def api_shield_action_challenge(action_id):
     from core.system_protection import threat_monitoring_service
     try:
         session, _ = get_request_session()
-        session_id = (session.get("session_id") or session.get("session_hash") or "owner_session") if session else ""
-        owner_username = session.get("username", "owner") if session else "owner"
+        session_id = (session.get("session_id") or session.get("session_hash")) if session else None
+        owner_username = session.get("username") if session else None
+        if not session or not owner_username or not session_id:
+            return jsonify({"success": False, "error": "Authentication required."}), 401
 
         ok, raw_token, chal_dict, msg = threat_monitoring_service.request_approval_challenge(
             action_id=action_id,
@@ -875,8 +878,10 @@ def api_shield_action_approve(action_id):
     from core.system_protection import threat_monitoring_service
     try:
         session, _ = get_request_session()
-        session_id = (session.get("session_id") or session.get("session_hash") or "owner_session") if session else ""
-        owner_username = session.get("username", "owner") if session else "owner"
+        session_id = (session.get("session_id") or session.get("session_hash")) if session else None
+        owner_username = session.get("username") if session else None
+        if not session or not owner_username or not session_id:
+            return jsonify({"success": False, "error": "Authentication required."}), 401
 
         data = request.get_json(silent=True) or {}
         challenge_token = data.get("challenge_token") or request.headers.get("X-Shield-Challenge-Token")
@@ -908,8 +913,10 @@ def api_shield_action_reject(action_id):
     from core.system_protection import threat_monitoring_service
     try:
         session, _ = get_request_session()
-        session_id = (session.get("session_id") or session.get("session_hash") or "owner_session") if session else ""
-        owner_username = session.get("username", "owner") if session else "owner"
+        session_id = (session.get("session_id") or session.get("session_hash")) if session else None
+        owner_username = session.get("username") if session else None
+        if not session or not owner_username or not session_id:
+            return jsonify({"success": False, "error": "Authentication required."}), 401
 
         data = request.get_json(silent=True) or {}
         reason = data.get("reason") or "Owner dismissed action"

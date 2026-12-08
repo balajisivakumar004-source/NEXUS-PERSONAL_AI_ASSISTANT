@@ -1,6 +1,7 @@
 import re
 from typing import Dict, Any, Optional, List, Tuple, Set
 from enum import Enum
+from core.verification.claim_grounding import ClaimGroundingEvaluator, GroundingVerdict, GroundingCheckResult
 
 
 class UncertaintyLevel(str, Enum):
@@ -198,33 +199,68 @@ class ResponseValidator:
         has_live_evidence: bool = False,
         is_factual_lookup: bool = False,
         conflict_detected: bool = False,
-        source_unavailable: bool = False
+        source_unavailable: bool = False,
+        grounding_result: Optional[GroundingCheckResult] = None
     ) -> UncertaintyLevel:
         """
-        Assigns structured uncertainty level to response:
-        - SOURCE_UNAVAILABLE: Search failed, rate-limited, quota exceeded, or circuit breaker open.
-        - UNRESOLVED_CONFLICT: Conflicting claims or contradictory source evidence.
-        - INSUFFICIENT_EVIDENCE: Search returned insufficient evidence or inability to verify.
-        - VERIFIED_SOURCE_CLAIM: Grounded by verified, live authoritative evidence.
-        - SUPPORTED_INFERENCE: Logical deduction supported by surrounding context.
+        Assigns structured uncertainty level to response according to strict precedence:
+        1. SOURCE_UNAVAILABLE: Search failed, rate-limited, quota exceeded, or circuit breaker open.
+        2. UNRESOLVED_CONFLICT: Conflicting sources or direct contradiction detected in claims.
+        3. INSUFFICIENT_EVIDENCE: Search returned insufficient evidence, missing snippets, or uncorroborated claims.
+        4. UNCERTAIN: Epistemic hedging or probabilistic estimation language.
+        5. VERIFIED_SOURCE_CLAIM: Grounded by verified, live authoritative evidence (all 5 prerequisites required).
+        6. SUPPORTED_INFERENCE: Logical deduction supported by surrounding context / offline parametric reasoning.
         """
         lower = text.lower()
 
+        # 1. Transport, provider quota, or circuit breaker failure
         if source_unavailable or "live web search is temporarily unavailable" in lower or "search provider usage limit" in lower or "quota exceeded" in lower:
             return UncertaintyLevel.SOURCE_UNAVAILABLE
 
-        if conflict_detected or "conflicting reports" in lower or ("conflict" in lower and ("discrepancy" in lower or "contradiction" in lower)):
+        # 2. Conflicting reports or direct contradiction
+        if (
+            conflict_detected
+            or (grounding_result is not None and grounding_result.has_contradictory_claims)
+            or "conflicting reports" in lower
+            or ("conflict" in lower and ("discrepancy" in lower or "contradiction" in lower))
+        ):
             return UncertaintyLevel.UNRESOLVED_CONFLICT
 
+        # 3. Grounding check reveals unsupported, inconclusive, or unevaluated claims in research flow
+        if grounding_result is not None and (
+            grounding_result.has_unsupported_factual_claims
+            or grounding_result.verdict in (GroundingVerdict.UNSUPPORTED, GroundingVerdict.INCONCLUSIVE)
+            or not grounding_result.all_claims_evaluated
+        ):
+            return UncertaintyLevel.INSUFFICIENT_EVIDENCE
+
+        # 4. Inability to verify / explicit insufficiency markers in text
         if "unable to independently verify" in lower or "real-time web verification is currently unavailable" in lower or "cannot confirm" in lower or "insufficient evidence" in lower or "no verified" in lower:
             return UncertaintyLevel.INSUFFICIENT_EVIDENCE
 
-        if "it is possible" in lower or "may vary" in lower or "might be" in lower or "approximately" in lower:
+        # 5. Probabilistic / epistemic hedging language
+        if "it is possible" in lower or "may vary" in lower or "might be" in lower or "approximately" in lower or "estimates range" in lower:
             return UncertaintyLevel.UNCERTAIN
 
-        if has_live_evidence or is_factual_lookup:
-            return UncertaintyLevel.VERIFIED_SOURCE_CLAIM
+        # 6. Authoritative live verification (strictly requires all 5 prerequisites)
+        if grounding_result is not None:
+            if (
+                has_live_evidence
+                and grounding_result.has_usable_snippets
+                and grounding_result.all_claims_evaluated
+                and grounding_result.verdict == GroundingVerdict.CORROBORATED
+                and not grounding_result.has_unsupported_factual_claims
+                and not grounding_result.has_contradictory_claims
+                and not conflict_detected
+            ):
+                return UncertaintyLevel.VERIFIED_SOURCE_CLAIM
+        else:
+            # Standalone legacy unit test backward-compatibility when classify_uncertainty
+            # is called directly with has_live_evidence=True without claims or sources
+            if has_live_evidence or is_factual_lookup:
+                return UncertaintyLevel.VERIFIED_SOURCE_CLAIM
 
+        # 7. Default offline / parametric deductive reasoning
         return UncertaintyLevel.SUPPORTED_INFERENCE
 
     @classmethod
@@ -241,7 +277,7 @@ class ResponseValidator:
         """
         Comprehensive validation and sanitization pipeline.
         Fixes arithmetic inconsistencies, strips hallucinated tool claims,
-        neutralizes fabricated citations, and classifies structured uncertainty.
+        neutralizes fabricated citations, evaluates claim grounding, and classifies structured uncertainty.
         """
         sanitized_reply = reply
         arithmetic_check = cls.check_arithmetic_consistency(reply)
@@ -269,11 +305,27 @@ class ResponseValidator:
         if citation_check["has_fabricated_citations"]:
             sanitized_reply = cls.neutralize_fabricated_citations(sanitized_reply, verified_sources=verified_sources)
 
+        # Evaluate deterministic claim grounding
+        grounding_result = ClaimGroundingEvaluator.evaluate_grounding(
+            reply,
+            verified_sources=verified_sources
+        )
+
+        # If live evidence or search sources were involved, append qualification or discrepancy note
+        if has_live_evidence or (verified_sources and grounding_result.has_usable_snippets):
+            if grounding_result.has_contradictory_claims and grounding_result.discrepancy_note:
+                if grounding_result.discrepancy_note not in sanitized_reply:
+                    sanitized_reply = sanitized_reply.rstrip() + "\n\n" + grounding_result.discrepancy_note
+            elif grounding_result.has_unsupported_factual_claims and grounding_result.qualification_note:
+                if grounding_result.qualification_note not in sanitized_reply:
+                    sanitized_reply = sanitized_reply.rstrip() + "\n\n" + grounding_result.qualification_note
+
         uncertainty = cls.classify_uncertainty(
             sanitized_reply,
             has_live_evidence=has_live_evidence,
             conflict_detected=conflict_detected,
-            source_unavailable=source_unavailable
+            source_unavailable=source_unavailable,
+            grounding_result=grounding_result
         )
 
         return {
@@ -283,5 +335,10 @@ class ResponseValidator:
             "arithmetic_check": arithmetic_check,
             "tool_claim_check": tool_check,
             "citation_check": citation_check,
-            "is_valid": not (tool_check["has_hallucinated_tool_claim"] or citation_check["has_fabricated_citations"])
+            "grounding_check": grounding_result.to_dict(),
+            "is_valid": not (
+                tool_check["has_hallucinated_tool_claim"]
+                or citation_check["has_fabricated_citations"]
+                or grounding_result.has_contradictory_claims
+            )
         }

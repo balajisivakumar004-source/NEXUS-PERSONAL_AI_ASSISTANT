@@ -17,6 +17,7 @@ Strict Safeguards Enforced:
 
 from __future__ import annotations
 import logging
+import secrets
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -97,7 +98,7 @@ class ApprovalService:
 
         # Audit challenge issuance
         audit_entry = ActionAuditEntry(
-            id=f"audit_chal_{req.id[:8]}_{int(now.timestamp())}",
+            id=f"audit_chal_{req.id[:8]}_{secrets.token_hex(4)}",
             action_id=req.id,
             timestamp_utc=now,
             actor=owner_username,
@@ -178,7 +179,7 @@ class ApprovalService:
 
             # Audit cancellation
             audit_entry = ActionAuditEntry(
-                id=f"audit_toctou_{req.id[:8]}_{int(now.timestamp())}",
+                id=f"audit_toctou_{req.id[:8]}_{secrets.token_hex(4)}",
                 action_id=req.id,
                 timestamp_utc=now,
                 actor=owner_username,
@@ -213,7 +214,7 @@ class ApprovalService:
 
         # 6. Record Approval in Audit Log
         audit_entry = ActionAuditEntry(
-            id=f"audit_appr_{req.id[:8]}_{int(now.timestamp())}",
+            id=f"audit_appr_{req.id[:8]}_{secrets.token_hex(4)}",
             action_id=req.id,
             timestamp_utc=now,
             actor=owner_username,
@@ -275,7 +276,7 @@ class ApprovalService:
 
         # Record Rejection Audit
         audit_entry = ActionAuditEntry(
-            id=f"audit_rej_{req.id[:8]}_{int(now.timestamp())}",
+            id=f"audit_rej_{req.id[:8]}_{secrets.token_hex(4)}",
             action_id=req.id,
             timestamp_utc=now,
             actor=actor,

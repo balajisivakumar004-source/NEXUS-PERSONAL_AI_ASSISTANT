@@ -62,11 +62,11 @@ class SystemProtectionService:
         self._collection_lock = threading.Lock()
         self._in_flight_event: Optional[threading.Event] = None
 
-    def get_snapshot(self, force_refresh: bool = False) -> SecuritySnapshot:
+    def get_snapshot(self, force_refresh: bool = False, force_live: bool = False) -> SecuritySnapshot:
         """Alias for get_security_snapshot for cross-phase compatibility."""
-        return self.get_security_snapshot(force_refresh=force_refresh)
+        return self.get_security_snapshot(force_refresh=force_refresh, force_live=force_live)
 
-    def get_security_snapshot(self, force_refresh: bool = False) -> SecuritySnapshot:
+    def get_security_snapshot(self, force_refresh: bool = False, force_live: bool = False) -> SecuritySnapshot:
         """
         Retrieves full security snapshot.
         Utilizes TTL cache unless force_refresh is requested.
@@ -104,7 +104,11 @@ class SystemProtectionService:
 
         if not is_leader:
             # Wait for active collection to finish (bounded timeout)
-            max_wait = max(self.defender_monitor.timeout_sec, self.firewall_monitor.timeout_sec) + 3.0
+            max_wait = max(
+                getattr(self.defender_monitor, "timeout_sec", 5.0),
+                getattr(self.firewall_monitor, "timeout_sec", 5.0),
+                getattr(self.threat_history, "timeout_sec", 5.0),
+            ) + 5.0
             wait_event.wait(timeout=max_wait)
             with self._lock:
                 if self._cached_snapshot is not None:
@@ -112,7 +116,7 @@ class SystemProtectionService:
                     return self._clone_as_cached(self._cached_snapshot, cache_age)
 
         try:
-            return self._execute_collection()
+            return self._execute_collection(force_live=force_live)
         finally:
             if is_leader:
                 with self._collection_lock:
@@ -160,7 +164,7 @@ class SystemProtectionService:
             evidence_confidence=conf_score,
         )
 
-    def _execute_collection(self) -> SecuritySnapshot:
+    def _execute_collection(self, force_live: bool = False) -> SecuritySnapshot:
         """Performs actual concurrent collection from underlying monitors."""
         t_start = time.perf_counter()
         timings: Dict[str, float] = {}
@@ -172,11 +176,17 @@ class SystemProtectionService:
         now_utc = datetime.now(timezone.utc)
         now_iso = _format_iso_utc(now_utc) or ""
 
+        def _safe_collect(monitor):
+            try:
+                return monitor.collect(force_live=force_live)
+            except TypeError:
+                return monitor.collect()
+
         # Concurrent collection using bounded worker pool
         with concurrent.futures.ThreadPoolExecutor(max_workers=3, thread_name_prefix="ShieldCollector") as executor:
-            fut_def = executor.submit(self.defender_monitor.collect)
-            fut_fw = executor.submit(self.firewall_monitor.collect)
-            fut_th = executor.submit(self.threat_history.collect)
+            fut_def = executor.submit(_safe_collect, self.defender_monitor)
+            fut_fw = executor.submit(_safe_collect, self.firewall_monitor)
+            fut_th = executor.submit(_safe_collect, self.threat_history)
 
             # Gather Defender
             try:

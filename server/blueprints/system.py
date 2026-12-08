@@ -164,6 +164,18 @@ def update_brain_config():
 
 
 
+    if os.environ.get("NEXUS_TEST_MODE") == "1":
+
+        return jsonify({
+
+            "success": False,
+
+            "error": "Configuration mutation via /api/brain/config is disabled in NEXUS_TEST_MODE=1."
+
+        }), 403
+
+
+
     try:
 
 

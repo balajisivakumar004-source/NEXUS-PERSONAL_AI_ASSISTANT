@@ -9,7 +9,7 @@ from html import unescape
 import requests
 from requests.adapters import HTTPAdapter
 
-from core.providers.base import BaseSearchProvider
+from core.providers.base import BaseSearchProvider, assert_network_egress_allowed
 
 
 class DuckDuckGoProvider(BaseSearchProvider):
@@ -90,18 +90,74 @@ class DuckDuckGoProvider(BaseSearchProvider):
         except Exception:
             return True
 
-    def search_web(self, query: str, max_results: int = 4) -> Dict[str, Any]:
-        return self.search(query=query, max_results=max_results)
+    def search_web(
+        self,
+        query: str,
+        max_results: int = 4,
+        timeout: Optional[Any] = None,
+        deadline: Optional[float] = None,
+        request_id: Optional[str] = None,
+        mutate_state: bool = True
+    ) -> Dict[str, Any]:
+        return self.search(
+            query=query,
+            max_results=max_results,
+            timeout=timeout,
+            deadline=deadline,
+            request_id=request_id,
+            mutate_state=mutate_state
+        )
 
-    def search(self, query: str, max_results: int = 4, timeout: Optional[float] = None, **kwargs) -> Dict[str, Any]:
+    def search(
+        self,
+        query: str,
+        max_results: int = 4,
+        timeout: Optional[Any] = None,
+        deadline: Optional[float] = None,
+        request_id: Optional[str] = None,
+        mutate_state: bool = True,
+        **kwargs
+    ) -> Dict[str, Any]:
         t_start = time.perf_counter()
         clean_query = query.strip()
+        if request_id:
+            from core.concurrency import cancellation_registry, RequestCanceledException
+            if cancellation_registry.is_canceled(request_id):
+                raise RequestCanceledException(f"Request {request_id} canceled before DuckDuckGo dispatch.")
+
+        if isinstance(timeout, tuple):
+            base_connect = float(timeout[0])
+            base_read = float(timeout[1])
+        elif timeout is not None:
+            base_read = float(timeout)
+            base_connect = min(2.0, base_read)
+        else:
+            base_read = float(os.environ.get("SEARCH_PROVIDER_TIMEOUT", "5.0"))
+            base_connect = min(2.0, base_read)
+
+        if deadline is not None:
+            rem = deadline - time.monotonic()
+            if rem <= 0.0:
+                return {
+                    "provider": "duckduckgo",
+                    "success": False,
+                    "status": "SEARCH_TIMEOUT",
+                    "query": clean_query,
+                    "results": [],
+                    "error": f"DuckDuckGo monotonic deadline expired before dispatch (rem={rem:.3f}s <= 0.0s).",
+                    "latency_ms": 0.0,
+                    "attempts": 0
+                }
+            html_timeout = (min(base_connect, rem), min(base_read, rem))
+        else:
+            html_timeout = (base_connect, base_read)
+
+        assert_network_egress_allowed("DuckDuckGoProvider")
         session = self._get_session()
         formatted: List[Dict[str, Any]] = []
         seen_urls = set()
-
-        req_timeout = timeout or float(os.environ.get("SEARCH_PROVIDER_TIMEOUT", "5.0"))
-        connect_timeout = min(2.0, req_timeout)
+        html_error_status: Optional[str] = None
+        html_error_msg: Optional[str] = None
 
         headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
@@ -114,7 +170,7 @@ class DuckDuckGoProvider(BaseSearchProvider):
                 self.HTML_ENDPOINT,
                 data={"q": clean_query, "b": ""},
                 headers=headers,
-                timeout=(connect_timeout, req_timeout)
+                timeout=html_timeout
             )
             if resp_html.status_code in [200, 202]:
                 items = re.findall(
@@ -169,59 +225,109 @@ class DuckDuckGoProvider(BaseSearchProvider):
 
                     if len(formatted) >= max_results:
                         break
-        except Exception:
-            pass
+            else:
+                html_error_status = "SEARCH_PROVIDER_ERROR"
+                html_error_msg = f"DuckDuckGo HTML HTTP {resp_html.status_code}"
+        except requests.exceptions.Timeout as tex:
+            html_error_status = "SEARCH_TIMEOUT"
+            html_error_msg = f"DuckDuckGo HTML timeout: {str(tex)[:120]}"
+        except Exception as ex:
+            html_error_status = "SEARCH_FAILED"
+            html_error_msg = f"DuckDuckGo HTML error: {str(ex)[:120]}"
 
-        # Fallback to Instant Answer API if HTML returned few results
+        # Fallback to Instant Answer API if HTML returned few results and deadline/cancellation permit
+        api_error_status: Optional[str] = None
+        api_error_msg: Optional[str] = None
         if len(formatted) < max_results:
-            try:
-                api_params = {
-                    "q": clean_query,
-                    "format": "json",
-                    "no_html": 1,
-                    "skip_disambig": 1
-                }
-                resp_api = session.get(
-                    self.API_ENDPOINT,
-                    params=api_params,
-                    headers={"User-Agent": "NEXUS-AI/2.0"},
-                    timeout=(min(2.0, req_timeout), min(3.0, req_timeout))
-                )
-                if resp_api.status_code in [200, 202]:
-                    data = resp_api.json()
-                    abs_url = self.normalize_url(data.get("AbstractURL", ""))
-                    if abs_url and not self.is_search_engine_or_invalid_url(abs_url):
-                        canonical = abs_url.lower().rstrip("/")
-                        if canonical not in seen_urls:
-                            seen_urls.add(canonical)
-                            domain = "source"
-                            try:
-                                domain = abs_url.split('/')[2].replace('www.', '')
-                            except Exception:
-                                pass
-                            snippet = data.get("AbstractText", "")[:400]
-                            if snippet:
-                                formatted.append({
-                                    "title": data.get("Heading") or "Reference Source",
-                                    "url": abs_url,
-                                    "snippet": snippet,
-                                    "content": snippet,
-                                    "source": domain,
-                                    "domain": domain,
-                                    "published_date": None,
-                                    "published_at": None,
-                                    "score": 0.92
-                                })
-            except Exception:
-                pass
+            skip_api = False
+            if request_id:
+                from core.concurrency import cancellation_registry, RequestCanceledException
+                if cancellation_registry.is_canceled(request_id):
+                    raise RequestCanceledException(f"Request {request_id} canceled before DuckDuckGo API fallback.")
+            if deadline is not None:
+                rem = deadline - time.monotonic()
+                if rem <= 0.0:
+                    skip_api = True
+                    api_error_status = "SEARCH_TIMEOUT"
+                    api_error_msg = "DuckDuckGo deadline expired before secondary API call."
+                else:
+                    api_timeout = (min(base_connect, 2.0, rem), min(base_read, 3.0, rem))
+            else:
+                api_timeout = (min(2.0, base_read), min(3.0, base_read))
+
+            if not skip_api:
+                try:
+                    api_params = {
+                        "q": clean_query,
+                        "format": "json",
+                        "no_html": 1,
+                        "skip_disambig": 1
+                    }
+                    resp_api = session.get(
+                        self.API_ENDPOINT,
+                        params=api_params,
+                        headers={"User-Agent": "NEXUS-AI/2.0"},
+                        timeout=api_timeout
+                    )
+                    if resp_api.status_code in [200, 202]:
+                        data = resp_api.json()
+                        abs_url = self.normalize_url(data.get("AbstractURL", ""))
+                        if abs_url and not self.is_search_engine_or_invalid_url(abs_url):
+                            canonical = abs_url.lower().rstrip("/")
+                            if canonical not in seen_urls:
+                                seen_urls.add(canonical)
+                                domain = "source"
+                                try:
+                                    domain = abs_url.split('/')[2].replace('www.', '')
+                                except Exception:
+                                    pass
+                                snippet = data.get("AbstractText", "")[:400]
+                                if snippet:
+                                    formatted.append({
+                                        "title": data.get("Heading") or "Reference Source",
+                                        "url": abs_url,
+                                        "snippet": snippet,
+                                        "content": snippet,
+                                        "source": domain,
+                                        "domain": domain,
+                                        "published_date": None,
+                                        "published_at": None,
+                                        "score": 0.92
+                                    })
+                    else:
+                        api_error_status = "SEARCH_PROVIDER_ERROR"
+                        api_error_msg = f"DuckDuckGo API HTTP {resp_api.status_code}"
+                except requests.exceptions.Timeout as tex:
+                    api_error_status = "SEARCH_TIMEOUT"
+                    api_error_msg = f"DuckDuckGo API timeout: {str(tex)[:120]}"
+                except Exception as ex:
+                    api_error_status = "SEARCH_FAILED"
+                    api_error_msg = f"DuckDuckGo API error: {str(ex)[:120]}"
 
         elapsed_ms = round((time.perf_counter() - t_start) * 1000, 2)
         elapsed_sec = round(elapsed_ms / 1000, 2)
 
+        if request_id:
+            from core.concurrency import cancellation_registry, RequestCanceledException
+            if cancellation_registry.is_canceled(request_id):
+                raise RequestCanceledException(f"Request {request_id} canceled before DuckDuckGo acceptance.")
+
         if formatted:
-            self.last_latency_ms = elapsed_ms
-            self.last_success_time = time.time()
-            self.last_error = None
+            if deadline is not None and time.monotonic() > deadline:
+                return {
+                    "provider": "duckduckgo",
+                    "success": False,
+                    "status": "SEARCH_TIMEOUT",
+                    "query": clean_query,
+                    "results": [],
+                    "error": "DuckDuckGo overall deadline exceeded before result acceptance.",
+                    "latency_ms": elapsed_ms,
+                    "attempts": 1
+                }
+            if mutate_state:
+                self.last_latency_ms = elapsed_ms
+                self.last_success_time = time.time()
+                self.last_error = None
             print(f"[SEARCH] DuckDuckGo: success {elapsed_sec}s")
             return {
                 "provider": "duckduckgo",
@@ -232,17 +338,20 @@ class DuckDuckGoProvider(BaseSearchProvider):
                 "latency_ms": elapsed_ms,
                 "attempts": 1
             }
-        else:
-            self.last_error = "DuckDuckGo returned no results"
-            print(f"[SEARCH] DuckDuckGo: empty/failed ({elapsed_sec}s)")
-            return {
-                "provider": "duckduckgo",
-                "success": False,
-                "status": "SEARCH_EMPTY",
-                "query": clean_query,
-                "results": [],
-                "error": "No web results returned from DuckDuckGo.",
-                "latency_ms": elapsed_ms,
+
+        term_status = html_error_status or api_error_status or "SEARCH_EMPTY"
+        term_error = html_error_msg or api_error_msg or "No web results returned from DuckDuckGo."
+        if mutate_state:
+            self.last_error = term_error
+        print(f"[SEARCH] DuckDuckGo: {term_status} ({elapsed_sec}s)")
+        return {
+            "provider": "duckduckgo",
+            "success": False,
+            "status": term_status,
+            "query": clean_query,
+            "results": [],
+            "error": term_error,
+            "latency_ms": elapsed_ms,
                 "attempts": 1
             }
 

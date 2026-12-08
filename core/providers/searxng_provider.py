@@ -16,7 +16,7 @@ from urllib3.exceptions import NewConnectionError
 import requests
 from requests.adapters import HTTPAdapter
 
-from core.providers.base import BaseSearchProvider
+from core.providers.base import BaseSearchProvider, assert_network_egress_allowed
 
 # =====================================================================
 # ENGINE PROFILES CONFIGURATION
@@ -902,6 +902,7 @@ class SearxNGProvider(BaseSearchProvider):
                 self._health_cache_expires_at = now + self._failure_cache_ttl
             return res
 
+        assert_network_egress_allowed("SearXNGProvider")
         start_t = time.perf_counter()
         try:
             response = self._session.get(
@@ -1040,6 +1041,32 @@ class SearxNGProvider(BaseSearchProvider):
             res["error"] = health["error"]
         return res
 
+    def apply_telemetry_deltas(self, deltas: Optional[Dict[str, Any]]) -> None:
+        """Applies worker-returned telemetry and health-tracker deltas on the parent thread."""
+        if not deltas or not isinstance(deltas, dict):
+            return
+        if deltas.get("server_down_triggered"):
+            down_until = time.time() + 60.0
+            self._server_down_until = down_until
+            SearxNGProvider._global_down_until = down_until
+        for eng_name, reason in deltas.get("unresponsive_parsed", []):
+            self.health_tracker.record_engine_unresponsive(eng_name, reason)
+        for eng_name in deltas.get("succeeded_engines", []):
+            self.health_tracker.record_engine_success(eng_name)
+        for eng_name, rel in deltas.get("engine_qualities", []):
+            self.health_tracker.record_engine_quality(eng_name, rel)
+        elapsed_ms = deltas.get("elapsed_ms")
+        for eng_name in deltas.get("latency_engines", []):
+            if elapsed_ms is not None:
+                self.health_tracker.record_engine_latency(eng_name, elapsed_ms)
+        if deltas.get("success_timestamp") is not None:
+            if elapsed_ms is not None:
+                self.last_latency_ms = elapsed_ms
+            self.last_success_time = deltas["success_timestamp"]
+            self.last_error = None
+        elif deltas.get("last_error"):
+            self.last_error = deltas["last_error"]
+
     def search_web(
         self,
         query: str,
@@ -1047,7 +1074,10 @@ class SearxNGProvider(BaseSearchProvider):
         profile: str = "fast",
         engines: Optional[List[str]] = None,
         timeout: Optional[float] = None,
-        bypass_cache: bool = False
+        bypass_cache: bool = False,
+        mutate_state: bool = True,
+        deadline: Optional[float] = None,
+        request_id: Optional[str] = None
     ) -> Dict[str, Any]:
         return self.search(
             query=query,
@@ -1055,7 +1085,10 @@ class SearxNGProvider(BaseSearchProvider):
             profile=profile,
             engines=engines,
             timeout=timeout,
-            bypass_cache=bypass_cache
+            bypass_cache=bypass_cache,
+            mutate_state=mutate_state,
+            deadline=deadline,
+            request_id=request_id
         )
 
     def search(
@@ -1066,11 +1099,30 @@ class SearxNGProvider(BaseSearchProvider):
         profile: str = "fast",
         engines: Optional[List[str]] = None,
         bypass_cache: bool = False,
+        mutate_state: bool = True,
+        deadline: Optional[float] = None,
+        request_id: Optional[str] = None,
         **kwargs
     ) -> Dict[str, Any]:
 
         started = time.perf_counter()
         clean_query = (query or "").strip()
+
+        if request_id:
+            from core.concurrency import cancellation_registry, RequestCanceledException
+            if cancellation_registry.is_canceled(request_id):
+                raise RequestCanceledException(f"Request {request_id} canceled before SearXNG dispatch.")
+
+        deltas: Dict[str, Any] = {
+            "unresponsive_parsed": [],
+            "succeeded_engines": [],
+            "engine_qualities": [],
+            "latency_engines": [],
+            "server_down_triggered": False,
+            "last_error": None,
+            "success_timestamp": None,
+            "elapsed_ms": None,
+        }
 
         now_ts = time.time()
         if now_ts < getattr(self, "_server_down_until", 0.0) or now_ts < getattr(SearxNGProvider, "_global_down_until", 0.0):
@@ -1097,7 +1149,8 @@ class SearxNGProvider(BaseSearchProvider):
                 "engine_cooldowns": len(self.health_tracker.get_cooldown_engines()),
                 "unresponsive_engines": [],
                 "attempts": 0,
-                "error": "SearXNG instance circuit breaker open (server down cooldown active)"
+                "error": "SearXNG instance circuit breaker open (server down cooldown active)",
+                "_telemetry_deltas": deltas,
             }
 
         if not clean_query:
@@ -1112,7 +1165,8 @@ class SearxNGProvider(BaseSearchProvider):
                 "searxng_fast_ms": 0.0,
                 "searxng_deep_ms": 0.0,
                 "attempts": 0,
-                "error": "Query is empty"
+                "error": "Query is empty",
+                "_telemetry_deltas": deltas,
             }
 
         # Select healthy engines for the profile
@@ -1123,9 +1177,40 @@ class SearxNGProvider(BaseSearchProvider):
 
         # Determine mode-specific default request timeout
         default_timeout = 2.0 if profile == "fast" else 3.5
-        request_timeout = timeout or float(
+        request_timeout = float(timeout) if timeout is not None else float(
             os.environ.get("SEARCH_PROVIDER_TIMEOUT", str(default_timeout))
         )
+        connect_timeout = min(1.0, request_timeout)
+
+        if deadline is not None:
+            rem = deadline - time.monotonic()
+            if rem <= 0.0:
+                return {
+                    "provider": "searxng",
+                    "success": False,
+                    "status": "SEARCH_TIMEOUT",
+                    "query": clean_query,
+                    "results": [],
+                    "relevant_count": 0,
+                    "irrelevant_count": 0,
+                    "avg_relevance": 0.0,
+                    "top_relevance": 0.0,
+                    "latency_ms": 0.0,
+                    "searxng_total_ms": 0.0,
+                    "searxng_fast_ms": 0.0,
+                    "searxng_deep_ms": 0.0,
+                    "profile": profile,
+                    "engine_count_requested": len(selected_engines),
+                    "engines_requested": selected_engines,
+                    "engine_failures": 0,
+                    "engine_cooldowns": len(self.health_tracker.get_cooldown_engines()),
+                    "unresponsive_engines": [],
+                    "attempts": 0,
+                    "error": f"SearXNG monotonic deadline expired before dispatch (rem={rem:.3f}s <= 0.0s)",
+                    "_telemetry_deltas": deltas,
+                }
+            request_timeout = min(request_timeout, rem)
+            connect_timeout = min(connect_timeout, rem)
 
         params: Dict[str, Any] = {
             "q": clean_query,
@@ -1139,7 +1224,11 @@ class SearxNGProvider(BaseSearchProvider):
         # Validate endpoint before search
         is_valid, validation_error = validate_searxng_endpoint(self.base_url)
         if not is_valid:
-            self.last_error = f"Invalid SearXNG configuration: {validation_error}"
+            err_msg = f"Invalid SearXNG configuration: {validation_error}"
+            if mutate_state:
+                self.last_error = err_msg
+            else:
+                deltas["last_error"] = err_msg
             return {
                 "provider": "searxng",
                 "success": False,
@@ -1161,9 +1250,11 @@ class SearxNGProvider(BaseSearchProvider):
                 "engine_cooldowns": len(self.health_tracker.get_cooldown_engines()),
                 "unresponsive_engines": [],
                 "attempts": 0,
-                "error": f"Invalid SearXNG configuration: {validation_error}"
+                "error": err_msg,
+                "_telemetry_deltas": deltas,
             }
 
+        assert_network_egress_allowed("SearXNGProvider")
         unresponsive_raw = []
         try:
             response = self._session.get(
@@ -1173,12 +1264,16 @@ class SearxNGProvider(BaseSearchProvider):
                     "Accept": "application/json",
                     "User-Agent": "NEXUS-AI/1.0"
                 },
-                timeout=(1.0, request_timeout),
+                timeout=(connect_timeout, request_timeout),
                 allow_redirects=False
             )
 
             if getattr(response, "is_redirect", False) or (300 <= response.status_code < 400):
-                self.last_error = f"Redirect rejected: HTTP {response.status_code}"
+                err_msg = f"Redirect rejected: HTTP {response.status_code}"
+                if mutate_state:
+                    self.last_error = err_msg
+                else:
+                    deltas["last_error"] = err_msg
                 elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
                 return {
                     "provider": "searxng",
@@ -1201,7 +1296,8 @@ class SearxNGProvider(BaseSearchProvider):
                     "engine_cooldowns": len(self.health_tracker.get_cooldown_engines()),
                     "unresponsive_engines": [],
                     "attempts": 1,
-                    "error": f"Redirect rejected: HTTP {response.status_code}"
+                    "error": err_msg,
+                    "_telemetry_deltas": deltas,
                 }
 
             response.raise_for_status()
@@ -1210,8 +1306,11 @@ class SearxNGProvider(BaseSearchProvider):
             # Track engine health from unresponsive_engines
             unresponsive_raw = data.get("unresponsive_engines", [])
             unresponsive_parsed = parse_unresponsive_engines(unresponsive_raw)
-            for eng_name, reason in unresponsive_parsed:
-                self.health_tracker.record_engine_unresponsive(eng_name, reason)
+            if mutate_state:
+                for eng_name, reason in unresponsive_parsed:
+                    self.health_tracker.record_engine_unresponsive(eng_name, reason)
+            else:
+                deltas["unresponsive_parsed"] = list(unresponsive_parsed)
 
             formatted = []
             seen_urls = set()
@@ -1252,7 +1351,10 @@ class SearxNGProvider(BaseSearchProvider):
 
                 item_engine = item.get("engine") or "searxng"
                 if item_engine:
-                    self.health_tracker.record_engine_success(item_engine)
+                    if mutate_state:
+                        self.health_tracker.record_engine_success(item_engine)
+                    else:
+                        deltas["succeeded_engines"].append(item_engine)
 
                 cand_item = {
                     "title": (item.get("title") or "Source").strip(),
@@ -1279,7 +1381,10 @@ class SearxNGProvider(BaseSearchProvider):
                 cand_item["relevance_tier"] = classify_relevance_tier(relevance)
 
                 # Record quality metrics for engine
-                self.health_tracker.record_engine_quality(item_engine, relevance)
+                if mutate_state:
+                    self.health_tracker.record_engine_quality(item_engine, relevance)
+                else:
+                    deltas["engine_qualities"].append((item_engine, relevance))
 
                 formatted.append(cand_item)
 
@@ -1302,14 +1407,19 @@ class SearxNGProvider(BaseSearchProvider):
             top_rel = max((r.get("relevance_score", 0) for r in formatted), default=0.0)
 
             if formatted:
-                self.last_latency_ms = elapsed_ms
-                self.last_success_time = time.time()
-                self.last_error = None
+                if mutate_state:
+                    self.last_latency_ms = elapsed_ms
+                    self.last_success_time = time.time()
+                    self.last_error = None
 
-                for r in formatted:
-                    eng_name = r.get("engine")
-                    if eng_name:
-                        self.health_tracker.record_engine_latency(eng_name, elapsed_ms)
+                    for r in formatted:
+                        eng_name = r.get("engine")
+                        if eng_name:
+                            self.health_tracker.record_engine_latency(eng_name, elapsed_ms)
+                else:
+                    deltas["elapsed_ms"] = elapsed_ms
+                    deltas["success_timestamp"] = time.time()
+                    deltas["latency_engines"] = [r.get("engine") for r in formatted if r.get("engine")]
 
                 return {
                     "provider": "searxng",
@@ -1331,7 +1441,8 @@ class SearxNGProvider(BaseSearchProvider):
                     "engine_failures": len(unresponsive_parsed),
                     "engine_cooldowns": len(self.health_tracker.get_cooldown_engines()),
                     "unresponsive_engines": sanitized_unresponsive,
-                    "attempts": 1
+                    "attempts": 1,
+                    "_telemetry_deltas": deltas,
                 }
 
             return {
@@ -1355,12 +1466,17 @@ class SearxNGProvider(BaseSearchProvider):
                 "engine_cooldowns": len(self.health_tracker.get_cooldown_engines()),
                 "unresponsive_engines": sanitize_unresponsive_engines(unresponsive_parsed),
                 "attempts": 1,
-                "error": "SearXNG returned no usable results"
+                "error": "SearXNG returned no usable results",
+                "_telemetry_deltas": deltas,
             }
 
         except (requests.exceptions.ConnectionError, requests.exceptions.ConnectTimeout) as exc:
-            self._server_down_until = time.time() + 60.0
-            SearxNGProvider._global_down_until = time.time() + 60.0
+            if mutate_state:
+                self._server_down_until = time.time() + 60.0
+                SearxNGProvider._global_down_until = time.time() + 60.0
+            else:
+                deltas["server_down_triggered"] = True
+                deltas["last_error"] = f"SearXNG connection error: {exc}"
             elapsed_ms = round(
                 (time.perf_counter() - started) * 1000,
                 2
@@ -1388,7 +1504,8 @@ class SearxNGProvider(BaseSearchProvider):
                 "engine_cooldowns": len(self.health_tracker.get_cooldown_engines()),
                 "unresponsive_engines": [],
                 "attempts": 1,
-                "error": f"SearXNG connection error: {exc}"
+                "error": f"SearXNG connection error: {exc}",
+                "_telemetry_deltas": deltas,
             }
 
         except requests.exceptions.Timeout:
@@ -1419,10 +1536,13 @@ class SearxNGProvider(BaseSearchProvider):
                 "engine_cooldowns": len(self.health_tracker.get_cooldown_engines()),
                 "unresponsive_engines": [],
                 "attempts": 1,
-                "error": f"SearXNG request timed out after {request_timeout}s"
+                "error": f"SearXNG request timed out after {request_timeout}s",
+                "_telemetry_deltas": deltas
             }
 
         except Exception as exc:
+            if not mutate_state:
+                deltas["last_error"] = str(exc)
             elapsed_ms = round(
                 (time.perf_counter() - started) * 1000,
                 2
@@ -1450,7 +1570,8 @@ class SearxNGProvider(BaseSearchProvider):
                 "engine_cooldowns": len(self.health_tracker.get_cooldown_engines()),
                 "unresponsive_engines": [],
                 "attempts": 1,
-                "error": str(exc)
+                "error": str(exc),
+                "_telemetry_deltas": deltas
             }
 
 

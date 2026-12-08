@@ -8,7 +8,7 @@ from typing import Dict, Any, Optional, List
 import requests
 from requests.adapters import HTTPAdapter
 
-from core.providers.base import BaseSearchProvider, mask_credential
+from core.providers.base import BaseSearchProvider, mask_credential, assert_network_egress_allowed
 
 
 class BraveProvider(BaseSearchProvider):
@@ -78,6 +78,7 @@ class BraveProvider(BaseSearchProvider):
         return self.search(query=query, max_results=max_results)
 
     def search(self, query: str, max_results: int = 4, timeout: Optional[float] = None, **kwargs) -> Dict[str, Any]:
+        assert_network_egress_allowed("BraveProvider")
         t_start = time.perf_counter()
         clean_query = query.strip()
 

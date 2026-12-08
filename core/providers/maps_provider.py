@@ -5,7 +5,7 @@ import math
 import urllib.request
 import urllib.parse
 from typing import Dict, Any, Optional, List
-from core.providers.base import mask_credential
+from core.providers.base import mask_credential, assert_network_egress_allowed
 
 
 def haversine_distance(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -58,6 +58,8 @@ class GoogleMapsProvider:
         if not clean:
             return None
 
+        assert_network_egress_allowed("GoogleMapsProvider")
+
         # 1. Google Maps Geocoding if key available
         if self.is_available():
             start_time = time.time()
@@ -100,6 +102,7 @@ class GoogleMapsProvider:
 
     def reverse_geocode(self, lat: float, lon: float) -> Optional[Dict[str, Any]]:
         """Reverse geocode coordinates to get locality / city name."""
+        assert_network_egress_allowed("GoogleMapsProvider")
         if self.is_available():
             try:
                 url = f"{self.GEOCODE_URL}?latlng={lat},{lon}&key={self.api_key}"
@@ -142,6 +145,7 @@ class GoogleMapsProvider:
         return None
 
     def search_nearby(self, keyword: str, lat: float, lon: float, radius_meters: int = 5000) -> List[Dict[str, Any]]:
+        assert_network_egress_allowed("GoogleMapsProvider")
         # 1. Google Places Nearby Search if configured
         if self.is_available():
             start_time = time.time()

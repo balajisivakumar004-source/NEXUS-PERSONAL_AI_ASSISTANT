@@ -116,6 +116,10 @@ def evaluate_dev_bypass(
     if is_production_environment():
         return False, "DEV_BYPASS_PROD_REJECTED", None
 
+    # 2b. Must fail closed in test mode
+    if os.environ.get("NEXUS_TEST_MODE", "").strip() == "1":
+        return False, "DEV_BYPASS_TEST_MODE_REJECTED", None
+
     # 3. Server host must be bound to loopback
     if not is_loopback_bind(server_host):
         return False, "DEV_BYPASS_NON_LOOPBACK_BIND_REJECTED", None

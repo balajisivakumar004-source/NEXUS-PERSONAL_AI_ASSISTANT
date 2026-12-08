@@ -22,6 +22,7 @@ from .models import DefenderStatus, ProtectionTelemetryStatus, TelemetryEvidence
 logger = logging.getLogger("nexus.shield.defender")
 
 DEFAULT_DEFENDER_TIMEOUT_SEC = 8.0
+DEFAULT_CIM_BACKOFF_SEC = 60.0
 
 DEFENDER_PS_COMMAND = (
     "Get-MpComputerStatus | Select-Object -Property "
@@ -79,18 +80,26 @@ class DefenderMonitor:
         self,
         timeout_sec: float = DEFAULT_DEFENDER_TIMEOUT_SEC,
         fallback_to_registry: bool = False,
-        prefer_registry: bool = False
+        prefer_registry: bool = False,
+        cim_backoff_sec: float = DEFAULT_CIM_BACKOFF_SEC
     ):
         self.timeout_sec = timeout_sec
         self.fallback_to_registry = fallback_to_registry
         env_pref = os.environ.get("NEXUS_SHIELD_PREFER_REGISTRY", "").lower() in ("true", "1")
         self.prefer_registry = prefer_registry or env_pref
+        self.cim_backoff_sec = cim_backoff_sec
+        self._last_cim_error_ts: float = 0.0
+
+    def reset_backoff(self) -> None:
+        """Resets the adaptive CIM error backoff timer."""
+        self._last_cim_error_ts = 0.0
 
     def collect(
         self,
         mock_output: Optional[Dict[str, Any]] = None,
         fallback_to_registry: Optional[bool] = None,
-        prefer_registry: Optional[bool] = None
+        prefer_registry: Optional[bool] = None,
+        force_live: bool = False
     ) -> DefenderStatus:
         """
         Gathers Defender status.
@@ -110,6 +119,13 @@ class DefenderMonitor:
         if use_prefer and sys.platform == "win32":
             return self._collect_from_registry(t0, ps_error="Direct registry mode configured")
 
+        # Fast path if adaptive CIM error backoff is active
+        now_ts = time.time()
+        in_backoff = (now_ts - self._last_cim_error_ts) < self.cim_backoff_sec
+        if not force_live and in_backoff and use_fallback and sys.platform == "win32":
+            logger.info("WMI/CIM access denied backoff active; bypassing doomed PowerShell invocation and using registry fallback.")
+            return self._collect_from_registry(t0, ps_error="WMI/CIM access denied (adaptive backoff active)")
+
         # Non-Windows environment check
         if sys.platform != "win32" and mock_output is None:
             return DefenderStatus(
@@ -127,15 +143,19 @@ class DefenderMonitor:
 
         try:
             proc = subprocess.run(
-                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", DEFENDER_PS_COMMAND],
+                ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", DEFENDER_PS_COMMAND],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=self.timeout_sec
             )
             duration_ms = round((time.perf_counter() - t0) * 1000, 2)
 
             if proc.returncode != 0:
                 err_msg = proc.stderr.strip() or f"PowerShell exited with code {proc.returncode}"
+                if any(term in err_msg.lower() for term in ("access to a cim resource", "access is denied", "cimexception", "0x80070005")):
+                    self._last_cim_error_ts = time.time()
                 logger.warning(f"Windows Defender query non-zero exit: {err_msg}")
                 if use_fallback and sys.platform == "win32":
                     logger.info("Falling back to Windows Registry for Defender telemetry.")
@@ -152,7 +172,7 @@ class DefenderMonitor:
                     effective_state_verified=False,
                 )
 
-            stdout_text = proc.stdout.strip()
+            stdout_text = proc.stdout.lstrip("\ufeff").strip()
             if not stdout_text:
                 if use_fallback and sys.platform == "win32":
                     logger.info("Defender cmdlet returned empty output, falling back to registry.")
@@ -169,10 +189,19 @@ class DefenderMonitor:
                     effective_state_verified=False,
                 )
 
-            data = json.loads(stdout_text)
+            try:
+                data = json.loads(stdout_text)
+            except json.JSONDecodeError:
+                match = re.search(r'(\{.*\}|\[.*\])', stdout_text, re.DOTALL)
+                if match:
+                    data = json.loads(match.group(1))
+                else:
+                    raise
+
             return self._parse_json_result(data, duration_ms, source="Get-MpComputerStatus")
 
         except subprocess.TimeoutExpired:
+            self._last_cim_error_ts = time.time()
             duration_ms = round((time.perf_counter() - t0) * 1000, 2)
             logger.warning(f"Windows Defender query timed out after {self.timeout_sec}s")
             if use_fallback and sys.platform == "win32":
@@ -376,10 +405,15 @@ class DefenderMonitor:
                 effective_state_verified=False,
             )
 
-    def _parse_json_result(self, data: Dict[str, Any], duration_ms: float, source: str) -> DefenderStatus:
-        """Normalizes parsed dictionary into DefenderStatus model."""
+    def _parse_json_result(self, data: Any, duration_ms: float, source: str) -> DefenderStatus:
+        """Normalizes parsed dictionary or collection into DefenderStatus model."""
         now_utc = datetime.now(timezone.utc)
         now_iso = _format_iso_utc(now_utc)
+
+        if isinstance(data, list):
+            data = data[0] if data else {}
+        elif not isinstance(data, dict):
+            data = {}
 
         # Parse signature update timestamps
         sig_dt = _parse_ps_date(data.get("AntivirusSignatureLastUpdated")) or _parse_ps_date(data.get("AntispywareSignatureLastUpdated"))

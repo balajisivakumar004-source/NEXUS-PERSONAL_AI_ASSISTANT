@@ -6,6 +6,7 @@ absolute lifetime bounds, CSRF token binding, and immediate revocation.
 Persisted in data/auth/sessions.db for cross-process synchronization and restart durability.
 """
 
+import contextlib
 import os
 import sqlite3
 import threading
@@ -36,16 +37,15 @@ class SessionManager:
         """Reconfigures the database storage path in-place."""
         with self._lock:
             if db_path is None:
-                auth_dir_env = os.environ.get("NEXUS_AUTH_DIR")
-                if auth_dir_env:
-                    self.db_path = Path(auth_dir_env) / "sessions.db"
-                elif os.environ.get("NEXUS_TEST_MODE") == "1":
-                    raise RuntimeError(
-                        "NEXUS_TEST_MODE is active but NEXUS_AUTH_DIR is not configured. "
-                        "Failing closed to protect owner session storage."
-                    )
-                else:
-                    self.db_path = Path(__file__).resolve().parent.parent.parent / "data" / "auth" / "sessions.db"
+                from core.config.test_isolation import resolve_path_for_mode
+                default_auth_dir = Path(__file__).resolve().parent.parent.parent / "data" / "auth"
+                auth_dir = resolve_path_for_mode(
+                    default_auth_dir,
+                    "auth",
+                    "NEXUS_AUTH_DIR",
+                    is_dir=True,
+                )
+                self.db_path = auth_dir / "sessions.db"
             else:
                 self.db_path = Path(db_path)
 
@@ -58,7 +58,7 @@ class SessionManager:
         return conn
 
     def _init_db_unlocked(self):
-        with self._get_connection() as conn:
+        with contextlib.closing(self._get_connection()) as conn, conn:
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS sessions (
                     session_hash TEXT PRIMARY KEY,
@@ -92,7 +92,7 @@ class SessionManager:
 
         with self._lock:
             self._prune_unlocked()
-            with self._get_connection() as conn:
+            with contextlib.closing(self._get_connection()) as conn, conn:
                 conn.execute(
                     """
                     INSERT INTO sessions (session_hash, username, role, csrf_token, created_at, last_activity, expires_at, revoked)
@@ -117,7 +117,7 @@ class SessionManager:
         now = time.time()
 
         with self._lock:
-            with self._get_connection() as conn:
+            with contextlib.closing(self._get_connection()) as conn, conn:
                 cursor = conn.execute(
                     "SELECT * FROM sessions WHERE session_hash = ?",
                     (session_hash,)
@@ -160,7 +160,7 @@ class SessionManager:
 
         session_hash = hash_token(raw_session_id)
         with self._lock:
-            with self._get_connection() as conn:
+            with contextlib.closing(self._get_connection()) as conn, conn:
                 cursor = conn.execute("DELETE FROM sessions WHERE session_hash = ?", (session_hash,))
                 conn.commit()
                 return cursor.rowcount > 0
@@ -168,7 +168,7 @@ class SessionManager:
     def revoke_all_user_sessions(self, username: Optional[str] = None) -> int:
         """Revokes all active sessions for a specific user, or all sessions if username is None."""
         with self._lock:
-            with self._get_connection() as conn:
+            with contextlib.closing(self._get_connection()) as conn, conn:
                 if username is None:
                     cursor = conn.execute("DELETE FROM sessions")
                 else:
@@ -180,7 +180,7 @@ class SessionManager:
         now = time.time()
         inactivity_cutoff = now - self.inactivity_timeout
         try:
-            with self._get_connection() as conn:
+            with contextlib.closing(self._get_connection()) as conn, conn:
                 conn.execute(
                     """
                     DELETE FROM sessions
@@ -195,6 +195,6 @@ class SessionManager:
     def get_active_session_count(self) -> int:
         with self._lock:
             self._prune_unlocked()
-            with self._get_connection() as conn:
+            with contextlib.closing(self._get_connection()) as conn, conn:
                 cursor = conn.execute("SELECT COUNT(*) FROM sessions")
                 return cursor.fetchone()[0]

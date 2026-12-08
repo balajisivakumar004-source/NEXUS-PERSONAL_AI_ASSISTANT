@@ -3,6 +3,9 @@ import json
 import datetime
 import re
 import sys
+import threading
+from typing import Any, Dict, Optional
+from core.config.test_isolation import is_test_mode, resolve_path_for_mode
 
 if hasattr(sys.stdout, 'reconfigure'):
     try:
@@ -13,11 +16,56 @@ if hasattr(sys.stdout, 'reconfigure'):
 
 
 class Logger:
+    DEFAULT_LOG_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../logs'))
+
     def __init__(self):
-        self.log_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../logs'))
-        os.makedirs(self.log_dir, exist_ok=True)
-        self.log_file = os.path.join(self.log_dir, 'ultron_brain.log')
-        self.structured_log_file = os.path.join(self.log_dir, 'nexus_structured.jsonl')
+        self._path_lock = threading.Lock()
+        self.log_dir: Optional[str] = None
+        self.log_file: Optional[str] = None
+        self.structured_log_file: Optional[str] = None
+        self._frozen: bool = False
+        self._frozen_in_test_mode: Optional[bool] = None
+        self._frozen_test_root: Optional[str] = None
+        self._frozen_log_dir_override: Optional[str] = None
+
+    def _ensure_paths_configured(self):
+        in_test = is_test_mode()
+        cur_root = os.environ.get("NEXUS_TEST_DATA_DIR", "").strip() if in_test else None
+        cur_override = os.environ.get("NEXUS_LOG_DIR", "").strip()
+        with self._path_lock:
+            if self._frozen:
+                if self._frozen_in_test_mode != in_test:
+                    raise RuntimeError(
+                        "Logger isolation boundary violation: NEXUS_TEST_MODE changed after logger initialization."
+                    )
+                if self._frozen_in_test_mode and (
+                    cur_root != self._frozen_test_root
+                    or cur_override != self._frozen_log_dir_override
+                ):
+                    raise RuntimeError(
+                        "Logger isolation boundary violation: test log configuration changed after logger initialization."
+                    )
+                return
+
+            resolved_dir = str(
+                resolve_path_for_mode(
+                    self.DEFAULT_LOG_DIR,
+                    "logs",
+                    "NEXUS_LOG_DIR",
+                    is_dir=True,
+                )
+            )
+            os.makedirs(resolved_dir, exist_ok=True)
+            self.log_dir = resolved_dir
+            self.log_file = os.path.join(resolved_dir, 'ultron_brain.log')
+            self.structured_log_file = os.path.join(resolved_dir, 'nexus_structured.jsonl')
+            self._frozen_in_test_mode = in_test
+            self._frozen_test_root = cur_root
+            self._frozen_log_dir_override = cur_override
+            self._frozen = True
+
+    def reconfigure(self):
+        self._ensure_paths_configured()
 
     @staticmethod
     def sanitize(text: Any) -> Any:
@@ -65,6 +113,7 @@ class Logger:
         if details:
             entry["details"] = self.sanitize(details)
 
+        self._ensure_paths_configured()
         try:
             json_line = json.dumps(entry, default=str) + "\n"
             with open(self.structured_log_file, 'a', encoding='utf-8') as f:
@@ -84,6 +133,7 @@ class Logger:
         data_str = f" | Data: {json.dumps(clean_data)}" if clean_data else ""
         log_line = f"[{timestamp}] [{level.upper()}] [{category}] {clean_msg}{data_str}\n"
 
+        self._ensure_paths_configured()
         try:
             with open(self.log_file, 'a', encoding='utf-8') as f:
                 f.write(log_line)

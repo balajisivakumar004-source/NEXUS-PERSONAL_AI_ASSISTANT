@@ -63,19 +63,38 @@ class TrustedDeviceManager:
     """Manages owner-approved trusted device classifications with SQLite persistence."""
 
     def __init__(self, db_path: Optional[Any] = None):
-        shield_dir = os.environ.get("NEXUS_SHIELD_DIR") or os.environ.get("NEXUS_SHIELD_DEVICES_DB") or os.environ.get("NEXUS_SHIELD_DEVICE_DB")
+        from core.config.test_isolation import is_test_mode, resolve_test_contained_path
         if db_path is not None and db_path != DEFAULT_DEVICE_DB_PATH and str(db_path) != str(DEFAULT_DEVICE_DB_PATH):
             self.db_path = str(db_path)
-        elif shield_dir:
-            p = Path(shield_dir)
-            self.db_path = str(p if str(p).endswith(".db") else p / "nexus_shield.db")
-        elif os.environ.get("NEXUS_TEST_MODE") == "1":
-            raise RuntimeError(
-                "NEXUS_TEST_MODE is active but NEXUS_SHIELD_DIR is not configured. "
-                "Failing closed to protect NEXUS Shield trusted device store."
-            )
+        elif is_test_mode():
+            if os.environ.get("NEXUS_SHIELD_DIR", "").strip():
+                shield_root = resolve_test_contained_path("shield", "NEXUS_SHIELD_DIR", is_dir=True)
+                self.db_path = str(shield_root / "nexus_shield.db")
+            elif os.environ.get("NEXUS_SHIELD_DEVICES_DB", "").strip():
+                raw_val = os.environ["NEXUS_SHIELD_DEVICES_DB"].strip()
+                resolved = resolve_test_contained_path(
+                    os.path.join("shield", "nexus_shield.db"),
+                    "NEXUS_SHIELD_DEVICES_DB",
+                    is_dir=not raw_val.endswith(".db"),
+                )
+                self.db_path = str(resolved if str(resolved).endswith(".db") else resolved / "nexus_shield.db")
+            elif os.environ.get("NEXUS_SHIELD_DEVICE_DB", "").strip():
+                raw_val = os.environ["NEXUS_SHIELD_DEVICE_DB"].strip()
+                resolved = resolve_test_contained_path(
+                    os.path.join("shield", "nexus_shield.db"),
+                    "NEXUS_SHIELD_DEVICE_DB",
+                    is_dir=not raw_val.endswith(".db"),
+                )
+                self.db_path = str(resolved if str(resolved).endswith(".db") else resolved / "nexus_shield.db")
+            else:
+                self.db_path = str(resolve_test_contained_path(os.path.join("shield", "nexus_shield.db")))
         else:
-            self.db_path = str(DEFAULT_DEVICE_DB_PATH)
+            shield_dir = os.environ.get("NEXUS_SHIELD_DIR") or os.environ.get("NEXUS_SHIELD_DEVICES_DB") or os.environ.get("NEXUS_SHIELD_DEVICE_DB")
+            if shield_dir:
+                p = Path(shield_dir)
+                self.db_path = str(p if str(p).endswith(".db") else p / "nexus_shield.db")
+            else:
+                self.db_path = str(DEFAULT_DEVICE_DB_PATH)
 
         Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         self._init_db()

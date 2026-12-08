@@ -7,13 +7,19 @@ import urllib.error
 
 class BrainManager:
     def __init__(self):
+        from core.config.test_isolation import assert_no_live_provider_bypass
+
+        assert_no_live_provider_bypass()
         self.provider = os.environ.get('LLM_PROVIDER', 'ollama').lower()
         self.ollama_online = False
         from core.memory.memory_manager import memory_manager
         self.memory = memory_manager
 
     def get_gemini_api_key(self):
-        if os.environ.get("NEXUS_TEST_MODE") == "1" and os.environ.get("NEXUS_ALLOW_LIVE_PROVIDERS") != "1":
+        from core.config.test_isolation import assert_no_live_provider_bypass, is_test_mode
+
+        assert_no_live_provider_bypass()
+        if is_test_mode():
             return ""
         key = os.environ.get('GEMINI_API_KEY') or os.environ.get('LLM_API_KEY') or ""
         if not key:
@@ -34,7 +40,10 @@ class BrainManager:
         return key
 
     def get_tavily_api_key(self):
-        if os.environ.get("NEXUS_TEST_MODE") == "1" and os.environ.get("NEXUS_ALLOW_LIVE_PROVIDERS") != "1":
+        from core.config.test_isolation import assert_no_live_provider_bypass, is_test_mode
+
+        assert_no_live_provider_bypass()
+        if is_test_mode():
             return ""
         key = os.environ.get('TAVILY_API_KEY') or ""
         if not key:
@@ -55,6 +64,12 @@ class BrainManager:
         return key
 
     def check_ollama_online(self):
+        from core.config.test_isolation import assert_no_live_provider_bypass, is_test_mode
+
+        assert_no_live_provider_bypass()
+        if is_test_mode():
+            self.ollama_online = False
+            return False
         try:
             req = urllib.request.Request('http://127.0.0.1:11434/', method='GET')
             with urllib.request.urlopen(req, timeout=1) as res:
@@ -68,52 +83,83 @@ class BrainManager:
 
     def get_instant_factual_reply(self, message, messages=None):
         import re
-        msg = message.strip().lower() if message else ""
+        msg = message.strip() if message else ""
         if not msg:
             return None
 
-        # Route time-sensitive / current leadership / real-time facts strictly to research engine
+        clean_lower = msg.lower().strip()
+
+        # 1. Multi-turn / Conversation-history referent check:
+        # If prior conversational messages exist, pronoun-bearing or referential queries must bypass
+        if messages and len(messages) > 1:
+            pronouns_or_referents = re.search(
+                r'\b(he|she|they|them|it|his|her|their|its|which one|the former|the latter|this|that|these|those)\b',
+                clean_lower
+            )
+            if pronouns_or_referents:
+                return None
+
+        # 2. Freshness, temporal, and real-time query check (strictly route to research)
         from core.research.query_optimizer import QueryOptimizer
-        if message and QueryOptimizer.is_freshness_required(message, history=messages):
+        if QueryOptimizer.is_freshness_required(msg, history=messages):
             return None
 
-        def has_word(pattern):
-            return bool(re.search(pattern, msg))
-
-        # Stop / cancel commands (when idle)
-        if re.search(r'^(stop(\s+it)?|cancel|halt|abort|stand\s+down|stop\s+talking|be\s+quiet|shut\s+up)[\s!\.]*$', msg):
+        # 3. Stop / cancel commands (when idle - always safe to halt immediately)
+        if re.search(r'^(stop(\s+it)?|cancel|halt|abort|stand\s+down|stop\s+talking|be\s+quiet|shut\s+up)[\s!\.]*$', clean_lower):
             return "Standing by. Operations halted. What would you like to do next?"
 
-
-
-        # Key technology & factual lookups (static facts only)
-        if has_word(r'\b(who created python|who made python|who invented python|who developed python)\b'):
-            return "Python was created by Guido van Rossum."
-
-        if has_word(r'\b(who is albert einstein|who was albert einstein|albert einstein)\b'):
-            return "Albert Einstein was a renowned theoretical physicist best known for developing the theory of relativity and the mass-energy equivalence formula E = mc²."
-
-        if has_word(r'\b(who is alan turing|who was alan turing|father of computer science)\b'):
-            return "Alan Turing was an English mathematician and computer scientist widely considered the father of theoretical computer science and artificial intelligence."
-
-        if has_word(r'\b(who is charles babbage|who was charles babbage|father of the computer)\b'):
-            return "Charles Babbage was an English polymath credited with inventing the first mechanical computer."
-
-        if re.search(r'^(what is python|what\'s python)\??$', msg):
-            return "Python is a programming language used for things like AI, automation, and web development."
-
-        if re.search(r'^(what is firebase|what\'s firebase)\??$', msg):
-            return "Firebase is Google's platform for building apps with services like authentication, databases, and notifications."
-
-        # Quick friendly checks
-        if re.search(r'^(hello|hi|hey|hola|namaste|vanakkam|sup|yo)(\s+(nexus|assistant|bro|buddy))?[\s!.]*$', msg):
+        # 4. Quick friendly greetings (exact normalized patterns only)
+        if re.search(r'^(hello|hi|hey|hola|namaste|vanakkam|sup|yo)(\s+(nexus|assistant|bro|buddy))?[\s!.]*$', clean_lower):
             return "Hey! Ready to help. What's on your mind? 😊"
 
-        if has_word(r'\b(are you there|you there|are you here|you here)\b'):
+        if re.search(r'^(are you there|you there|are you here|you here)[\s!\.]*$', clean_lower):
             return "Yep, I'm here. 😊"
 
-        if has_word(r'\b(how are you|how r u|how are u)\b'):
+        if re.search(r'^(how are you|how r u|how are u)[\s!\.]*$', clean_lower):
             return "I'm doing good, bro. Ready to help 😊"
+
+        # 5. Compound, Analytical, or Complex Query Bypass:
+        # Bypass if query contains conjunctions/analytical markers or asks for opinions/comparisons
+        compound_markers = re.search(
+            r'\b(and|but|why|how|compare|critique|explain|criticisms?|versus|vs|feature|features|contribution|contributions|belief|believe|thought|view|views)\b',
+            clean_lower
+        )
+        if compound_markers:
+            return None
+
+        # Version-specific bypass: e.g. "python 3.13", "v2", "release 3"
+        if re.search(r'\b\d+\.\d+\b', clean_lower):
+            return None
+
+        # Word count bound: deterministic fast-path is strictly for concise atomic queries (<= 8 words)
+        words = clean_lower.split()
+        if len(words) > 8:
+            return None
+
+        # 6. Narrow, exact normalized stable factual lookup dictionary
+        norm_q = re.sub(r'[^\w\s]', '', clean_lower).strip()
+
+        EXACT_FACTUAL_MAP = {
+            "who created python": "Python was created by Guido van Rossum.",
+            "who made python": "Python was created by Guido van Rossum.",
+            "who invented python": "Python was created by Guido van Rossum.",
+            "who developed python": "Python was created by Guido van Rossum.",
+            "what is python": "Python is a programming language used for things like AI, automation, and web development.",
+            "whats python": "Python is a programming language used for things like AI, automation, and web development.",
+            "what is firebase": "Firebase is Google's platform for building apps with services like authentication, databases, and notifications.",
+            "whats firebase": "Firebase is Google's platform for building apps with services like authentication, databases, and notifications.",
+            "who is albert einstein": "Albert Einstein was a renowned theoretical physicist best known for developing the theory of relativity and the mass-energy equivalence formula E = mc².",
+            "who was albert einstein": "Albert Einstein was a renowned theoretical physicist best known for developing the theory of relativity and the mass-energy equivalence formula E = mc².",
+            "who is alan turing": "Alan Turing was an English mathematician and computer scientist widely considered the father of theoretical computer science and artificial intelligence.",
+            "who was alan turing": "Alan Turing was an English mathematician and computer scientist widely considered the father of theoretical computer science and artificial intelligence.",
+            "father of computer science": "Alan Turing was an English mathematician and computer scientist widely considered the father of theoretical computer science and artificial intelligence.",
+            "who is charles babbage": "Charles Babbage was an English polymath credited with inventing the first mechanical computer.",
+            "who was charles babbage": "Charles Babbage was an English polymath credited with inventing the first mechanical computer.",
+            "father of the computer": "Charles Babbage was an English polymath credited with inventing the first mechanical computer."
+        }
+
+        if norm_q in EXACT_FACTUAL_MAP:
+            return EXACT_FACTUAL_MAP[norm_q]
 
         return None
 
@@ -343,11 +389,17 @@ class BrainManager:
             reply = research_result.get("reply", "").strip()
             if reply:
                 from core.verification.response_validator import ResponseValidator
+                conflict_detected = bool(research_result.get("conflict_detected", False))
+                source_unavailable = bool(research_result.get("source_unavailable", False))
+                raw_sources = research_result.get("sources", [])
+                has_live_ev = (not source_unavailable) and bool(raw_sources)
                 validated = ResponseValidator.validate_and_sanitize(
                     reply,
                     user_query=last_user_msg,
-                    verified_sources=research_result.get("sources", []),
-                    has_live_evidence=True
+                    verified_sources=raw_sources,
+                    has_live_evidence=has_live_ev,
+                    conflict_detected=conflict_detected,
+                    source_unavailable=source_unavailable
                 )
                 return validated["sanitized_reply"]
 

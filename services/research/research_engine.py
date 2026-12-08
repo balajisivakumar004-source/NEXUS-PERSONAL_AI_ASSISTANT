@@ -45,6 +45,8 @@ import os
 import re
 import json
 import time
+import uuid
+import threading
 import logging
 import concurrent.futures
 from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError
@@ -671,6 +673,101 @@ def decompose_deep_query(question: str) -> List[str]:
 # RESEARCH ENGINE CLASS
 # =====================================================================
 
+class ProviderCircuitBreaker:
+    """
+    Policy 2 (Own-Sequence) Circuit Breaker with Generational Epoch & Strategy 1 Immediate Lease Release.
+    - Suppresses failures older than or equal to the latest completed success sequence.
+    - Retains active failures newer than latest success without scalar reset erasure.
+    - Half-Open probe uses unique (epoch, lease_id) validation; user cancellation releases
+      lease immediately without tripping or applying anti-churn cooldown.
+    """
+
+    def __init__(self, failure_threshold: int = 3, cooldown_seconds: float = 30.0, probe_timeout: float = 10.0):
+        self._lock = threading.Lock()
+        self._state: str = "CLOSED"
+        self._circuit_epoch: int = 0
+        self._attempt_counter: int = 0
+        self._success_watermark: int = 0
+        self._active_failures: Set[int] = set()
+        self._failure_threshold: int = failure_threshold
+        self._cooldown_seconds: float = cooldown_seconds
+        self._probe_timeout: float = probe_timeout
+        self._open_until: float = 0.0
+        self._active_lease_id: Optional[str] = None
+        self._lease_expires_at: float = 0.0
+
+    def acquire_dispatch(self) -> Tuple[bool, int, int, Optional[str]]:
+        """
+        Checks eligibility and allocates (allowed, dispatch_epoch, attempt_seq, lease_id).
+        """
+        now = time.monotonic()
+        with self._lock:
+            if self._state == "OPEN":
+                if now >= self._open_until:
+                    self._state = "HALF_OPEN"
+                    self._active_lease_id = None
+                else:
+                    return False, self._circuit_epoch, 0, None
+
+            if self._state == "HALF_OPEN":
+                if self._active_lease_id is not None and now <= self._lease_expires_at:
+                    return False, self._circuit_epoch, 0, None
+                self._active_lease_id = uuid.uuid4().hex[:12]
+                self._lease_expires_at = now + self._probe_timeout
+                self._attempt_counter += 1
+                return True, self._circuit_epoch, self._attempt_counter, self._active_lease_id
+
+            self._attempt_counter += 1
+            return True, self._circuit_epoch, self._attempt_counter, None
+
+    def release_canceled_lease(self, dispatch_epoch: int, lease_id: Optional[str]) -> None:
+        """Strategy 1: Immediately releases active Half-Open lease on user cancellation."""
+        if not lease_id:
+            return
+        with self._lock:
+            if self._state == "HALF_OPEN" and dispatch_epoch == self._circuit_epoch and lease_id == self._active_lease_id:
+                self._active_lease_id = None
+
+    def record_success(self, dispatch_epoch: int, attempt_seq: int, lease_id: Optional[str] = None) -> None:
+        with self._lock:
+            if dispatch_epoch != self._circuit_epoch:
+                return
+            if self._state == "HALF_OPEN":
+                if not lease_id or lease_id != self._active_lease_id:
+                    return
+                self._state = "CLOSED"
+                self._active_lease_id = None
+                self._active_failures.clear()
+
+            if attempt_seq > self._success_watermark:
+                self._success_watermark = attempt_seq
+            self._active_failures = {s for s in self._active_failures if s > self._success_watermark}
+
+    def record_failure(self, dispatch_epoch: int, attempt_seq: int, lease_id: Optional[str] = None) -> None:
+        with self._lock:
+            if dispatch_epoch != self._circuit_epoch:
+                return
+            if self._state == "HALF_OPEN":
+                if not lease_id or lease_id != self._active_lease_id:
+                    return
+                self._state = "OPEN"
+                self._circuit_epoch += 1
+                self._open_until = time.monotonic() + self._cooldown_seconds
+                self._active_lease_id = None
+                self._active_failures.clear()
+                return
+            if self._state == "OPEN":
+                return
+            if attempt_seq <= self._success_watermark:
+                return
+            self._active_failures.add(attempt_seq)
+            if len(self._active_failures) >= self._failure_threshold:
+                self._state = "OPEN"
+                self._circuit_epoch += 1
+                self._open_until = time.monotonic() + self._cooldown_seconds
+                self._active_failures.clear()
+
+
 class ResearchEngine:
     """
     Core Multi-Provider Research Engine orchestrator for NEXUS.
@@ -700,6 +797,14 @@ class ResearchEngine:
         self.last_fetch_quota_remaining: Optional[int] = None
         self.xkiro_search_circuit_open: bool = False
         self.xkiro_search_circuit_reason: Optional[str] = None
+        self._circuit_breakers: Dict[str, ProviderCircuitBreaker] = {}
+        self._breakers_lock = threading.Lock()
+
+    def _get_breaker(self, provider_name: str) -> ProviderCircuitBreaker:
+        with self._breakers_lock:
+            if provider_name not in self._circuit_breakers:
+                self._circuit_breakers[provider_name] = ProviderCircuitBreaker()
+            return self._circuit_breakers[provider_name]
 
     # -----------------------------------------------------------------
     # Step 1: Question Validation
@@ -827,40 +932,153 @@ class ResearchEngine:
     # -----------------------------------------------------------------
     # Step 4: Multi-Provider Concurrent Search
     # -----------------------------------------------------------------
+    @staticmethod
+    def _can_admit_mutation(deadline: Optional[float], request_id: Optional[str]) -> bool:
+        """Semantics C: Single-mutation admission check (monotonic deadline + fail-closed cancellation)."""
+        if deadline is not None and time.monotonic() >= deadline:
+            return False
+        if request_id:
+            from core.concurrency import cancellation_registry
+            if not cancellation_registry.is_active_and_uncanceled(request_id):
+                return False
+        return True
+
+    @staticmethod
+    def _cancel_pending_futures(future_to_task: Dict[Any, Tuple], request_id: Optional[str]) -> None:
+        """
+        Cancels any still-queued futures and releases their pre-acquired worker tokens
+        only when Future.cancel() succeeds (meaning the worker never started).
+        """
+        from core.concurrency import cancellation_registry
+        for f, task_meta in future_to_task.items():
+            w_token = task_meta[-1]
+            if f.cancel() and request_id and w_token:
+                cancellation_registry.release_worker_token(request_id, w_token)
+
+    def _apply_parent_search_mutations(
+        self,
+        prov_name: str,
+        query_str: str,
+        search_res: Optional[Dict[str, Any]],
+        search_err: Optional[Exception],
+        dispatch_epoch: int,
+        attempt_seq: int,
+        lease_id: Optional[str],
+        deadline: Optional[float],
+        request_id: Optional[str],
+    ) -> None:
+        """
+        Parent-owned Semantics C mutations for a single completed worker result.
+        Each shared-state mutation has its own independent admission check.
+        """
+        from core.concurrency import RequestCanceledException
+        breaker = self._get_breaker(prov_name)
+
+        if isinstance(search_err, RequestCanceledException):
+            breaker.release_canceled_lease(dispatch_epoch, lease_id)
+            return
+
+        if search_err is not None:
+            # 1. Policy / billing lockout check (402 / confirmed 401 auth only)
+            if self._can_admit_mutation(deadline, request_id):
+                check_provider_error_for_billing_failure(prov_name, str(search_err))
+                if prov_name == "xkiro":
+                    err_str = str(search_err).lower()
+                    if any(k in err_str for k in ["402", "insufficient wallet balance", "wallet balance", "balance"]):
+                        self.xkiro_search_circuit_open = True
+                        self.xkiro_search_circuit_reason = "insufficient_balance"
+                    elif any(k in err_str for k in ["401", "unauthorized", "api key"]):
+                        self.xkiro_search_circuit_open = True
+                        self.xkiro_search_circuit_reason = "auth_error"
+
+            # 2. Policy 2 transient breaker failure (never trip on timeout/cancel/402/401)
+            if self._can_admit_mutation(deadline, request_id):
+                if not isinstance(search_err, (TimeoutError, RequestCanceledException)):
+                    breaker.record_failure(dispatch_epoch, attempt_seq, lease_id)
+            return
+
+        # Success or SEARCH_EMPTY (both are infrastructure success)
+        if isinstance(search_res, dict) and prov_name == "searxng" and "_telemetry_deltas" in search_res:
+            if self._can_admit_mutation(deadline, request_id):
+                self.searxng.apply_telemetry_deltas(search_res.get("_telemetry_deltas"))
+
+        if self._can_admit_mutation(deadline, request_id):
+            breaker.record_success(dispatch_epoch, attempt_seq, lease_id)
+
+        if search_res and isinstance(search_res, dict) and search_res.get("status") != "SEARCH_EMPTY":
+            if self._can_admit_mutation(deadline, request_id):
+                policy_manager.record_provider_allowed(prov_name, "search")
+
+            if self._can_admit_mutation(deadline, request_id):
+                global_search_cache.set(query_str, prov_name, search_res)
+
+            if prov_name == "xkiro" and isinstance(search_res.get("usage"), dict) and "remainingToday" in search_res["usage"]:
+                if self._can_admit_mutation(deadline, request_id):
+                    self.last_search_quota_remaining = search_res["usage"]["remainingToday"]
+
     def _execute_provider_search(
         self,
         provider_name: str,
         query: str,
         max_results: int,
         timeout: Optional[float] = None,
-        profile: str = "fast"
+        profile: str = "fast",
+        deadline: Optional[float] = None,
+        request_id: Optional[str] = None,
+        mutate_state: bool = True
     ) -> Dict[str, Any]:
         """
         Executes a search against a single provider with caching, normalized output, fast profiles and free-only enforcement.
+        When mutate_state=False (worker threads), performs pure reads and returns raw results/deltas without shared mutations.
         """
+        if request_id:
+            from core.concurrency import cancellation_registry, RequestCanceledException
+            if cancellation_registry.is_canceled(request_id):
+                raise RequestCanceledException(f"Request {request_id} canceled before {provider_name} dispatch.")
+
+        if deadline is not None and (deadline - time.monotonic()) <= 0.0:
+            raise TimeoutError(f"Monotonic deadline expired before {provider_name} dispatch.")
+
         cached_res = global_search_cache.get(query, provider_name)
         if cached_res is not None:
             logger.debug(f"[ResearchEngine] Cache hit for provider '{provider_name}' query '{query[:30]}'")
             return cached_res
 
         if is_free_mode_enabled() and not is_free_provider_route(provider_name, "search"):
-            policy_manager.record_blocked_paid_route(provider_name, "search", "Blocked by FREE_ONLY_MODE")
-            policy_manager.record_provider_skipped(provider_name, "paid_provider_blocked_by_free_only_mode")
+            if mutate_state:
+                policy_manager.record_blocked_paid_route(provider_name, "search", "Blocked by FREE_ONLY_MODE")
+                policy_manager.record_provider_skipped(provider_name, "paid_provider_blocked_by_free_only_mode")
             raise XKiroError(f"Provider '{provider_name}' blocked by FREE_ONLY_MODE policy.")
 
         if provider_name == "searxng":
             try:
-                if timeout is not None or profile != "fast":
-                    res = self.searxng.search_web(query=query, max_results=max_results, profile=profile, timeout=timeout)
-                else:
-                    res = self.searxng.search_web(query=query, max_results=max_results)
+                res = self.searxng.search_web(
+                    query=query,
+                    max_results=max_results,
+                    profile=profile,
+                    timeout=timeout,
+                    mutate_state=mutate_state,
+                    deadline=deadline,
+                    request_id=request_id
+                )
                 if not res or not res.get("success"):
-                    raise XKiroError(f"SearXNG search empty or failed: {res.get('error', 'unknown error') if res else 'no response'}")
-                policy_manager.record_provider_allowed("searxng", "search")
-                global_search_cache.set(query, "searxng", res)
+                    err_status = res.get("status", "SEARCH_FAILED") if res else "NO_RESPONSE"
+                    if err_status == "SEARCH_EMPTY":
+                        return {
+                            "provider": "searxng",
+                            "success": True,
+                            "status": "SEARCH_EMPTY",
+                            "results": [],
+                            "_telemetry_deltas": res.get("_telemetry_deltas") if res else None
+                        }
+                    raise XKiroError(f"SearXNG search failed ({err_status}): {res.get('error', 'unknown error') if res else 'no response'}")
+                if mutate_state:
+                    policy_manager.record_provider_allowed("searxng", "search")
+                    global_search_cache.set(query, "searxng", res)
                 return res
             except Exception as e:
-                check_provider_error_for_billing_failure("searxng", str(e))
+                if mutate_state:
+                    check_provider_error_for_billing_failure("searxng", str(e))
                 raise
 
         elif provider_name == "xkiro":
@@ -870,40 +1088,67 @@ class ResearchEngine:
             if self.last_search_quota_remaining is not None and self.last_search_quota_remaining <= 0:
                 raise XKiroError("xKiro daily search quota exhausted (remainingToday = 0).")
             try:
-                res = self.xkiro.search_web(query=query, max_results=max_results)
-                if res.get("usage") and "remainingToday" in res["usage"]:
-                    self.last_search_quota_remaining = res["usage"]["remainingToday"]
-                policy_manager.record_provider_allowed("xkiro", "search")
-                global_search_cache.set(query, "xkiro", res)
+                res = self.xkiro.search_web(
+                    query=query,
+                    max_results=max_results,
+                    timeout=timeout,
+                    deadline=deadline,
+                    request_id=request_id,
+                    mutate_state=mutate_state
+                )
+                if mutate_state:
+                    if res.get("usage") and "remainingToday" in res["usage"]:
+                        self.last_search_quota_remaining = res["usage"]["remainingToday"]
+                    policy_manager.record_provider_allowed("xkiro", "search")
+                    global_search_cache.set(query, "xkiro", res)
                 return res
             except Exception as e:
-                check_provider_error_for_billing_failure("xkiro", str(e))
-                err_str = str(e).lower()
-                if any(k in err_str for k in ["402", "insufficient wallet balance", "wallet balance", "balance"]):
-                    self.xkiro_search_circuit_open = True
-                    self.xkiro_search_circuit_reason = "insufficient_balance"
-                elif any(k in err_str for k in ["401", "403", "unauthorized"]):
-                    self.xkiro_search_circuit_open = True
-                    self.xkiro_search_circuit_reason = "auth_error"
+                if mutate_state:
+                    check_provider_error_for_billing_failure("xkiro", str(e))
+                    err_str = str(e).lower()
+                    if any(k in err_str for k in ["402", "insufficient wallet balance", "wallet balance", "balance"]):
+                        self.xkiro_search_circuit_open = True
+                        self.xkiro_search_circuit_reason = "insufficient_balance"
+                    elif any(k in err_str for k in ["401", "unauthorized", "api key"]):
+                        self.xkiro_search_circuit_open = True
+                        self.xkiro_search_circuit_reason = "auth_error"
                 raise
 
         elif provider_name == "serper":
             try:
-                res = self.serper.search_web(query=query, max_results=max_results)
-                policy_manager.record_provider_allowed("serper", "search")
-                global_search_cache.set(query, "serper", res)
+                res = self.serper.search_web(
+                    query=query,
+                    max_results=max_results,
+                    timeout=timeout,
+                    deadline=deadline,
+                    request_id=request_id,
+                    mutate_state=mutate_state
+                )
+                if mutate_state:
+                    policy_manager.record_provider_allowed("serper", "search")
+                    global_search_cache.set(query, "serper", res)
                 return res
             except Exception as e:
-                check_provider_error_for_billing_failure("serper", str(e))
+                if mutate_state:
+                    check_provider_error_for_billing_failure("serper", str(e))
                 raise
 
         elif provider_name == "exa":
             if is_free_mode_enabled():
-                policy_manager.record_blocked_paid_route("exa", "search", "Exa is paid in free-only mode")
-                policy_manager.record_provider_skipped("exa", "paid_route_blocked")
+                if mutate_state:
+                    policy_manager.record_blocked_paid_route("exa", "search", "Exa is paid in free-only mode")
+                    policy_manager.record_provider_skipped("exa", "paid_route_blocked")
                 raise XKiroError("Exa search blocked by FREE_ONLY_MODE policy.")
-            res = self.exa.search_web(query=query, max_results=max_results)
-            global_search_cache.set(query, "exa", res)
+            res = self.exa.search_web(
+                query=query,
+                max_results=max_results,
+                timeout=timeout,
+                deadline=deadline,
+                request_id=request_id,
+                mutate_state=mutate_state
+            )
+            if mutate_state:
+                global_search_cache.set(query, "exa", res)
             return res
 
         else:
@@ -1030,7 +1275,9 @@ class ResearchEngine:
         providers: Optional[List[str]] = None,
         depth: str = "standard",
         t_start: Optional[float] = None,
-        budget: Optional[float] = None
+        budget: Optional[float] = None,
+        request_id: Optional[str] = None,
+        total_deadline: Optional[float] = None
     ) -> Tuple[List[Dict[str, Any]], Dict[str, Any], Dict[str, Any]]:
         """
         Executes subqueries iteratively across configured search providers.
@@ -1085,7 +1332,7 @@ class ResearchEngine:
         # Parallel Search Dispatch for Deep Research (All subqueries executed concurrently)
         if depth in ("deep", "comprehensive"):
             search_hard_budget = budget if budget is not None else SEARXNG_DEEP_BUDGET_SEC
-            search_deadline = time.monotonic() + search_hard_budget
+            search_deadline = min(total_deadline, time.monotonic() + search_hard_budget) if total_deadline is not None else (time.monotonic() + search_hard_budget)
             subquery_search_timings: Dict[int, float] = {}
 
             # Filter valid providers upfront (no unfunded routes)
@@ -1099,99 +1346,170 @@ class ResearchEngine:
             if not valid_providers:
                 valid_providers = ["serper"] if (self.serper and self.serper.is_configured()) else ["searxng"]
 
-            all_tasks = [
-                (s_idx, p_name, q)
-                for s_idx, q in enumerate(subqueries)
-                for p_name in valid_providers
-            ]
+            all_tasks = []
+            for s_idx, q in enumerate(subqueries):
+                for p_name in valid_providers:
+                    allowed, d_epoch, a_seq, l_id = self._get_breaker(p_name).acquire_dispatch()
+                    if allowed:
+                        all_tasks.append((s_idx, p_name, q, d_epoch, a_seq, l_id))
             smart_stopping_info["subqueries_executed"] = len(subqueries)
 
-            def _deep_search_worker(s_idx: int, prov_name: str, query_str: str) -> Tuple[int, str, str, Optional[Dict[str, Any]], float, Optional[Exception]]:
+            def _deep_search_worker(
+                s_idx: int,
+                prov_name: str,
+                query_str: str,
+                d_epoch: int,
+                a_seq: int,
+                l_id: Optional[str],
+                w_token: Optional[str]
+            ) -> Tuple[int, str, str, Optional[Dict[str, Any]], float, Optional[Exception], int, int, Optional[str]]:
                 t0 = time.perf_counter()
-                rem = max(0.01, search_deadline - time.monotonic())
+                from core.concurrency import cancellation_registry, RequestCanceledException
                 try:
+                    if request_id and w_token is not None and not cancellation_registry.is_active_and_uncanceled(request_id):
+                        raise RequestCanceledException(f"Request {request_id} canceled or inactive before worker start.")
+                    if request_id and w_token is None:
+                        raise RequestCanceledException(f"Request {request_id} missing registry ownership before worker start.")
+                    rem = search_deadline - time.monotonic()
+                    if rem <= 0.0:
+                        return s_idx, prov_name, query_str, None, 0.01, TimeoutError("Deep search deadline expired before worker start"), d_epoch, a_seq, l_id
                     s_timeout = min(3.0, rem)
-                    res = self._execute_provider_search(prov_name, query_str, results_per_query, timeout=s_timeout, profile="deep")
+                    res = self._execute_provider_search(
+                        prov_name,
+                        query_str,
+                        results_per_query,
+                        timeout=s_timeout,
+                        profile="deep",
+                        deadline=search_deadline,
+                        request_id=request_id,
+                        mutate_state=False
+                    )
                     dur_ms = max(0.01, round((time.perf_counter() - t0) * 1000.0, 2))
-                    return s_idx, prov_name, query_str, res, dur_ms, None
+                    return s_idx, prov_name, query_str, res, dur_ms, None, d_epoch, a_seq, l_id
                 except Exception as ex:
                     dur_ms = max(0.01, round((time.perf_counter() - t0) * 1000.0, 2))
-                    return s_idx, prov_name, query_str, None, dur_ms, ex
+                    return s_idx, prov_name, query_str, None, dur_ms, ex, d_epoch, a_seq, l_id
+                finally:
+                    if request_id and w_token:
+                        cancellation_registry.release_worker_token(request_id, w_token)
 
-            with ThreadPoolExecutor(max_workers=min(len(all_tasks), 8)) as executor:
-                future_to_task = {
-                    executor.submit(_deep_search_worker, s_idx, p_name, q_text): (s_idx, p_name, q_text)
-                    for (s_idx, p_name, q_text) in all_tasks
-                }
+            if all_tasks:
+                from core.concurrency import cancellation_registry, RequestCanceledException
+                executor = ThreadPoolExecutor(max_workers=min(len(all_tasks), 8))
+                future_to_task: Dict[Any, Tuple] = {}
+                try:
+                    for (s_idx, p_name, q_text, d_epoch, a_seq, l_id) in all_tasks:
+                        w_token = cancellation_registry.acquire_worker_token(request_id) if request_id else None
+                        if request_id and w_token is None:
+                            raise RequestCanceledException(f"Request {request_id} missing from registry at deep-search dispatch.")
+                        try:
+                            fut = executor.submit(_deep_search_worker, s_idx, p_name, q_text, d_epoch, a_seq, l_id, w_token)
+                        except Exception:
+                            if request_id and w_token:
+                                cancellation_registry.release_worker_token(request_id, w_token)
+                            raise
+                        future_to_task[fut] = (s_idx, p_name, q_text, d_epoch, a_seq, l_id, w_token)
 
-                for future in as_completed(future_to_task):
-                    rem_time = search_deadline - time.monotonic()
-                    if rem_time <= 0.01 and raw_results:
-                        smart_stopping_info["stop_reason"] = "latency_budget_approached"
-                        logger.info(f"[ResearchEngine] Deep search hard deadline ({search_hard_budget}s) reached. Stopping wait.")
-                        break
+                    for future in as_completed(future_to_task):
+                        if request_id and cancellation_registry.is_canceled(request_id):
+                            for f, (_, pn, _, de, _, lid, wt) in future_to_task.items():
+                                if f.cancel() and wt:
+                                    cancellation_registry.release_worker_token(request_id, wt)
+                                if lid:
+                                    self._get_breaker(pn).release_canceled_lease(de, lid)
+                            raise RequestCanceledException(f"Research request {request_id} canceled during deep search.")
 
-                    s_idx, p_name, q_text = future_to_task[future]
-                    try:
-                        _, p_res_name, _, search_res, dur_ms, search_err = future.result()
-                    except Exception:
-                        continue
-
-                    subquery_search_timings[s_idx] = max(subquery_search_timings.get(s_idx, 0.0), dur_ms)
-                    telemetry["search_by_provider_ms"][p_res_name] = round(
-                        telemetry["search_by_provider_ms"].get(p_res_name, 0.0) + dur_ms, 2
-                    )
-
-                    if search_err is not None:
-                        telemetry["providers_failed"].add(p_res_name)
-                        warnings.append(f"Search provider '{p_res_name}' error for '{q_text[:30]}...': {str(search_err)[:100]}")
-                        continue
-
-                    if isinstance(search_res, list):
-                        items = search_res
-                    elif isinstance(search_res, dict):
-                        items = search_res.get("results", [])
-                    else:
-                        items = []
-
-                    telemetry["providers_succeeded"].add(p_res_name)
-                    telemetry["results_by_provider"][p_res_name] = telemetry["results_by_provider"].get(p_res_name, 0) + len(items)
-                    telemetry["usage"][p_res_name]["searches"] = telemetry["usage"][p_res_name].get("searches", 0) + 1
-
-                    if p_res_name == "serper" and isinstance(search_res, dict):
-                        credits = search_res.get("credits")
-                        if credits is not None:
-                            telemetry["usage"]["serper"]["credits"] = telemetry["usage"]["serper"].get("credits", 0) + credits
-                    elif p_res_name == "exa" and isinstance(search_res, dict):
-                        cost = search_res.get("cost_dollars") or search_res.get("costDollars")
-                        if cost:
-                            telemetry["usage"]["exa"]["cost_dollars"] = cost
-
-                    for item in items:
-                        url = (item.get("url") or "").strip()
-                        if not url:
-                            continue
-                        raw_results.append({
-                            "title": (item.get("title") or "").strip(),
-                            "url": url,
-                            "snippet": (item.get("snippet") or "").strip(),
-                            "source": (item.get("source") or "").strip(),
-                            "published_date": item.get("published_date") or item.get("publishedDate"),
-                            "thumbnail_url": item.get("thumbnail_url") or item.get("thumbnailUrl") or item.get("faviconUrl"),
-                            "query": q_text,
-                            "provider": p_res_name,
-                            "providers": [p_res_name]
-                        })
-
-                    # Early topic coverage stop check as results arrive:
-                    if len(raw_results) >= 8:
-                        strong_found = [r for r in raw_results if len((r.get("snippet") or "").strip()) >= 80]
-                        unique_doms = {r.get("source") or r.get("domain") for r in strong_found if (r.get("source") or r.get("domain"))}
-                        if len(strong_found) >= 5 and len(unique_doms) >= 4:
-                            smart_stopping_info["stop_reason"] = "topic_coverage_satisfied"
-                            smart_stopping_info["provider_calls_saved"] = len(all_tasks) - len([f for f in future_to_task if f.done()])
-                            logger.info(f"[ResearchEngine] Deep search topic coverage satisfied ({len(strong_found)} strong, {len(unique_doms)} domains). Stopping early.")
+                        rem_time = search_deadline - time.monotonic()
+                        if rem_time <= 0.0:
+                            smart_stopping_info["stop_reason"] = "latency_budget_approached"
+                            logger.info(f"[ResearchEngine] Deep search hard deadline ({search_hard_budget}s) reached. Stopping wait.")
+                            self._cancel_pending_futures(future_to_task, request_id)
                             break
+
+                        s_idx, p_name, q_text, d_epoch, a_seq, l_id, _ = future_to_task[future]
+                        try:
+                            _, p_res_name, _, search_res, dur_ms, search_err, r_epoch, r_seq, r_lease = future.result()
+                        except Exception:
+                            continue
+
+                        self._apply_parent_search_mutations(
+                            prov_name=p_res_name,
+                            query_str=q_text,
+                            search_res=search_res,
+                            search_err=search_err,
+                            dispatch_epoch=r_epoch,
+                            attempt_seq=r_seq,
+                            lease_id=r_lease,
+                            deadline=search_deadline,
+                            request_id=request_id
+                        )
+
+                        subquery_search_timings[s_idx] = max(subquery_search_timings.get(s_idx, 0.0), dur_ms)
+                        telemetry["search_by_provider_ms"][p_res_name] = round(
+                            telemetry["search_by_provider_ms"].get(p_res_name, 0.0) + dur_ms, 2
+                        )
+
+                        if search_err is not None:
+                            if isinstance(search_err, RequestCanceledException):
+                                for f, (_, pn, _, de, _, lid, wt) in future_to_task.items():
+                                    if f.cancel() and wt:
+                                        cancellation_registry.release_worker_token(request_id, wt)
+                                    if lid:
+                                        self._get_breaker(pn).release_canceled_lease(de, lid)
+                                raise search_err
+                            telemetry["providers_failed"].add(p_res_name)
+                            warnings.append(f"Search provider '{p_res_name}' error for '{q_text[:30]}...': {str(search_err)[:100]}")
+                            continue
+
+                        if isinstance(search_res, list):
+                            items = search_res
+                        elif isinstance(search_res, dict):
+                            items = search_res.get("results", [])
+                        else:
+                            items = []
+
+                        telemetry["providers_succeeded"].add(p_res_name)
+                        telemetry["results_by_provider"][p_res_name] = telemetry["results_by_provider"].get(p_res_name, 0) + len(items)
+                        telemetry["usage"][p_res_name]["searches"] = telemetry["usage"][p_res_name].get("searches", 0) + 1
+
+                        if p_res_name == "serper" and isinstance(search_res, dict):
+                            credits = search_res.get("credits")
+                            if credits is not None:
+                                telemetry["usage"]["serper"]["credits"] = telemetry["usage"]["serper"].get("credits", 0) + credits
+                        elif p_res_name == "exa" and isinstance(search_res, dict):
+                            cost = search_res.get("cost_dollars") or search_res.get("costDollars")
+                            if cost:
+                                telemetry["usage"]["exa"]["cost_dollars"] = cost
+
+                        for item in items:
+                            url = (item.get("url") or "").strip()
+                            if not url:
+                                continue
+                            raw_results.append({
+                                "title": (item.get("title") or "").strip(),
+                                "url": url,
+                                "snippet": (item.get("snippet") or "").strip(),
+                                "source": (item.get("source") or "").strip(),
+                                "published_date": item.get("published_date") or item.get("publishedDate"),
+                                "thumbnail_url": item.get("thumbnail_url") or item.get("thumbnailUrl") or item.get("faviconUrl"),
+                                "query": q_text,
+                                "provider": p_res_name,
+                                "providers": [p_res_name]
+                            })
+
+                        # Early topic coverage stop check as results arrive:
+                        if len(raw_results) >= 8:
+                            strong_found = [r for r in raw_results if len((r.get("snippet") or "").strip()) >= 80]
+                            unique_doms = {r.get("source") or r.get("domain") for r in strong_found if (r.get("source") or r.get("domain"))}
+                            if len(strong_found) >= 5 and len(unique_doms) >= 4:
+                                smart_stopping_info["stop_reason"] = "topic_coverage_satisfied"
+                                smart_stopping_info["provider_calls_saved"] = len(all_tasks) - len([f for f in future_to_task if f.done()])
+                                logger.info(f"[ResearchEngine] Deep search topic coverage satisfied ({len(strong_found)} strong, {len(unique_doms)} domains). Stopping early.")
+                                self._cancel_pending_futures(future_to_task, request_id)
+                                break
+                finally:
+                    self._cancel_pending_futures(future_to_task, request_id)
+                    executor.shutdown(wait=False)
 
             self.last_subquery_search_timings = subquery_search_timings
             smart_stopping_info["elapsed_seconds_at_stop"] = round(time.time() - start_time, 2)
@@ -1199,100 +1517,187 @@ class ResearchEngine:
             telemetry["providers_failed"] = sorted(list(telemetry.get("providers_failed", [])))
             return raw_results, telemetry, smart_stopping_info
 
+        std_deadline = total_deadline if total_deadline is not None else (time.monotonic() + budget_sec)
         for sub_idx, q in enumerate(subqueries):
+            if request_id:
+                from core.concurrency import cancellation_registry, RequestCanceledException
+                if cancellation_registry.is_canceled(request_id):
+                    raise RequestCanceledException(f"Research request {request_id} canceled before subquery {sub_idx + 1}.")
+
+            if time.monotonic() >= std_deadline:
+                smart_stopping_info["stop_reason"] = "latency_budget_approached"
+                smart_stopping_info["provider_calls_saved"] = (len(subqueries) - sub_idx) * len(active_providers)
+                break
+
             elapsed_now = time.time() - start_time
-            if sub_idx > 0 and elapsed_now >= budget * 0.75 and raw_results:
+            if sub_idx > 0 and elapsed_now >= budget_sec * 0.75 and raw_results:
                 smart_stopping_info["stop_reason"] = "latency_budget_approached"
                 smart_stopping_info["provider_calls_saved"] = (len(subqueries) - sub_idx) * len(active_providers)
                 logger.info(f"[ResearchEngine] Early search stopping: latency budget threshold reached ({int(elapsed_now)}s).")
                 break
 
             # Execute providers for this subquery concurrently with bounded concurrency (max 3 workers)
-            tasks = [(p_name, q) for p_name in active_providers]
+            tasks = []
+            for p_name in active_providers:
+                allowed, d_epoch, a_seq, l_id = self._get_breaker(p_name).acquire_dispatch()
+                if allowed:
+                    tasks.append((p_name, q, d_epoch, a_seq, l_id))
             smart_stopping_info["subqueries_executed"] += 1
 
-            def _search_worker(prov_name: str, query_str: str) -> Tuple[str, str, Optional[Dict[str, Any]], float, Optional[Exception]]:
+            def _search_worker(
+                prov_name: str,
+                query_str: str,
+                d_epoch: int,
+                a_seq: int,
+                l_id: Optional[str],
+                w_token: Optional[str]
+            ) -> Tuple[str, str, Optional[Dict[str, Any]], float, Optional[Exception], int, int, Optional[str]]:
                 t0 = time.perf_counter()
+                from core.concurrency import cancellation_registry, RequestCanceledException
                 try:
+                    if request_id and w_token is not None and not cancellation_registry.is_active_and_uncanceled(request_id):
+                        raise RequestCanceledException(f"Request {request_id} canceled or inactive before worker start.")
+                    if request_id and w_token is None:
+                        raise RequestCanceledException(f"Request {request_id} missing registry ownership before worker start.")
+                    rem = std_deadline - time.monotonic()
+                    if rem <= 0.0:
+                        return prov_name, query_str, None, 0.01, TimeoutError("Standard search deadline expired before worker start"), d_epoch, a_seq, l_id
                     s_profile = "deep" if depth in ("deep", "comprehensive") else "fast"
-                    s_timeout = 3.0 if depth in ("deep", "comprehensive") else 2.5
-                    res = self._execute_provider_search(prov_name, query_str, results_per_query, timeout=s_timeout, profile=s_profile)
+                    s_timeout = min(3.0 if depth in ("deep", "comprehensive") else 2.5, rem)
+                    res = self._execute_provider_search(
+                        prov_name,
+                        query_str,
+                        results_per_query,
+                        timeout=s_timeout,
+                        profile=s_profile,
+                        deadline=std_deadline,
+                        request_id=request_id,
+                        mutate_state=False
+                    )
                     dur_ms = max(0.01, round((time.perf_counter() - t0) * 1000.0, 2))
-                    return prov_name, query_str, res, dur_ms, None
+                    return prov_name, query_str, res, dur_ms, None, d_epoch, a_seq, l_id
                 except Exception as ex:
                     dur_ms = max(0.01, round((time.perf_counter() - t0) * 1000.0, 2))
-                    return prov_name, query_str, None, dur_ms, ex
+                    return prov_name, query_str, None, dur_ms, ex, d_epoch, a_seq, l_id
+                finally:
+                    if request_id and w_token:
+                        cancellation_registry.release_worker_token(request_id, w_token)
 
-            with ThreadPoolExecutor(max_workers=min(len(tasks), 3)) as executor:
-                future_to_task = {
-                    executor.submit(_search_worker, p_name, q_text): (p_name, q_text)
-                    for (p_name, q_text) in tasks
-                }
+            if tasks:
+                from core.concurrency import cancellation_registry, RequestCanceledException
+                executor = ThreadPoolExecutor(max_workers=min(len(tasks), 3))
+                future_to_task: Dict[Any, Tuple] = {}
+                try:
+                    for (p_name, q_text, d_epoch, a_seq, l_id) in tasks:
+                        w_token = cancellation_registry.acquire_worker_token(request_id) if request_id else None
+                        if request_id and w_token is None:
+                            raise RequestCanceledException(f"Request {request_id} missing from registry at standard-search dispatch.")
+                        try:
+                            fut = executor.submit(_search_worker, p_name, q_text, d_epoch, a_seq, l_id, w_token)
+                        except Exception:
+                            if request_id and w_token:
+                                cancellation_registry.release_worker_token(request_id, w_token)
+                            raise
+                        future_to_task[fut] = (p_name, q_text, d_epoch, a_seq, l_id, w_token)
 
-                for future in as_completed(future_to_task):
-                    p_name, q_text = future_to_task[future]
-                    p_res_name, _, search_res, dur_ms, search_err = future.result()
+                    for future in as_completed(future_to_task):
+                        if request_id and cancellation_registry.is_canceled(request_id):
+                            for f, (pn, _, de, _, lid, wt) in future_to_task.items():
+                                if f.cancel() and wt:
+                                    cancellation_registry.release_worker_token(request_id, wt)
+                                if lid:
+                                    self._get_breaker(pn).release_canceled_lease(de, lid)
+                            raise RequestCanceledException(f"Research request {request_id} canceled during subquery collection.")
 
-                    telemetry["search_by_provider_ms"][p_res_name] = round(
-                        telemetry["search_by_provider_ms"].get(p_res_name, 0.0) + dur_ms, 2
-                    )
+                        if time.monotonic() >= std_deadline:
+                            self._cancel_pending_futures(future_to_task, request_id)
+                            break
 
-                    if search_err is not None:
-                        logger.warning(f"[ResearchEngine] Provider '{p_res_name}' failed for '{q_text[:30]}': {search_err}")
-                        telemetry["providers_failed"].add(p_res_name)
-                        warnings.append(f"Search provider '{p_res_name}' error for '{q_text[:30]}...': {str(search_err)[:100]}")
-                        
-                        if p_res_name == "xkiro":
-                            err_str = str(search_err).lower()
-                            if any(k in err_str for k in ["402", "insufficient wallet balance", "wallet balance", "balance", "insufficient balance"]):
-                                xkiro_hard_error = ("insufficient_balance", search_err)
-                            elif any(k in err_str for k in ["401", "403", "unauthorized", "auth", "api key", "forbidden"]):
-                                xkiro_hard_error = ("auth_error", search_err)
-                            elif any(k in err_str for k in ["429", "quota", "rate limit", "exhausted", "too many requests"]):
-                                xkiro_hard_error = ("rate_limit", search_err)
-                            elif any(k in err_str for k in ["500", "502", "503", "504", "service unavailable", "internal server error", "server error", "outage"]):
-                                xkiro_hard_error = ("server_error", search_err)
-                            elif any(k in err_str for k in ["timeout", "timed out", "readtimeout", "connecttimeout", "connection refused", "connection error", "max retries"]):
-                                xkiro_hard_error = ("network_timeout", search_err)
-                            else:
-                                xkiro_hard_error = ("provider_failure", search_err)
-                        continue
+                        p_name, q_text, d_epoch, a_seq, l_id, _ = future_to_task[future]
+                        p_res_name, _, search_res, dur_ms, search_err, r_epoch, r_seq, r_lease = future.result()
 
-                    if isinstance(search_res, list):
-                        items = search_res
-                    elif isinstance(search_res, dict):
-                        items = search_res.get("results", [])
-                    else:
-                        items = []
+                        self._apply_parent_search_mutations(
+                            prov_name=p_res_name,
+                            query_str=q_text,
+                            search_res=search_res,
+                            search_err=search_err,
+                            dispatch_epoch=r_epoch,
+                            attempt_seq=r_seq,
+                            lease_id=r_lease,
+                            deadline=std_deadline,
+                            request_id=request_id
+                        )
 
-                    telemetry["providers_succeeded"].add(p_res_name)
-                    telemetry["results_by_provider"][p_res_name] = telemetry["results_by_provider"].get(p_res_name, 0) + len(items)
-                    telemetry["usage"][p_res_name]["searches"] = telemetry["usage"][p_res_name].get("searches", 0) + 1
+                        telemetry["search_by_provider_ms"][p_res_name] = round(
+                            telemetry["search_by_provider_ms"].get(p_res_name, 0.0) + dur_ms, 2
+                        )
 
-                    if p_res_name == "serper" and isinstance(search_res, dict):
-                        credits = search_res.get("credits")
-                        if credits is not None:
-                            telemetry["usage"]["serper"]["credits"] = telemetry["usage"]["serper"].get("credits", 0) + credits
-                    elif p_res_name == "exa" and isinstance(search_res, dict):
-                        cost = search_res.get("cost_dollars") or search_res.get("costDollars")
-                        if cost:
-                            telemetry["usage"]["exa"]["cost_dollars"] = cost
-
-                    for item in items:
-                        url = (item.get("url") or "").strip()
-                        if not url:
+                        if search_err is not None:
+                            if isinstance(search_err, RequestCanceledException):
+                                for f, (pn, _, de, _, lid, wt) in future_to_task.items():
+                                    if f.cancel() and wt:
+                                        cancellation_registry.release_worker_token(request_id, wt)
+                                    if lid:
+                                        self._get_breaker(pn).release_canceled_lease(de, lid)
+                                raise search_err
+                            logger.warning(f"[ResearchEngine] Provider '{p_res_name}' failed for '{q_text[:30]}': {search_err}")
+                            telemetry["providers_failed"].add(p_res_name)
+                            warnings.append(f"Search provider '{p_res_name}' error for '{q_text[:30]}...': {str(search_err)[:100]}")
+                            
+                            if p_res_name == "xkiro":
+                                err_str = str(search_err).lower()
+                                if any(k in err_str for k in ["402", "insufficient wallet balance", "wallet balance", "balance", "insufficient balance"]):
+                                    xkiro_hard_error = ("insufficient_balance", search_err)
+                                elif any(k in err_str for k in ["401", "403", "unauthorized", "auth", "api key", "forbidden"]):
+                                    xkiro_hard_error = ("auth_error", search_err)
+                                elif any(k in err_str for k in ["429", "quota", "rate limit", "exhausted", "too many requests"]):
+                                    xkiro_hard_error = ("rate_limit", search_err)
+                                elif any(k in err_str for k in ["500", "502", "503", "504", "service unavailable", "internal server error", "server error", "outage"]):
+                                    xkiro_hard_error = ("server_error", search_err)
+                                elif any(k in err_str for k in ["timeout", "timed out", "readtimeout", "connecttimeout", "connection refused", "connection error", "max retries"]):
+                                    xkiro_hard_error = ("network_timeout", search_err)
+                                else:
+                                    xkiro_hard_error = ("provider_failure", search_err)
                             continue
-                        raw_results.append({
-                            "title": (item.get("title") or "").strip(),
-                            "url": url,
-                            "snippet": (item.get("snippet") or "").strip(),
-                            "source": (item.get("source") or "").strip(),
-                            "published_date": item.get("published_date") or item.get("publishedDate"),
-                            "thumbnail_url": item.get("thumbnail_url") or item.get("thumbnailUrl") or item.get("faviconUrl"),
-                            "query": q_text,
-                            "provider": p_res_name,
-                            "providers": [p_res_name]
-                        })
+
+                        if isinstance(search_res, list):
+                            items = search_res
+                        elif isinstance(search_res, dict):
+                            items = search_res.get("results", [])
+                        else:
+                            items = []
+
+                        telemetry["providers_succeeded"].add(p_res_name)
+                        telemetry["results_by_provider"][p_res_name] = telemetry["results_by_provider"].get(p_res_name, 0) + len(items)
+                        telemetry["usage"][p_res_name]["searches"] = telemetry["usage"][p_res_name].get("searches", 0) + 1
+
+                        if p_res_name == "serper" and isinstance(search_res, dict):
+                            credits = search_res.get("credits")
+                            if credits is not None:
+                                telemetry["usage"]["serper"]["credits"] = telemetry["usage"]["serper"].get("credits", 0) + credits
+                        elif p_res_name == "exa" and isinstance(search_res, dict):
+                            cost = search_res.get("cost_dollars") or search_res.get("costDollars")
+                            if cost:
+                                telemetry["usage"]["exa"]["cost_dollars"] = cost
+
+                        for item in items:
+                            url = (item.get("url") or "").strip()
+                            if not url:
+                                continue
+                            raw_results.append({
+                                "title": (item.get("title") or "").strip(),
+                                "url": url,
+                                "snippet": (item.get("snippet") or "").strip(),
+                                "source": (item.get("source") or "").strip(),
+                                "published_date": item.get("published_date") or item.get("publishedDate"),
+                                "thumbnail_url": item.get("thumbnail_url") or item.get("thumbnailUrl") or item.get("faviconUrl"),
+                                "query": q_text,
+                                "provider": p_res_name,
+                                "providers": [p_res_name]
+                            })
+                finally:
+                    self._cancel_pending_futures(future_to_task, request_id)
+                    executor.shutdown(wait=False)
 
             # Check evidence sufficiency if more subqueries remain
             if sub_idx < len(subqueries) - 1:
@@ -1335,15 +1740,44 @@ class ResearchEngine:
                 telemetry["providers_requested"].append("serper")
 
             for q_text in subqueries:
+                if request_id:
+                    from core.concurrency import cancellation_registry, RequestCanceledException
+                    if cancellation_registry.is_canceled(request_id):
+                        raise RequestCanceledException(f"Research request {request_id} canceled before emergency Serper fallback.")
+                rem_fb = std_deadline - time.monotonic()
+                if rem_fb <= 0.0:
+                    break
+                allowed, d_epoch, a_seq, l_id = self._get_breaker("serper").acquire_dispatch()
+                if not allowed:
+                    continue
                 t0 = time.perf_counter()
                 try:
-                    s_res = self._execute_provider_search("serper", q_text, results_per_query)
+                    s_res = self._execute_provider_search(
+                        "serper",
+                        q_text,
+                        results_per_query,
+                        timeout=min(2.5, rem_fb),
+                        deadline=std_deadline,
+                        request_id=request_id,
+                        mutate_state=False
+                    )
+                    self._apply_parent_search_mutations(
+                        prov_name="serper",
+                        query_str=q_text,
+                        search_res=s_res,
+                        search_err=None,
+                        dispatch_epoch=d_epoch,
+                        attempt_seq=a_seq,
+                        lease_id=l_id,
+                        deadline=std_deadline,
+                        request_id=request_id
+                    )
                     dur_ms = max(0.01, round((time.perf_counter() - t0) * 1000.0, 2))
                     telemetry["search_by_provider_ms"]["serper"] = round(
                         telemetry["search_by_provider_ms"].get("serper", 0.0) + dur_ms, 2
                     )
                     items = s_res.get("results", []) if s_res else []
-                    if items:
+                    if items and self._can_admit_mutation(std_deadline, request_id):
                         telemetry["providers_succeeded"].add("serper")
                         telemetry["results_by_provider"]["serper"] = telemetry["results_by_provider"].get("serper", 0) + len(items)
                         telemetry["usage"]["serper"]["searches"] = telemetry["usage"]["serper"].get("searches", 0) + 1
@@ -1823,7 +2257,9 @@ class ResearchEngine:
         warnings: List[str],
         depth: str = "standard",
         t_start: Optional[float] = None,
-        latency_budget: Optional[float] = None
+        latency_budget: Optional[float] = None,
+        request_id: Optional[str] = None,
+        total_deadline: Optional[float] = None
     ) -> Tuple[List[Dict[str, Any]], int, int, Dict[str, Any], Dict[str, Any]]:
         """
         Fetches full page content for top-ranked candidate sources with:
@@ -1844,9 +2280,40 @@ class ResearchEngine:
                 "xkiro_fetch_disabled": False, "reason": None, "fetches_saved": 0
             }
 
+        if request_id:
+            from core.concurrency import cancellation_registry, RequestCanceledException
+            if cancellation_registry.is_canceled(request_id):
+                raise RequestCanceledException(f"Research request {request_id} canceled before page fetch.")
+
         hard_budget = MULTI_FETCH_HARD_BUDGET_SEC if depth in ("quick", "standard", "multi", "multi_source") else DEEP_FETCH_HARD_BUDGET_SEC
-        if latency_budget:
-            hard_budget = min(hard_budget, max(0.5, latency_budget))
+        if latency_budget is not None:
+            hard_budget = min(hard_budget, max(0.0, float(latency_budget)))
+        if total_deadline is not None:
+            hard_budget = min(hard_budget, max(0.0, total_deadline - time.monotonic()))
+        fetch_deadline = time.monotonic() + hard_budget
+
+        if hard_budget <= 0.0:
+            res_sources = []
+            for s in sources:
+                s_copy = dict(s)
+                s_copy["content"] = (s.get("content") or s.get("snippet") or "").strip()
+                s_copy["fetch_success"] = True
+                s_copy["fetch_error"] = None
+                s_copy["extractor"] = "snippet_direct"
+                s_copy["evidence_origin"] = "search_snippet"
+                res_sources.append(s_copy)
+            return res_sources, len(res_sources), 0, {
+                "xkiro_attempted": 0, "xkiro_success": 0, "xkiro_failed": 0,
+                "jina_fallback_attempted": 0, "jina_fallback_success": 0, "jina_fallback_failed": 0,
+                "extraction_total_ms": 0.0, "jina_total_ms": 0.0,
+                "fetch_budget_ms": 0.0, "fetch_actual_ms": 0.0,
+                "fetch_deadline_hit": True, "fetch_returned_early": True,
+                "running_fetches_ignored": 0
+            }, {
+                "xkiro_fetch_disabled": is_free_mode_enabled() or policy_manager.is_provider_unfunded("xkiro") or self.xkiro_search_circuit_open,
+                "reason": "deadline_expired_before_fetch",
+                "fetches_saved": len(sources)
+            }
 
         circuit_breaker_telemetry = {
             "xkiro_fetch_disabled": is_free_mode_enabled() or policy_manager.is_provider_unfunded("xkiro") or self.xkiro_search_circuit_open,
@@ -1916,34 +2383,80 @@ class ResearchEngine:
                 return res_sources, len(res_sources), 0, extraction_stats, circuit_breaker_telemetry
 
         # Single unified page fetch worker for parallel execution
-        def _fetch_page_worker(url: str, timeout: float) -> Optional[str]:
-            # Jina Reader primary extractor
-            if self.jina_reader and self.jina_reader.is_configured():
-                try:
-                    j_res = self.jina_reader.read_url(url, timeout=timeout)
-                    if j_res and j_res.get("success") and j_res.get("content"):
-                        return clean_page_content(j_res["content"])
-                except Exception as ex:
-                    logger.debug(f"[ResearchEngine] Jina fetch worker error for {url}: {ex}")
-            # xKiro single fetch if funded and allowed
-            if not self.xkiro_search_circuit_open and not policy_manager.is_provider_unfunded("xkiro") and not is_free_mode_enabled():
-                try:
-                    f_res = self.provider.fetch_pages([url], timeout=timeout)
-                    results = f_res.get("results", [])
-                    if results and results[0].get("success") and results[0].get("content"):
-                        return clean_page_content(results[0]["content"])
-                except Exception:
-                    pass
-            return None
+        from core.concurrency import cancellation_registry, RequestCanceledException
+        fetch_parent_token = cancellation_registry.acquire_worker_token(request_id) if request_id else None
+        if request_id and fetch_parent_token is None:
+            raise RequestCanceledException(f"Research request {request_id} missing from registry before page fetch.")
 
-        fetched_results, ok_cnt, fail_cnt, stats = execute_parallel_fetches(
-            sources=sources,
-            max_fetch=max_fetch,
-            fetch_page_fn=_fetch_page_worker,
-            mode=depth,
-            canonicalize_fn=canonicalize_url,
-            fetch_budget_sec=hard_budget
-        )
+        def _fetch_page_worker(url: str, timeout: float) -> Optional[str]:
+            page_token = cancellation_registry.acquire_worker_token(request_id) if request_id else None
+            try:
+                if request_id and (page_token is None or not cancellation_registry.is_active_and_uncanceled(request_id)):
+                    raise RequestCanceledException(f"Request {request_id} canceled or inactive before page fetch for {url}")
+                rem = fetch_deadline - time.monotonic()
+                if rem <= 0.0:
+                    return None
+                bounded_timeout = min(float(timeout), rem)
+
+                # Jina Reader primary extractor
+                if self.jina_reader and self.jina_reader.is_configured():
+                    try:
+                        j_res = self.jina_reader.read_url(
+                            url,
+                            timeout=bounded_timeout,
+                            deadline=fetch_deadline,
+                            request_id=request_id
+                        )
+                        if j_res and j_res.get("success") and j_res.get("content"):
+                            return clean_page_content(j_res["content"])
+                    except RequestCanceledException:
+                        raise
+                    except Exception as ex:
+                        logger.debug(f"[ResearchEngine] Jina fetch worker error for {url}: {ex}")
+
+                if request_id and not cancellation_registry.is_active_and_uncanceled(request_id):
+                    raise RequestCanceledException(f"Request {request_id} canceled before xKiro fetch fallback for {url}")
+                rem_fb = fetch_deadline - time.monotonic()
+                if rem_fb <= 0.0:
+                    return None
+
+                # xKiro single fetch if funded and allowed
+                if not self.xkiro_search_circuit_open and not policy_manager.is_provider_unfunded("xkiro") and not is_free_mode_enabled():
+                    try:
+                        f_res = self.provider.fetch_pages(
+                            [url],
+                            timeout=min(bounded_timeout, rem_fb),
+                            deadline=fetch_deadline,
+                            request_id=request_id,
+                            mutate_state=False
+                        )
+                        results = f_res.get("results", [])
+                        if results and results[0].get("success") and results[0].get("content"):
+                            return clean_page_content(results[0]["content"])
+                    except RequestCanceledException:
+                        raise
+                    except Exception:
+                        pass
+                return None
+            finally:
+                if request_id and page_token:
+                    cancellation_registry.release_worker_token(request_id, page_token)
+
+        try:
+            fetched_results, ok_cnt, fail_cnt, stats = execute_parallel_fetches(
+                sources=sources,
+                max_fetch=max_fetch,
+                fetch_page_fn=_fetch_page_worker,
+                mode=depth,
+                canonicalize_fn=canonicalize_url,
+                fetch_budget_sec=hard_budget
+            )
+        finally:
+            if request_id and fetch_parent_token:
+                cancellation_registry.release_worker_token(request_id, fetch_parent_token)
+
+        if request_id and cancellation_registry.is_canceled(request_id):
+            raise RequestCanceledException(f"Research request {request_id} canceled during page fetch.")
 
         extraction_stats = {
             "xkiro_attempted": 0,
@@ -3030,7 +3543,8 @@ class ResearchEngine:
         self,
         question: str,
         depth: str = "standard",
-        bypass_cache: bool = False
+        bypass_cache: bool = False,
+        request_id: Optional[str] = None
     ) -> Dict[str, Any]:
         """
         Executes the end-to-end Deep Research pipeline across configured providers.
@@ -3061,7 +3575,7 @@ class ResearchEngine:
 
         if effective_depth == "quick":
             from services.research.quick_research_engine import quick_research_engine
-            return quick_research_engine.run_quick_research(clean_question)
+            return quick_research_engine.run_quick_research(clean_question, request_id=request_id)
 
         # Evidence Cache Check (Warm Fast Path for Multi-Source & Deep)
         cached_evidence = global_research_evidence_cache.get(effective_depth, clean_question, bypass_cache=bypass_cache)
@@ -3142,7 +3656,9 @@ class ResearchEngine:
             providers=active_providers,
             depth=effective_depth,
             t_start=t_start,
-            budget=search_budget_sec
+            budget=search_budget_sec,
+            request_id=request_id,
+            total_deadline=total_deadline
         )
         search_wait_ms = round((time.perf_counter() - t_search_start) * 1000.0, 2)
         search_total_ms = round(search_dispatch_ms + search_wait_ms, 2)
@@ -3568,10 +4084,16 @@ class ResearchEngine:
         selection_ms = portfolio_selection_ms
 
         # 7. Fetch Selected Pages (xKiro Primary -> Jina Fallback with Circuit Breaker & Concurrency)
+        if request_id:
+            from core.concurrency import cancellation_registry, RequestCanceledException
+            if cancellation_registry.is_canceled(request_id):
+                raise RequestCanceledException(f"Research request {request_id} canceled before Stage 7 page fetch.")
+
         t_fetch_start = time.perf_counter()
         rem_before_fetch = remaining_time(total_deadline)
-        if effective_depth in ("deep", "comprehensive") and rem_before_fetch <= (DEEP_SYNTHESIS_RESERVE_SEC + FINALIZATION_RESERVE_SEC):
-            logger.info(f"[ResearchEngine] Preserving synthesis reserve ({rem_before_fetch:.2f}s <= {DEEP_SYNTHESIS_RESERVE_SEC + FINALIZATION_RESERVE_SEC}s). Skipping page fetch.")
+        rem_after_reserve = max(0.0, rem_before_fetch - (DEEP_SYNTHESIS_RESERVE_SEC + FINALIZATION_RESERVE_SEC)) if effective_depth in ("deep", "comprehensive") else max(0.0, rem_before_fetch)
+        if rem_before_fetch <= 0.0 or (effective_depth in ("deep", "comprehensive") and rem_before_fetch <= (DEEP_SYNTHESIS_RESERVE_SEC + FINALIZATION_RESERVE_SEC)):
+            logger.info(f"[ResearchEngine] Preserving synthesis reserve or expired deadline ({rem_before_fetch:.2f}s). Skipping page fetch.")
             fetched_sources = []
             for s in selected_sources:
                 s_copy = dict(s)
@@ -3590,14 +4112,16 @@ class ResearchEngine:
             }
             circuit_breaker_telemetry = {"xkiro_fetch_disabled": False, "reason": "synthesis_reservation", "fetches_saved": len(selected_sources)}
         else:
-            fetch_lat_budget = min(cfg.get("latency_budget_sec", 4.0), max(0.5, rem_before_fetch - (DEEP_SYNTHESIS_RESERVE_SEC + FINALIZATION_RESERVE_SEC))) if effective_depth in ("deep", "comprehensive") else cfg.get("latency_budget_sec")
+            fetch_lat_budget = min(cfg.get("latency_budget_sec", 4.0), rem_after_reserve) if effective_depth in ("deep", "comprehensive") else min(cfg.get("latency_budget_sec", rem_after_reserve) or rem_after_reserve, rem_after_reserve)
             fetched_sources, pages_fetched, pages_failed, extraction_stats, circuit_breaker_telemetry = self.fetch_source_pages(
                 sources=selected_sources,
                 max_fetch=cfg["max_fetch_pages"],
                 warnings=warnings,
                 depth=effective_depth,
                 t_start=t_start,
-                latency_budget=fetch_lat_budget
+                latency_budget=fetch_lat_budget,
+                request_id=request_id,
+                total_deadline=total_deadline
             )
         fetch_ms = round((time.perf_counter() - t_fetch_start) * 1000.0, 2)
         extraction_total_ms = fetch_ms
@@ -4022,8 +4546,8 @@ class ResearchEngine:
         # Normalize to JSON-safe structure
         safe_payload = to_json_safe(result_payload)
 
-        # Cache successful Multi/Deep result
-        if validated_report and len(clean_sources) >= 2:
+        # Cache successful Multi/Deep result under Semantics C admission
+        if validated_report and len(clean_sources) >= 2 and self._can_admit_mutation(total_deadline, request_id):
             global_research_evidence_cache.set(effective_depth, clean_question, safe_payload)
 
         return safe_payload
@@ -4040,10 +4564,16 @@ def run_research(
     question: str,
     depth: str = "standard",
     engine: Optional[ResearchEngine] = None,
-    bypass_cache: bool = False
+    bypass_cache: bool = False,
+    request_id: Optional[str] = None
 ) -> Dict[str, Any]:
     """
     Convenience function to run the NEXUS Deep Research Engine.
     """
     active_engine = engine or research_engine
-    return active_engine.run_research(question=question, depth=depth, bypass_cache=bypass_cache)
+    return active_engine.run_research(
+        question=question,
+        depth=depth,
+        bypass_cache=bypass_cache,
+        request_id=request_id
+    )

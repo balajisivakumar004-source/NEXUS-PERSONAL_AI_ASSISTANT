@@ -39,18 +39,29 @@ class ThreatStore:
     """Thread-safe SQLite store for threat assessments, signals, and security alerts."""
 
     def __init__(self, db_path: Optional[Any] = None):
-        shield_dir = os.environ.get("NEXUS_SHIELD_DIR") or os.environ.get("NEXUS_SHIELD_THREATS_DB")
+        from core.config.test_isolation import is_test_mode, resolve_test_contained_path
         if db_path:
             self.db_path = Path(db_path)
-        elif shield_dir:
-            self.db_path = Path(shield_dir) if str(shield_dir).endswith(".db") else Path(shield_dir) / "shield_threats.db"
-        elif os.environ.get("NEXUS_TEST_MODE") == "1":
-            raise RuntimeError(
-                "NEXUS_TEST_MODE is active but NEXUS_SHIELD_DIR is not configured. "
-                "Failing closed to protect NEXUS Shield threat store."
-            )
+        elif is_test_mode():
+            if os.environ.get("NEXUS_SHIELD_DIR", "").strip():
+                shield_root = resolve_test_contained_path("shield", "NEXUS_SHIELD_DIR", is_dir=True)
+                self.db_path = shield_root / "shield_threats.db"
+            elif os.environ.get("NEXUS_SHIELD_THREATS_DB", "").strip():
+                raw_val = os.environ["NEXUS_SHIELD_THREATS_DB"].strip()
+                resolved = resolve_test_contained_path(
+                    os.path.join("shield", "shield_threats.db"),
+                    "NEXUS_SHIELD_THREATS_DB",
+                    is_dir=not raw_val.endswith(".db"),
+                )
+                self.db_path = resolved if str(resolved).endswith(".db") else resolved / "shield_threats.db"
+            else:
+                self.db_path = resolve_test_contained_path(os.path.join("shield", "shield_threats.db"))
         else:
-            self.db_path = DEFAULT_THREAT_DB_PATH
+            shield_dir = os.environ.get("NEXUS_SHIELD_DIR") or os.environ.get("NEXUS_SHIELD_THREATS_DB")
+            if shield_dir:
+                self.db_path = Path(shield_dir) if str(shield_dir).endswith(".db") else Path(shield_dir) / "shield_threats.db"
+            else:
+                self.db_path = DEFAULT_THREAT_DB_PATH
         self._lock = threading.Lock()
         self._ensure_db_dir()
         self._init_schema()

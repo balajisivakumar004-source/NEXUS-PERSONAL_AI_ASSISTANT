@@ -17,8 +17,9 @@ import re
 import logging
 from typing import Dict, Any, Optional, Set, List, Tuple
 
-from dotenv import load_dotenv
-load_dotenv()
+if os.environ.get("NEXUS_TEST_MODE") != "1":
+    from dotenv import load_dotenv
+    load_dotenv()
 
 logger = logging.getLogger("nexus.research.free_tier_policy")
 

@@ -27,16 +27,14 @@ class CredentialStore:
         """Reconfigures the credential store storage directory in-place."""
         with self._lock:
             if data_dir is None:
-                auth_dir_env = os.environ.get("NEXUS_AUTH_DIR")
-                if auth_dir_env:
-                    self.data_dir = Path(auth_dir_env)
-                elif os.environ.get("NEXUS_TEST_MODE") == "1":
-                    raise RuntimeError(
-                        "NEXUS_TEST_MODE is active but NEXUS_AUTH_DIR is not configured. "
-                        "Failing closed to protect owner authentication credentials."
-                    )
-                else:
-                    self.data_dir = Path(__file__).resolve().parent.parent.parent / "data" / "auth"
+                from core.config.test_isolation import resolve_path_for_mode
+                default_auth_dir = Path(__file__).resolve().parent.parent.parent / "data" / "auth"
+                self.data_dir = resolve_path_for_mode(
+                    default_auth_dir,
+                    "auth",
+                    "NEXUS_AUTH_DIR",
+                    is_dir=True,
+                )
             else:
                 self.data_dir = Path(data_dir)
             

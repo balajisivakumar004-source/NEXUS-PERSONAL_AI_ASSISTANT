@@ -99,11 +99,26 @@ class TavilyProvider:
         url = url.rstrip('?&')
         return url.rstrip('/')
 
-    def search_web(self, query: str, max_results: int = 4) -> Dict[str, Any]:
+    def search_web(
+        self,
+        query: str,
+        max_results: int = 4,
+        timeout: Optional[Any] = None,
+        deadline: Optional[float] = None,
+        request_id: Optional[str] = None,
+        mutate_state: bool = True
+    ) -> Dict[str, Any]:
         """
         Canonical web search interface for NEXUS.
         """
-        return self.search(query=query, max_results=max_results)
+        return self.search(
+            query=query,
+            max_results=max_results,
+            timeout=timeout,
+            deadline=deadline,
+            request_id=request_id,
+            mutate_state=mutate_state
+        )
 
     def search(self, *args, **kwargs):
         from core.providers.base import assert_network_egress_allowed
@@ -116,7 +131,10 @@ class TavilyProvider:
         search_depth: str = "basic",
         max_results: int = 4,
         include_answer: bool = False,
-        timeout: Optional[tuple] = None
+        timeout: Optional[Any] = None,
+        deadline: Optional[float] = None,
+        request_id: Optional[str] = None,
+        mutate_state: bool = True
     ) -> Dict[str, Any]:
         """
         Executes real-time web search via Tavily Search API with persistent HTTP pooling,
@@ -151,8 +169,8 @@ class TavilyProvider:
         }
         prep_ms = round((time.perf_counter() - t_prep_start) * 1000, 2)
 
-        # 2. Connection Pooled Network Request with Resilient Reset Handling (Max 2 attempts)
-        req_timeout = timeout or (
+        # 2. Connection Pooled Network Request with Cooperative Deadline & Cancellation
+        base_timeout = timeout if timeout is not None else (
             float(os.environ.get("NEXUS_TAVILY_CONNECT_TIMEOUT", "2.0")),
             float(os.environ.get("NEXUS_TAVILY_READ_TIMEOUT", "3.0"))
         )
@@ -163,8 +181,30 @@ class TavilyProvider:
         search_status = "SEARCH_FAILED"
         res = None
         network_ms = 0.0
+        conn_created: List[bool] = []
 
         for attempt_idx in range(max_attempts):
+            if request_id:
+                from core.concurrency import cancellation_registry, RequestCanceledException
+                if cancellation_registry.is_canceled(request_id):
+                    raise RequestCanceledException(f"Request {request_id} canceled before Tavily attempt {attempt_idx + 1}.")
+
+            if deadline is not None:
+                rem = deadline - time.monotonic()
+                if rem <= 0.0:
+                    last_error_msg = last_error_msg or f"Tavily monotonic deadline expired (rem={rem:.3f}s <= 0.0s)"
+                    search_status = "SEARCH_TIMEOUT"
+                    break
+                if isinstance(base_timeout, tuple):
+                    attempt_timeout = (min(float(base_timeout[0]), rem), min(float(base_timeout[1]), rem))
+                else:
+                    attempt_timeout = min(float(base_timeout), rem)
+            else:
+                if isinstance(base_timeout, tuple):
+                    attempt_timeout = (float(base_timeout[0]), float(base_timeout[1]))
+                else:
+                    attempt_timeout = float(base_timeout)
+
             attempts += 1
             session = self._get_session()
 
@@ -187,7 +227,7 @@ class TavilyProvider:
                     self.SEARCH_URL,
                     json=payload,
                     headers={"Content-Type": "application/json", "Accept-Encoding": "gzip, deflate"},
-                    timeout=req_timeout
+                    timeout=attempt_timeout
                 )
                 network_ms = round((time.perf_counter() - t_net_start) * 1000, 2)
             except (ConnectionResetError, ConnectionAbortedError) as reset_ex:
@@ -196,17 +236,19 @@ class TavilyProvider:
                 search_status = "SEARCH_FAILED"
                 self._reset_session()
                 if attempt_idx < max_attempts - 1:
-                    time.sleep(0.3)
-                    transport_recovered = True
-                    continue
+                    if deadline is None or (deadline - time.monotonic()) > 0.3:
+                        time.sleep(0.3)
+                        transport_recovered = True
+                        continue
                 break
             except (requests.exceptions.ConnectTimeout, requests.exceptions.ReadTimeout, requests.exceptions.Timeout) as timeout_ex:
                 network_ms = round((time.perf_counter() - t_net_start) * 1000, 2)
                 last_error_msg = f"Tavily request timed out: {str(timeout_ex)[:120]}"
                 search_status = "SEARCH_TIMEOUT"
                 if attempt_idx < max_attempts - 1:
-                    time.sleep(0.3)
-                    continue
+                    if deadline is None or (deadline - time.monotonic()) > 0.3:
+                        time.sleep(0.3)
+                        continue
                 break
             except requests.exceptions.ConnectionError as conn_ex:
                 network_ms = round((time.perf_counter() - t_net_start) * 1000, 2)
@@ -217,10 +259,11 @@ class TavilyProvider:
                 last_error_msg = f"Tavily transport error: {err_text[:120]}"
                 search_status = "SEARCH_FAILED"
                 if attempt_idx < max_attempts - 1:
-                    time.sleep(0.3)
-                    if is_reset:
-                        transport_recovered = True
-                    continue
+                    if deadline is None or (deadline - time.monotonic()) > 0.3:
+                        time.sleep(0.3)
+                        if is_reset:
+                            transport_recovered = True
+                        continue
                 break
             except Exception as ex:
                 network_ms = round((time.perf_counter() - t_net_start) * 1000, 2)
@@ -271,8 +314,9 @@ class TavilyProvider:
                     last_error_msg = f"Tavily HTTP {res.status_code}: {res.text[:100]}"
                     search_status = "SEARCH_PROVIDER_ERROR"
                     if attempt_idx < max_attempts - 1:
-                        time.sleep(0.3)
-                        continue
+                        if deadline is None or (deadline - time.monotonic()) > 0.3:
+                            time.sleep(0.3)
+                            continue
                     break
                 elif res.status_code == 200:
                     search_status = "SEARCH_SUCCESS"
@@ -283,14 +327,16 @@ class TavilyProvider:
                     break
 
         if res is None or res.status_code != 200:
-            self.last_error = last_error_msg or "Live web search is temporarily unavailable. I couldn't verify current information."
+            err_detail = last_error_msg or "Live web search is temporarily unavailable. I couldn't verify current information."
+            if mutate_state:
+                self.last_error = err_detail
             total_ms = round((time.perf_counter() - t_start) * 1000, 2)
             return {
                 "success": False,
                 "status": search_status,
                 "results": [],
                 "error": "Live web search is temporarily unavailable. I couldn't verify current information.",
-                "details": self.last_error,
+                "details": err_detail,
                 "attempts": attempts,
                 "transport_recovered": transport_recovered,
                 "retryable": False,
@@ -366,12 +412,28 @@ class TavilyProvider:
 
             total_ms = round((time.perf_counter() - t_start) * 1000, 2)
             elapsed_sec = round(total_ms / 1000, 2)
-            self.last_latency_ms = total_ms
-            self.last_success_time = time.time()
-            self.last_error = None
+            if request_id:
+                from core.concurrency import cancellation_registry, RequestCanceledException
+                if cancellation_registry.is_canceled(request_id):
+                    raise RequestCanceledException(f"Request {request_id} canceled before Tavily acceptance.")
+            if deadline is not None and time.monotonic() > deadline:
+                return {
+                    "success": False,
+                    "status": "SEARCH_TIMEOUT",
+                    "query": clean_query,
+                    "results": [],
+                    "error": "Tavily overall deadline exceeded before result acceptance.",
+                    "attempts": attempts,
+                    "transport_recovered": transport_recovered,
+                    "tcp_reused": tcp_reused,
+                    "tls_reused": tls_reused,
+                    "latency_breakdown": {"prep_ms": prep_ms, "network_ms": network_ms, "parsing_ms": parsing_ms, "total_ms": total_ms}
+                }
+            if mutate_state:
+                self.last_latency_ms = total_ms
+                self.last_success_time = time.time()
+                self.last_error = None
             print(f"[SEARCH] Tavily: success {elapsed_sec}s")
-            self.last_success_time = time.time()
-            self.last_error = None
 
             return {
                 "success": True,
@@ -392,7 +454,8 @@ class TavilyProvider:
                 }
             }
         except Exception as e:
-            self.last_error = str(e)
+            if mutate_state:
+                self.last_error = str(e)
             total_ms = round((time.perf_counter() - t_start) * 1000, 2)
             return {
                 "success": False,

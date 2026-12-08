@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import time
@@ -26,11 +27,37 @@ from .models import (
 logger = logging.getLogger("nexus.shield.firewall")
 
 DEFAULT_FIREWALL_TIMEOUT_SEC = 8.0
+DEFAULT_CIM_BACKOFF_SEC = 60.0
 
 FIREWALL_PS_COMMAND = (
     "Get-NetFirewallProfile | Select-Object -Property "
     "Name, Enabled, DefaultInboundAction, DefaultOutboundAction | ConvertTo-Json -Compress"
 )
+
+PROFILE_NAME_MAP = {
+    1: "Domain",
+    2: "Private",
+    4: "Public",
+    "1": "Domain",
+    "2": "Private",
+    "4": "Public",
+    "domain": "Domain",
+    "standard": "Private",
+    "private": "Private",
+    "public": "Public",
+}
+
+ACTION_MAP = {
+    0: "Block",
+    1: "Allow",
+    2: "Block",
+    "0": "Block",
+    "1": "Allow",
+    "2": "Block",
+    "block": "Block",
+    "allow": "Allow",
+    "notconfigured": "Block",
+}
 
 
 class FirewallMonitor:
@@ -40,18 +67,26 @@ class FirewallMonitor:
         self,
         timeout_sec: float = DEFAULT_FIREWALL_TIMEOUT_SEC,
         fallback_to_registry: bool = False,
-        prefer_registry: bool = False
+        prefer_registry: bool = False,
+        cim_backoff_sec: float = DEFAULT_CIM_BACKOFF_SEC
     ):
         self.timeout_sec = timeout_sec
         self.fallback_to_registry = fallback_to_registry
         env_pref = os.environ.get("NEXUS_SHIELD_PREFER_REGISTRY", "").lower() in ("true", "1")
         self.prefer_registry = prefer_registry or env_pref
+        self.cim_backoff_sec = cim_backoff_sec
+        self._last_cim_error_ts: float = 0.0
+
+    def reset_backoff(self) -> None:
+        """Resets the adaptive CIM error backoff timer."""
+        self._last_cim_error_ts = 0.0
 
     def collect(
         self,
         mock_output: Optional[Union[List[Dict[str, Any]], Dict[str, Any]]] = None,
         fallback_to_registry: Optional[bool] = None,
-        prefer_registry: Optional[bool] = None
+        prefer_registry: Optional[bool] = None,
+        force_live: bool = False
     ) -> FirewallStatus:
         """
         Gathers Windows Firewall status across profiles.
@@ -71,6 +106,13 @@ class FirewallMonitor:
         if use_prefer and sys.platform == "win32":
             return self._collect_from_registry(t0, ps_error="Direct registry mode configured")
 
+        # Fast path if adaptive CIM error backoff is active
+        now_ts = time.time()
+        in_backoff = (now_ts - self._last_cim_error_ts) < self.cim_backoff_sec
+        if not force_live and in_backoff and use_fallback and sys.platform == "win32":
+            logger.info("WMI/CIM access denied backoff active; bypassing doomed PowerShell invocation and using registry fallback.")
+            return self._collect_from_registry(t0, ps_error="WMI/CIM access denied (adaptive backoff active)")
+
         if sys.platform != "win32" and mock_output is None:
             return FirewallStatus(
                 available=False,
@@ -87,15 +129,19 @@ class FirewallMonitor:
 
         try:
             proc = subprocess.run(
-                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", FIREWALL_PS_COMMAND],
+                ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", FIREWALL_PS_COMMAND],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=self.timeout_sec
             )
             duration_ms = round((time.perf_counter() - t0) * 1000, 2)
 
             if proc.returncode != 0:
                 err_msg = proc.stderr.strip() or f"PowerShell exited with code {proc.returncode}"
+                if any(term in err_msg.lower() for term in ("access to a cim resource", "access is denied", "cimexception", "0x80070005")):
+                    self._last_cim_error_ts = time.time()
                 logger.warning(f"Windows Firewall query non-zero exit: {err_msg}")
                 if use_fallback and sys.platform == "win32":
                     logger.info("Falling back to Windows Registry for Firewall telemetry.")
@@ -112,7 +158,7 @@ class FirewallMonitor:
                     effective_state_verified=False,
                 )
 
-            stdout_text = proc.stdout.strip()
+            stdout_text = proc.stdout.lstrip("\ufeff").strip()
             if not stdout_text:
                 if use_fallback and sys.platform == "win32":
                     logger.info("Firewall cmdlet returned empty output, falling back to registry.")
@@ -129,10 +175,19 @@ class FirewallMonitor:
                     effective_state_verified=False,
                 )
 
-            data = json.loads(stdout_text)
+            try:
+                data = json.loads(stdout_text)
+            except json.JSONDecodeError:
+                match = re.search(r'(\{.*\}|\[.*\])', stdout_text, re.DOTALL)
+                if match:
+                    data = json.loads(match.group(1))
+                else:
+                    raise
+
             return self._parse_json_result(data, duration_ms, source="Get-NetFirewallProfile")
 
         except subprocess.TimeoutExpired:
+            self._last_cim_error_ts = time.time()
             duration_ms = round((time.perf_counter() - t0) * 1000, 2)
             logger.warning(f"Windows Firewall query timed out after {self.timeout_sec}s")
             if use_fallback and sys.platform == "win32":
@@ -350,12 +405,10 @@ class FirewallMonitor:
         def _action_str(val: Any, default_val: str) -> str:
             if val is None:
                 return default_val
-            s = str(val).strip()
-            if s == "0":
-                return "Block" if default_val == "Block" else "Allow"
-            if s == "1":
-                return "Allow" if default_val == "Block" else "Block"
-            return s
+            if isinstance(val, int) and val in ACTION_MAP:
+                return ACTION_MAP[val]
+            s = str(val).strip().lower()
+            return ACTION_MAP.get(s, default_val)
 
         ev_level = (
             TelemetryEvidenceLevel.AUTHORITATIVE_EFFECTIVE_STATE.value
@@ -366,7 +419,16 @@ class FirewallMonitor:
         verified = (ev_level == TelemetryEvidenceLevel.AUTHORITATIVE_EFFECTIVE_STATE.value)
 
         for entry in raw_list:
-            name = str(entry.get("Name") or "Unknown").capitalize()
+            if not isinstance(entry, dict):
+                continue
+            raw_name = entry.get("Name")
+            if isinstance(raw_name, int) and raw_name in PROFILE_NAME_MAP:
+                name = PROFILE_NAME_MAP[raw_name]
+            elif str(raw_name).strip().lower() in PROFILE_NAME_MAP:
+                name = PROFILE_NAME_MAP[str(raw_name).strip().lower()]
+            else:
+                name = str(raw_name or "Unknown").capitalize()
+
             enabled = _to_bool(entry.get("Enabled"))
             inbound = _action_str(entry.get("DefaultInboundAction"), "Block")
             outbound = _action_str(entry.get("DefaultOutboundAction"), "Allow")

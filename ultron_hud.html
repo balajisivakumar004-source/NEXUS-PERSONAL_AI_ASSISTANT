@@ -3272,6 +3272,72 @@ table {
     display: block;
 }
 
+/* Phase 8 Responsive Hardening: Tablet & Mobile */
+@media (max-width: 768px) {
+    body {
+        flex-direction: column;
+        overflow-x: hidden;
+        height: auto;
+        min-height: 100vh;
+    }
+    .sidebar {
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: 100vw !important;
+        height: auto !important;
+        border-right: none !important;
+        border-bottom: 1px solid var(--border-subtle);
+    }
+    .sidebar-nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 8px 12px;
+    }
+    .main-workspace {
+        width: 100% !important;
+        min-width: 0 !important;
+    }
+    .top-bar {
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 10px 12px;
+        height: auto;
+    }
+    .chat-container,
+    .vault-layout,
+    .maps-layout {
+        grid-template-columns: 1fr !important;
+    }
+    .shield-kpi-grid,
+    .shield-grid-2 {
+        grid-template-columns: 1fr !important;
+    }
+    #vault-preview-modal > div {
+        width: 96% !important;
+        height: 90vh !important;
+    }
+}
+
+@media (max-width: 480px) {
+    .top-bar-left,
+    .top-bar-right {
+        width: 100%;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+    .nexus-chat-msg {
+        max-width: 96% !important;
+    }
+    button,
+    input,
+    select,
+    textarea {
+        max-width: 100%;
+    }
+}
+
 /* Reduced motion preference */
 @media (prefers-reduced-motion: reduce) {
     *, ::before, ::after {
@@ -4880,7 +4946,7 @@ table {
 
                 <span><i class="fa-solid fa-mobile-screen-button" style="margin-right: 10px;"></i> ANDROID PHONE REMOTE CONTROL CENTER</span>
 
-                <button onclick="refreshPhoneStatus(true)" style="background: rgba(0, 242, 254, 0.1); border: 1px solid rgba(0, 242, 254, 0.3); color: var(--neon-cyan); border-radius: 8px; padding: 6px 14px; font-size: 0.78rem; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: all 0.2s;">
+                <button type="button" disabled aria-disabled="true" title="Legacy phone hardware controls are permanently decommissioned" onclick="refreshPhoneStatus(true)" style="background: rgba(0, 242, 254, 0.04); border: 1px solid rgba(0, 242, 254, 0.15); color: var(--text-dim); border-radius: 8px; padding: 6px 14px; font-size: 0.78rem; font-weight: 600; cursor: not-allowed; opacity: 0.55; display: flex; align-items: center; gap: 6px;">
 
                     <i class="fa-solid fa-arrows-rotate"></i> Re-Scan ADB
 
@@ -4950,9 +5016,9 @@ table {
 
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px;">
 
-                        <button onclick="triggerPhoneAction('wake')" style="padding: 9px; background: rgba(0, 242, 254, 0.08); border: 1px solid rgba(0, 242, 254, 0.25); border-radius: 8px; color: #FFFFFF; cursor: pointer; font-size: 0.8rem; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 6px; transition: all 0.2s;" onmouseover="this.style.background='rgba(0, 242, 254, 0.2)';" onmouseout="this.style.background='rgba(0, 242, 254, 0.08)';"><i class="fa-solid fa-sun" style="color: var(--neon-amber);"></i> Wake Screen</button>
+                        <button type="button" disabled aria-disabled="true" title="Legacy phone hardware controls are permanently decommissioned" onclick="triggerPhoneAction('wake')" style="padding: 9px; background: rgba(0, 242, 254, 0.04); border: 1px solid rgba(0, 242, 254, 0.15); border-radius: 8px; color: var(--text-dim); cursor: not-allowed; opacity: 0.55; font-size: 0.8rem; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 6px;"><i class="fa-solid fa-sun" style="color: var(--neon-amber);"></i> Wake Screen</button>
 
-                        <button onclick="triggerPhoneAction('lock')" style="padding: 9px; background: rgba(255, 77, 77, 0.08); border: 1px solid rgba(255, 77, 77, 0.25); border-radius: 8px; color: #FFFFFF; cursor: pointer; font-size: 0.8rem; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 6px; transition: all 0.2s;" onmouseover="this.style.background='rgba(255, 77, 77, 0.2)';" onmouseout="this.style.background='rgba(255, 77, 77, 0.08)';"><i class="fa-solid fa-lock" style="color: #ff4d4d;"></i> Lock Screen</button>
+                        <button type="button" disabled aria-disabled="true" title="Legacy phone hardware controls are permanently decommissioned" onclick="triggerPhoneAction('lock')" style="padding: 9px; background: rgba(255, 77, 77, 0.04); border: 1px solid rgba(255, 77, 77, 0.15); border-radius: 8px; color: var(--text-dim); cursor: not-allowed; opacity: 0.55; font-size: 0.8rem; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 6px;"><i class="fa-solid fa-lock" style="color: #ff4d4d;"></i> Lock Screen</button>
 
                     </div>
 
@@ -4972,25 +5038,25 @@ table {
 
                     <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px;">
 
-                        <button onclick="triggerPhoneAction('back')" style="padding: 10px 6px; background: rgba(0, 242, 254, 0.08); border: 1px solid rgba(0, 242, 254, 0.25); border-radius: 10px; color: #FFFFFF; cursor: pointer; font-size: 0.8rem; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; transition: all 0.2s;" onmouseover="this.style.background='rgba(0, 242, 254, 0.2)';" onmouseout="this.style.background='rgba(0, 242, 254, 0.08)';"><i class="fa-solid fa-chevron-left" style="color: var(--neon-cyan); font-size: 1.1rem;"></i> Back</button>
+                        <button type="button" disabled aria-disabled="true" title="Legacy phone hardware controls are permanently decommissioned" onclick="triggerPhoneAction('back')" style="padding: 10px 6px; background: rgba(0, 242, 254, 0.04); border: 1px solid rgba(0, 242, 254, 0.15); border-radius: 10px; color: var(--text-dim); cursor: not-allowed; opacity: 0.55; font-size: 0.8rem; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;"><i class="fa-solid fa-chevron-left" style="color: var(--neon-cyan); font-size: 1.1rem;"></i> Back</button>
 
-                        <button onclick="triggerPhoneAction('home')" style="padding: 10px 6px; background: rgba(0, 242, 254, 0.08); border: 1px solid rgba(0, 242, 254, 0.25); border-radius: 10px; color: #FFFFFF; cursor: pointer; font-size: 0.8rem; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; transition: all 0.2s;" onmouseover="this.style.background='rgba(0, 242, 254, 0.2)';" onmouseout="this.style.background='rgba(0, 242, 254, 0.08)';"><i class="fa-solid fa-house" style="color: var(--neon-cyan); font-size: 1.1rem;"></i> Home</button>
+                        <button type="button" disabled aria-disabled="true" title="Legacy phone hardware controls are permanently decommissioned" onclick="triggerPhoneAction('home')" style="padding: 10px 6px; background: rgba(0, 242, 254, 0.04); border: 1px solid rgba(0, 242, 254, 0.15); border-radius: 10px; color: var(--text-dim); cursor: not-allowed; opacity: 0.55; font-size: 0.8rem; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;"><i class="fa-solid fa-house" style="color: var(--neon-cyan); font-size: 1.1rem;"></i> Home</button>
 
-                        <button onclick="triggerPhoneAction('recents')" style="padding: 10px 6px; background: rgba(0, 242, 254, 0.08); border: 1px solid rgba(0, 242, 254, 0.25); border-radius: 10px; color: #FFFFFF; cursor: pointer; font-size: 0.8rem; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; transition: all 0.2s;" onmouseover="this.style.background='rgba(0, 242, 254, 0.2)';" onmouseout="this.style.background='rgba(0, 242, 254, 0.08)';"><i class="fa-solid fa-clone" style="color: var(--neon-cyan); font-size: 1.1rem;"></i> Recents</button>
+                        <button type="button" disabled aria-disabled="true" title="Legacy phone hardware controls are permanently decommissioned" onclick="triggerPhoneAction('recents')" style="padding: 10px 6px; background: rgba(0, 242, 254, 0.04); border: 1px solid rgba(0, 242, 254, 0.15); border-radius: 10px; color: var(--text-dim); cursor: not-allowed; opacity: 0.55; font-size: 0.8rem; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;"><i class="fa-solid fa-clone" style="color: var(--neon-cyan); font-size: 1.1rem;"></i> Recents</button>
 
                     </div>
 
                     <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;">
 
-                        <button onclick="triggerPhoneAction('volume_up')" style="padding: 10px 6px; background: rgba(0, 242, 254, 0.08); border: 1px solid rgba(0, 242, 254, 0.25); border-radius: 10px; color: #FFFFFF; cursor: pointer; font-size: 0.8rem; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; transition: all 0.2s;" onmouseover="this.style.background='rgba(0, 242, 254, 0.2)';" onmouseout="this.style.background='rgba(0, 242, 254, 0.08)';"><i class="fa-solid fa-volume-high" style="color: var(--neon-emerald); font-size: 1.1rem;"></i> Vol +</button>
+                        <button type="button" disabled aria-disabled="true" title="Legacy phone hardware controls are permanently decommissioned" onclick="triggerPhoneAction('volume_up')" style="padding: 10px 6px; background: rgba(0, 242, 254, 0.04); border: 1px solid rgba(0, 242, 254, 0.15); border-radius: 10px; color: var(--text-dim); cursor: not-allowed; opacity: 0.55; font-size: 0.8rem; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;"><i class="fa-solid fa-volume-high" style="color: var(--neon-emerald); font-size: 1.1rem;"></i> Vol +</button>
 
-                        <button onclick="triggerPhoneAction('volume_down')" style="padding: 10px 6px; background: rgba(0, 242, 254, 0.08); border: 1px solid rgba(0, 242, 254, 0.25); border-radius: 10px; color: #FFFFFF; cursor: pointer; font-size: 0.8rem; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; transition: all 0.2s;" onmouseover="this.style.background='rgba(0, 242, 254, 0.2)';" onmouseout="this.style.background='rgba(0, 242, 254, 0.08)';"><i class="fa-solid fa-volume-low" style="color: var(--neon-cyan); font-size: 1.1rem;"></i> Vol -</button>
+                        <button type="button" disabled aria-disabled="true" title="Legacy phone hardware controls are permanently decommissioned" onclick="triggerPhoneAction('volume_down')" style="padding: 10px 6px; background: rgba(0, 242, 254, 0.04); border: 1px solid rgba(0, 242, 254, 0.15); border-radius: 10px; color: var(--text-dim); cursor: not-allowed; opacity: 0.55; font-size: 0.8rem; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;"><i class="fa-solid fa-volume-low" style="color: var(--neon-cyan); font-size: 1.1rem;"></i> Vol -</button>
 
-                        <button onclick="triggerPhoneAction('mute')" style="padding: 10px 6px; background: rgba(0, 242, 254, 0.08); border: 1px solid rgba(0, 242, 254, 0.25); border-radius: 10px; color: #FFFFFF; cursor: pointer; font-size: 0.8rem; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; transition: all 0.2s;" onmouseover="this.style.background='rgba(0, 242, 254, 0.2)';" onmouseout="this.style.background='rgba(0, 242, 254, 0.08)';"><i class="fa-solid fa-volume-xmark" style="color: var(--neon-purple); font-size: 1.1rem;"></i> Mute</button>
+                        <button type="button" disabled aria-disabled="true" title="Legacy phone hardware controls are permanently decommissioned" onclick="triggerPhoneAction('mute')" style="padding: 10px 6px; background: rgba(0, 242, 254, 0.04); border: 1px solid rgba(0, 242, 254, 0.15); border-radius: 10px; color: var(--text-dim); cursor: not-allowed; opacity: 0.55; font-size: 0.8rem; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;"><i class="fa-solid fa-volume-xmark" style="color: var(--neon-purple); font-size: 1.1rem;"></i> Mute</button>
 
                     </div>
 
-                    <button onclick="triggerPhoneAction('screenshot')" style="width: 100%; margin-top: 12px; padding: 10px; background: rgba(147, 51, 234, 0.15); border: 1px solid rgba(147, 51, 234, 0.4); border-radius: 10px; color: #FFFFFF; cursor: pointer; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 0.84rem; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px; transition: all 0.2s;" onmouseover="this.style.background='rgba(147, 51, 234, 0.25)';" onmouseout="this.style.background='rgba(147, 51, 234, 0.15)';">
+                    <button type="button" disabled aria-disabled="true" title="Legacy phone hardware controls are permanently decommissioned" onclick="triggerPhoneAction('screenshot')" style="width: 100%; margin-top: 12px; padding: 10px; background: rgba(147, 51, 234, 0.06); border: 1px solid rgba(147, 51, 234, 0.2); border-radius: 10px; color: var(--text-dim); cursor: not-allowed; opacity: 0.55; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 0.84rem; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px;">
 
                         <i class="fa-solid fa-camera-retro" style="color: var(--neon-purple);"></i> Capture Phone Screenshot
 
@@ -5007,22 +5073,23 @@ table {
                     <div style="font-family: 'Orbitron', sans-serif; font-size: 0.86rem; font-weight: 700; color: var(--neon-cyan); margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between;">
 
                         <span style="display: flex; align-items: center; gap: 8px;"><i class="fa-solid fa-rocket"></i> APP LAUNCHER</span>
+                        <span style="font-size: 0.68rem; color: var(--text-dim); padding: 2px 8px; border: 1px solid var(--border-subtle); border-radius: 6px;">DECOMMISSIONED</span>
 
                     </div>
 
                     <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px;">
 
-                        <button onclick="launchPhoneApp('camera')" style="padding: 10px; background: rgba(0, 242, 254, 0.08); border: 1px solid rgba(0, 242, 254, 0.25); border-radius: 10px; color: #FFFFFF; cursor: pointer; font-size: 0.82rem; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px; transition: all 0.2s;" onmouseover="this.style.background='rgba(0, 242, 254, 0.2)';" onmouseout="this.style.background='rgba(0, 242, 254, 0.08)';"><i class="fa-solid fa-camera" style="color: var(--neon-cyan);"></i> Camera</button>
+                        <button type="button" disabled aria-disabled="true" title="Legacy phone hardware controls are permanently decommissioned" onclick="launchPhoneApp('camera')" style="padding: 10px; background: rgba(0, 242, 254, 0.04); border: 1px solid rgba(0, 242, 254, 0.15); border-radius: 10px; color: var(--text-dim); cursor: not-allowed; opacity: 0.55; font-size: 0.82rem; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px;"><i class="fa-solid fa-camera" style="color: var(--neon-cyan);"></i> Camera</button>
 
-                        <button onclick="launchPhoneApp('youtube')" style="padding: 10px; background: rgba(0, 242, 254, 0.08); border: 1px solid rgba(0, 242, 254, 0.25); border-radius: 10px; color: #FFFFFF; cursor: pointer; font-size: 0.82rem; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px; transition: all 0.2s;" onmouseover="this.style.background='rgba(0, 242, 254, 0.2)';" onmouseout="this.style.background='rgba(0, 242, 254, 0.08)';"><i class="fa-brands fa-youtube" style="color: #ff4d4d;"></i> YouTube</button>
+                        <button type="button" disabled aria-disabled="true" title="Legacy phone hardware controls are permanently decommissioned" onclick="launchPhoneApp('youtube')" style="padding: 10px; background: rgba(0, 242, 254, 0.04); border: 1px solid rgba(0, 242, 254, 0.15); border-radius: 10px; color: var(--text-dim); cursor: not-allowed; opacity: 0.55; font-size: 0.82rem; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px;"><i class="fa-brands fa-youtube" style="color: #ff4d4d;"></i> YouTube</button>
 
-                        <button onclick="launchPhoneApp('whatsapp')" style="padding: 10px; background: rgba(0, 242, 254, 0.08); border: 1px solid rgba(0, 242, 254, 0.25); border-radius: 10px; color: #FFFFFF; cursor: pointer; font-size: 0.82rem; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px; transition: all 0.2s;" onmouseover="this.style.background='rgba(0, 242, 254, 0.2)';" onmouseout="this.style.background='rgba(0, 242, 254, 0.08)';"><i class="fa-brands fa-whatsapp" style="color: var(--neon-emerald);"></i> WhatsApp</button>
+                        <button type="button" disabled aria-disabled="true" title="Legacy phone hardware controls are permanently decommissioned" onclick="launchPhoneApp('whatsapp')" style="padding: 10px; background: rgba(0, 242, 254, 0.04); border: 1px solid rgba(0, 242, 254, 0.15); border-radius: 10px; color: var(--text-dim); cursor: not-allowed; opacity: 0.55; font-size: 0.82rem; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px;"><i class="fa-brands fa-whatsapp" style="color: var(--neon-emerald);"></i> WhatsApp</button>
 
-                        <button onclick="launchPhoneApp('chrome')" style="padding: 10px; background: rgba(0, 242, 254, 0.08); border: 1px solid rgba(0, 242, 254, 0.25); border-radius: 10px; color: #FFFFFF; cursor: pointer; font-size: 0.82rem; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px; transition: all 0.2s;" onmouseover="this.style.background='rgba(0, 242, 254, 0.2)';" onmouseout="this.style.background='rgba(0, 242, 254, 0.08)';"><i class="fa-brands fa-chrome" style="color: var(--neon-amber);"></i> Chrome</button>
+                        <button type="button" disabled aria-disabled="true" title="Legacy phone hardware controls are permanently decommissioned" onclick="launchPhoneApp('chrome')" style="padding: 10px; background: rgba(0, 242, 254, 0.04); border: 1px solid rgba(0, 242, 254, 0.15); border-radius: 10px; color: var(--text-dim); cursor: not-allowed; opacity: 0.55; font-size: 0.82rem; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px;"><i class="fa-brands fa-chrome" style="color: var(--neon-amber);"></i> Chrome</button>
 
-                        <button onclick="launchPhoneApp('settings')" style="padding: 10px; background: rgba(0, 242, 254, 0.08); border: 1px solid rgba(0, 242, 254, 0.25); border-radius: 10px; color: #FFFFFF; cursor: pointer; font-size: 0.82rem; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px; transition: all 0.2s;" onmouseover="this.style.background='rgba(0, 242, 254, 0.2)';" onmouseout="this.style.background='rgba(0, 242, 254, 0.08)';"><i class="fa-solid fa-gear" style="color: var(--neon-cyan);"></i> Settings</button>
+                        <button type="button" disabled aria-disabled="true" title="Legacy phone hardware controls are permanently decommissioned" onclick="launchPhoneApp('settings')" style="padding: 10px; background: rgba(0, 242, 254, 0.04); border: 1px solid rgba(0, 242, 254, 0.15); border-radius: 10px; color: var(--text-dim); cursor: not-allowed; opacity: 0.55; font-size: 0.82rem; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px;"><i class="fa-solid fa-gear" style="color: var(--neon-cyan);"></i> Settings</button>
 
-                        <button onclick="launchPhoneApp('maps')" style="padding: 10px; background: rgba(0, 242, 254, 0.08); border: 1px solid rgba(0, 242, 254, 0.25); border-radius: 10px; color: #FFFFFF; cursor: pointer; font-size: 0.82rem; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px; transition: all 0.2s;" onmouseover="this.style.background='rgba(0, 242, 254, 0.2)';" onmouseout="this.style.background='rgba(0, 242, 254, 0.08)';"><i class="fa-solid fa-map-location-dot" style="color: var(--neon-purple);"></i> Maps</button>
+                        <button type="button" disabled aria-disabled="true" title="Legacy phone hardware controls are permanently decommissioned" onclick="launchPhoneApp('maps')" style="padding: 10px; background: rgba(0, 242, 254, 0.04); border: 1px solid rgba(0, 242, 254, 0.15); border-radius: 10px; color: var(--text-dim); cursor: not-allowed; opacity: 0.55; font-size: 0.82rem; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px;"><i class="fa-solid fa-map-location-dot" style="color: var(--neon-purple);"></i> Maps</button>
 
                     </div>
 
@@ -5038,7 +5105,7 @@ table {
 
                             </select>
 
-                            <button onclick="launchSelectedPhoneApp()" style="background: var(--gradient-primary); border: none; border-radius: 8px; color: #FFFFFF; padding: 7px 14px; font-size: 0.78rem; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 4px;">
+                            <button type="button" disabled aria-disabled="true" title="Legacy phone hardware controls are permanently decommissioned" onclick="launchSelectedPhoneApp()" style="background: rgba(0, 242, 254, 0.04); border: 1px solid rgba(0, 242, 254, 0.15); border-radius: 8px; color: var(--text-dim); padding: 7px 14px; font-size: 0.78rem; font-weight: 600; cursor: not-allowed; opacity: 0.55; display: flex; align-items: center; gap: 4px;">
 
                                 <i class="fa-solid fa-play"></i> Open
 
@@ -7096,7 +7163,7 @@ table {
 
              ======================================================================= -->
 
-        <div id="vault-preview-modal" style="display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(3, 7, 18, 0.85); backdrop-filter: blur(12px); z-index: 1000; align-items: center; justify-content: center; padding: 24px;">
+        <div id="vault-preview-modal" role="dialog" aria-modal="true" aria-labelledby="vault-modal-title" style="display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(3, 7, 18, 0.85); backdrop-filter: blur(12px); z-index: 1000; align-items: center; justify-content: center; padding: 24px;">
 
             <div style="background: var(--bg-deep); border: 1.5px solid var(--neon-cyan); border-radius: 18px; width: 90%; max-width: 900px; height: 85vh; display: flex; flex-direction: column; box-shadow: 0 0 35px rgba(0, 242, 254, 0.25); overflow: hidden;">
 
@@ -7904,6 +7971,27 @@ table {
 
                 });
 
+            } else if (response.status === 403 && typeof url === 'string' && !url.includes('/api/auth/')) {
+
+                const nowTs = Date.now();
+                if (!window._last403ToastAt || (nowTs - window._last403ToastAt) > 1500) {
+                    window._last403ToastAt = nowTs;
+                    response.clone().json().then(errData => {
+                        const msg = (errData && typeof errData.error === 'string') ? errData.error : '';
+                        const isCsrf = /csrf/i.test(msg);
+                        const friendly = isCsrf
+                            ? 'Security token check failed. Refresh or log in again.'
+                            : 'Permission denied. Owner authorization is required for this action.';
+                        if (typeof showHUDToast === 'function') {
+                            showHUDToast('ACCESS DENIED', friendly);
+                        }
+                    }).catch(() => {
+                        if (typeof showHUDToast === 'function') {
+                            showHUDToast('ACCESS DENIED', 'Permission denied for this request.');
+                        }
+                    });
+                }
+
             }
 
             return response;
@@ -8093,7 +8181,15 @@ table {
 
             toast.style.cssText = "background: rgba(6, 12, 28, 0.95); border: 1.5px solid #00F2FE; border-radius: 12px; padding: 12px 18px; color: #FFFFFF; font-size: 0.85rem; box-shadow: 0 6px 25px rgba(0, 242, 254, 0.35); pointer-events: auto; backdrop-filter: blur(16px); transition: all 0.3s; transform: translateY(20px); opacity: 0;";
 
-            toast.innerHTML = `<div style="font-family: 'Orbitron', sans-serif; font-size: 0.72rem; color: #00F2FE; font-weight: 700; margin-bottom: 4px; letter-spacing: 1px;">${title}</div><div>${message}</div>`;
+            const titleEl = document.createElement('div');
+            titleEl.style.cssText = "font-family: 'Orbitron', sans-serif; font-size: 0.72rem; color: #00F2FE; font-weight: 700; margin-bottom: 4px; letter-spacing: 1px;";
+            titleEl.textContent = title == null ? '' : String(title);
+
+            const msgEl = document.createElement('div');
+            msgEl.textContent = message == null ? '' : String(message);
+
+            toast.appendChild(titleEl);
+            toast.appendChild(msgEl);
 
             container.appendChild(toast);
 
@@ -9138,21 +9234,99 @@ table {
 
 
 
+        function escapeHtml(str) {
+            if (str === null || str === undefined) return '';
+            return String(str)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+
+        function _decodeBasicHtmlEntities(str) {
+            return String(str || '')
+                .replace(/&amp;/g, "&")
+                .replace(/&quot;/g, '"')
+                .replace(/&#039;/g, "'");
+        }
+
+        function isSafeHttpUrl(rawUrl) {
+            if (!rawUrl || typeof rawUrl !== 'string') return false;
+            const trimmed = rawUrl.trim();
+            if (!trimmed || /[\s"'<>]/.test(trimmed)) return false;
+            try {
+                const parsed = new URL(trimmed);
+                return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+            } catch (_) {
+                return false;
+            }
+        }
+
+        function isSafeRelativePath(rawUrl) {
+            if (!rawUrl || typeof rawUrl !== 'string') return false;
+            const trimmed = rawUrl.trim();
+            return /^\/(?!\/)[^\s"'<>]*$/.test(trimmed);
+        }
+
+        function isSafeImageDataUrl(rawUrl) {
+            if (!rawUrl || typeof rawUrl !== 'string') return false;
+            return /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(rawUrl.trim());
+        }
+
+        function isSafeMarkdownHref(rawUrl) {
+            return isSafeHttpUrl(rawUrl) || isSafeRelativePath(rawUrl);
+        }
+
+        function isSafeMarkdownImageSrc(rawUrl) {
+            return isSafeHttpUrl(rawUrl) || isSafeRelativePath(rawUrl) || isSafeImageDataUrl(rawUrl);
+        }
+
+        function isSafeVaultImageUrl(rawUrl) {
+            if (!rawUrl || typeof rawUrl !== 'string') return false;
+            const trimmed = rawUrl.trim();
+            if (isSafeImageDataUrl(trimmed)) return true;
+            if (/^\/api\/vault\/[^\s"'<>]*$/.test(trimmed)) return true;
+            try {
+                const parsed = new URL(trimmed);
+                return parsed.origin === window.location.origin && parsed.pathname.startsWith('/api/vault/');
+            } catch (_) {
+                return false;
+            }
+        }
+
+        function isSafeVaultPdfUrl(rawUrl) {
+            if (!rawUrl || typeof rawUrl !== 'string') return false;
+            const trimmed = rawUrl.trim();
+            if (/^\/api\/vault\/[^\s"'<>]*$/.test(trimmed)) return true;
+            try {
+                const parsed = new URL(trimmed);
+                if (parsed.protocol === 'blob:') {
+                    return parsed.origin === window.location.origin;
+                }
+                return parsed.origin === window.location.origin && parsed.pathname.startsWith('/api/vault/');
+            } catch (_) {
+                return false;
+            }
+        }
+
+        if (!window._nexusZoomClickBound) {
+            window._nexusZoomClickBound = true;
+            document.addEventListener('click', (evt) => {
+                const imgEl = evt.target && evt.target.closest ? evt.target.closest('.nexus-chat-zoomable-img') : null;
+                if (!imgEl) return;
+                const zoomSrc = imgEl.getAttribute('data-zoom-src') || '';
+                if (isSafeMarkdownImageSrc(zoomSrc)) {
+                    window.open(zoomSrc, '_blank', 'noopener,noreferrer');
+                }
+            });
+        }
+
         function formatMarkdownContent(content) {
 
             if (!content) return '';
 
-            let formatted = content
-
-                .replace(/&/g, "&amp;")
-
-                .replace(/</g, "&lt;")
-
-                .replace(/>/g, "&gt;")
-
-                .replace(/"/g, "&quot;")
-
-                .replace(/'/g, "&#039;");
+            let formatted = escapeHtml(content);
 
 
 
@@ -9162,17 +9336,21 @@ table {
 
                 const safeAlt = (alt || 'NEXUS Generated Visual').replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-                const safeSrc = src.trim();
+                const rawSrc = _decodeBasicHtmlEntities(src).trim();
+                if (!isSafeMarkdownImageSrc(rawSrc)) {
+                    return `[Blocked unsafe image: ${safeAlt}]`;
+                }
+                const safeSrc = escapeHtml(rawSrc);
 
                 return `<div class="nexus-chat-image-card" style="margin: 12px 0; border-radius: 12px; overflow: hidden; border: 1.5px solid rgba(0, 242, 254, 0.4); background: rgba(6, 12, 28, 0.85); box-shadow: 0 8px 30px rgba(0, 242, 254, 0.2);">
 
-                    <img src="${safeSrc}" alt="${safeAlt}" style="width: 100%; max-height: 400px; object-fit: contain; display: block; cursor: zoom-in; background: #000;" onclick="window.open('${safeSrc}', '_blank')">
+                    <img class="nexus-chat-zoomable-img" data-zoom-src="${safeSrc}" src="${safeSrc}" alt="${safeAlt}" style="width: 100%; max-height: 400px; object-fit: contain; display: block; cursor: zoom-in; background: #000;">
 
                     <div style="padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; background: rgba(10, 20, 45, 0.95); border-top: 1px solid rgba(0, 242, 254, 0.2);">
 
                         <span style="font-size: 0.78rem; color: #94a3b8; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 65%;">${safeAlt}</span>
 
-                        <a href="${safeSrc}" download="nexus-generated-${Date.now()}.jpg" style="padding: 5px 12px; font-size: 0.76rem; background: linear-gradient(135deg, rgba(0, 112, 243, 0.3) 0%, rgba(0, 242, 254, 0.25) 100%); border: 1px solid var(--neon-cyan); color: #fff; border-radius: 6px; text-decoration: none; font-weight: 600; display: flex; align-items: center; gap: 6px;">
+                        <a href="${safeSrc}" download="nexus-generated-${Date.now()}.jpg" rel="noopener noreferrer" style="padding: 5px 12px; font-size: 0.76rem; background: linear-gradient(135deg, rgba(0, 112, 243, 0.3) 0%, rgba(0, 242, 254, 0.25) 100%); border: 1px solid var(--neon-cyan); color: #fff; border-radius: 6px; text-decoration: none; font-weight: 600; display: flex; align-items: center; gap: 6px;">
 
                             <i class="fa-solid fa-download"></i> Download
 
@@ -9188,7 +9366,14 @@ table {
 
             formatted = formatted.replace(/\*\*(.*?)\*\*/g, '<strong style="color: #00F2FE;">$1</strong>');
 
-            formatted = formatted.replace(/\[(.*?)\]\((.*?)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" style="color: #00d9ff; text-decoration: underline; font-weight: 600; padding: 2px 6px; background: rgba(0, 217, 255, 0.12); border-radius: 4px; display: inline-block; margin: 2px 0;">$1</a>');
+            formatted = formatted.replace(/\[(.*?)\]\((.*?)\)/g, (match, linkText, rawUrl) => {
+                const decodedUrl = _decodeBasicHtmlEntities(rawUrl).trim();
+                if (!isSafeMarkdownHref(decodedUrl)) {
+                    return linkText;
+                }
+                const safeHref = escapeHtml(decodedUrl);
+                return `<a href="${safeHref}" target="_blank" rel="noopener noreferrer" style="color: #00d9ff; text-decoration: underline; font-weight: 600; padding: 2px 6px; background: rgba(0, 217, 255, 0.12); border-radius: 4px; display: inline-block; margin: 2px 0;">${linkText}</a>`;
+            });
 
             formatted = formatted.replace(/\n/g, "<br/>");
 
@@ -9214,13 +9399,18 @@ table {
 
             placesData.slice(0, 4).forEach((p, idx) => {
 
-                const dist = p.distance_str ? `📏 ${p.distance_str}` : '';
+                const dist = p.distance_str ? `📏 ${escapeHtml(p.distance_str)}` : '';
 
-                const rating = p.rating ? `⭐ ${p.rating}` : '';
+                const rating = p.rating ? `⭐ ${escapeHtml(p.rating)}` : '';
 
-                const status = p.status ? `<span style="font-size: 0.72rem; padding: 2px 6px; border-radius: 4px; background: rgba(0,255,210,0.15); color: #00FFD2;">${p.status}</span>` : '';
+                const status = p.status ? `<span style="font-size: 0.72rem; padding: 2px 6px; border-radius: 4px; background: rgba(0,255,210,0.15); color: #00FFD2;">${escapeHtml(p.status)}</span>` : '';
 
-                
+                const safeDirectionsLink = isSafeHttpUrl(p.directions_url)
+                    ? `<a href="${escapeHtml(p.directions_url)}" target="_blank" rel="noopener noreferrer" style="padding: 4px 10px; font-size: 0.75rem; background: rgba(0, 217, 255, 0.2); border: 1px solid #00d9ff; color: #00d9ff; border-radius: 6px; text-decoration: none; font-weight: 600;">🧭 Get Directions</a>`
+                    : '';
+                const safeMapsLink = isSafeHttpUrl(p.maps_url)
+                    ? `<a href="${escapeHtml(p.maps_url)}" target="_blank" rel="noopener noreferrer" style="padding: 4px 10px; font-size: 0.75rem; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.2); color: #e2e8f0; border-radius: 6px; text-decoration: none;">🗺️ View Map</a>`
+                    : '';
 
                 placesCardHtml += `
 
@@ -9228,13 +9418,13 @@ table {
 
                         <div style="display: flex; justify-content: space-between; align-items: center;">
 
-                            <span style="font-weight: 700; color: #ffffff; font-size: 0.9rem;">${idx + 1}. ${p.name}</span>
+                            <span style="font-weight: 700; color: #ffffff; font-size: 0.9rem;">${idx + 1}. ${escapeHtml(p.name)}</span>
 
                             ${status}
 
                         </div>
 
-                        <div style="font-size: 0.78rem; color: #94a3b8;">${p.address || ''}</div>
+                        <div style="font-size: 0.78rem; color: #94a3b8;">${escapeHtml(p.address || '')}</div>
 
                         <div style="display: flex; gap: 12px; font-size: 0.78rem; color: #00d9ff; margin-top: 2px;">
 
@@ -9246,9 +9436,9 @@ table {
 
                         <div style="display: flex; gap: 8px; margin-top: 6px;">
 
-                            <a href="${p.directions_url}" target="_blank" style="padding: 4px 10px; font-size: 0.75rem; background: rgba(0, 217, 255, 0.2); border: 1px solid #00d9ff; color: #00d9ff; border-radius: 6px; text-decoration: none; font-weight: 600;">🧭 Get Directions</a>
+                            ${safeDirectionsLink}
 
-                            <a href="${p.maps_url}" target="_blank" style="padding: 4px 10px; font-size: 0.75rem; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.2); color: #e2e8f0; border-radius: 6px; text-decoration: none;">🗺️ View Map</a>
+                            ${safeMapsLink}
 
                         </div>
 
@@ -10327,15 +10517,29 @@ table {
 
                     if (data.preview_type === 'image') {
 
-                        bodyEl.innerHTML = `<div style="display: flex; align-items: center; justify-content: center; height: 100%;"><img src="${data.data_url}" style="max-width: 100%; max-height: 100%; border-radius: 8px; object-fit: contain; box-shadow: 0 4px 20px rgba(0,0,0,0.5);"></div>`;
+                        if (isSafeVaultImageUrl(data.data_url)) {
+                            bodyEl.innerHTML = `<div style="display: flex; align-items: center; justify-content: center; height: 100%;"><img src="${escapeHtml(data.data_url)}" style="max-width: 100%; max-height: 100%; border-radius: 8px; object-fit: contain; box-shadow: 0 4px 20px rgba(0,0,0,0.5);"></div>`;
+                        } else {
+                            const errDiv = document.createElement('div');
+                            errDiv.style.cssText = 'color: var(--neon-red); padding: 16px;';
+                            errDiv.textContent = 'Blocked unsafe image preview URL.';
+                            bodyEl.appendChild(errDiv);
+                        }
 
                     } else if (data.preview_type === 'pdf') {
 
-                        bodyEl.innerHTML = `<iframe src="${data.pdf_url}" style="width: 100%; height: 100%; border: none; border-radius: 8px; background: #fff;"></iframe>`;
+                        if (isSafeVaultPdfUrl(data.pdf_url)) {
+                            bodyEl.innerHTML = `<iframe src="${escapeHtml(data.pdf_url)}" style="width: 100%; height: 100%; border: none; border-radius: 8px; background: #fff;"></iframe>`;
+                        } else {
+                            const errDiv = document.createElement('div');
+                            errDiv.style.cssText = 'color: var(--neon-red); padding: 16px;';
+                            errDiv.textContent = 'Blocked unsafe PDF preview URL.';
+                            bodyEl.appendChild(errDiv);
+                        }
 
                     } else if (data.preview_type === 'text') {
 
-                        const escaped = (data.content || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                        const escaped = escapeHtml(data.content || '');
 
                         bodyEl.innerHTML = `<pre style="font-family: 'Consolas', 'Courier New', monospace; font-size: 0.8rem; color: #E2E8F0; background: rgba(0,0,0,0.4); padding: 16px; border-radius: 8px; overflow: auto; white-space: pre-wrap; word-break: break-word; line-height: 1.5; flex: 1;">${escaped}</pre>`;
 
@@ -10347,11 +10551,11 @@ table {
 
                                 <span style="font-size: 3rem; margin-bottom: 12px;">${getVaultFileCategoryIcon(meta.category, meta.extension)}</span>
 
-                                <div style="font-size: 1rem; font-weight: 700; color: #FFFFFF; margin-bottom: 6px;">${meta.name}</div>
+                                <div style="font-size: 1rem; font-weight: 700; color: #FFFFFF; margin-bottom: 6px;">${escapeHtml(meta.name)}</div>
 
-                                <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 18px;">${data.message || 'Binary artifact ready for download or AI ingestion.'}</div>
+                                <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 18px;">${escapeHtml(data.message || 'Binary artifact ready for download or AI ingestion.')}</div>
 
-                                <button onclick="downloadVaultFile('${fileId}')" style="padding: 10px 20px; background: linear-gradient(135deg, rgba(0, 112, 243, 0.3) 0%, rgba(0, 242, 254, 0.25) 100%); border: 1.5px solid var(--neon-cyan); border-radius: 10px; color: #FFFFFF; font-size: 0.84rem; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 8px;">
+                                <button onclick="downloadVaultFile('${escapeHtml(fileId)}')" style="padding: 10px 20px; background: linear-gradient(135deg, rgba(0, 112, 243, 0.3) 0%, rgba(0, 242, 254, 0.25) 100%); border: 1.5px solid var(--neon-cyan); border-radius: 10px; color: #FFFFFF; font-size: 0.84rem; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 8px;">
 
                                     <i class="fa-solid fa-download"></i> Download ${meta.formatted_size || 'File'}
 
@@ -10741,7 +10945,7 @@ table {
 
                 el.style.cssText = "align-self: flex-start; max-width: 88%; background: linear-gradient(145deg, rgba(14, 20, 48, 0.85) 0%, rgba(7, 12, 30, 0.9) 100%); border: 1px solid var(--border-subtle); border-radius: 12px; padding: 12px 14px; color: #E2E8F0; font-size: 0.84rem; line-height: 1.5; word-break: break-word;";
 
-                el.innerHTML = `<strong style="color: var(--neon-cyan); display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-family: 'Orbitron', sans-serif; font-size: 0.76rem;"><i class="fa-solid fa-file-shield"></i> NEXUS FILE AI</strong><div>${typeof formatMarkdownResponse === 'function' ? formatMarkdownResponse(content) : content.replace(/\n/g, '<br>')}</div>`;
+                el.innerHTML = `<strong style="color: var(--neon-cyan); display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-family: 'Orbitron', sans-serif; font-size: 0.76rem;"><i class="fa-solid fa-file-shield"></i> NEXUS FILE AI</strong><div>${typeof formatMarkdownContent === 'function' ? formatMarkdownContent(content) : escapeHtml(content).replace(/\n/g, '<br>')}</div>`;
 
             }
 
@@ -11447,7 +11651,7 @@ table {
 
                     location_source: userCoords ? (userCoords.source || 'browser-geolocation') : 'none',
 
-                    location_name: userCoords ? (userCoords.city || userCoords.region || null) : null
+                    location_name: (userCoords && userCoords.latitude != null && userCoords.longitude != null) ? null : (userCoords ? (userCoords.city || userCoords.region || null) : null)
 
                 };
 
@@ -11799,7 +12003,7 @@ table {
 
                 el.style.cssText = "align-self: flex-start; max-width: 88%; background: linear-gradient(145deg, rgba(14, 20, 48, 0.85) 0%, rgba(7, 12, 30, 0.9) 100%); border: 1px solid var(--border-subtle); border-radius: 12px; padding: 12px 14px; color: #E2E8F0; font-size: 0.84rem; line-height: 1.5; word-break: break-word;";
 
-                el.innerHTML = `<strong style="color: var(--neon-cyan); display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-family: 'Orbitron', sans-serif; font-size: 0.76rem;"><i class="fa-solid fa-location-dot"></i> NEXUS LOCATION AI</strong><div>${typeof formatMarkdownResponse === 'function' ? formatMarkdownResponse(content) : content.replace(/\n/g, '<br>')}</div>`;
+                el.innerHTML = `<strong style="color: var(--neon-cyan); display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-family: 'Orbitron', sans-serif; font-size: 0.76rem;"><i class="fa-solid fa-location-dot"></i> NEXUS LOCATION AI</strong><div>${typeof formatMarkdownContent === 'function' ? formatMarkdownContent(content) : escapeHtml(content).replace(/\n/g, '<br>')}</div>`;
 
             }
 
@@ -11971,6 +12175,33 @@ table {
 
 
 
+        function sanitizeExternalMapUrl(rawUrl) {
+            if (!rawUrl || typeof rawUrl !== 'string') return '#';
+            try {
+                const parsed = new URL(rawUrl, window.location.origin);
+                if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+                    return '#';
+                }
+                if (parsed.username || parsed.password || parsed.port) {
+                    return '#';
+                }
+                const host = (parsed.hostname || '').toLowerCase();
+                const allowedHosts = new Set([
+                    'www.google.com',
+                    'maps.google.com',
+                    'google.com',
+                    'www.openstreetmap.org',
+                    'openstreetmap.org'
+                ]);
+                if (!allowedHosts.has(host)) {
+                    return '#';
+                }
+                return parsed.href;
+            } catch (_) {
+                return '#';
+            }
+        }
+
         function renderMapsPlacesResults(places, query) {
 
             const gridEl = document.getElementById('maps-results-grid');
@@ -11989,11 +12220,29 @@ table {
 
 
 
-                const distBadge = p.distance_str ? `<span style="font-size: 0.72rem; padding: 2px 8px; border-radius: 12px; background: rgba(0, 242, 254, 0.12); border: 1px solid rgba(0, 242, 254, 0.3); color: var(--neon-cyan); font-weight: 600;"><i class="fa-solid fa-route" style="margin-right: 4px;"></i>${p.distance_str}</span>` : '';
+                const safeName = escapeHtml(p.name || 'Place');
 
-                const ratingBadge = p.rating ? `<span style="font-size: 0.72rem; padding: 2px 8px; border-radius: 12px; background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.35); color: var(--neon-amber); font-weight: 700;"><i class="fa-solid fa-star" style="margin-right: 3px;"></i>${p.rating}${p.user_ratings_total ? ` (${p.user_ratings_total})` : ''}</span>` : '';
+                const safeAddress = escapeHtml(p.address || 'Address on Google Maps');
 
-                const statusBadge = p.status ? `<span style="font-size: 0.7rem; padding: 2px 8px; border-radius: 12px; background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.3); color: var(--neon-emerald); font-weight: 700;">● ${p.status}</span>` : '';
+                const safeDist = p.distance_str ? escapeHtml(p.distance_str) : '';
+
+                const safeRating = p.rating ? escapeHtml(String(p.rating)) : '';
+
+                const safeRatingsTotal = p.user_ratings_total ? escapeHtml(String(p.user_ratings_total)) : '';
+
+                const safeStatus = p.status ? escapeHtml(p.status) : '';
+
+                const safeDirectionsUrl = escapeHtml(sanitizeExternalMapUrl(p.directions_url));
+
+                const safeMapsUrl = escapeHtml(sanitizeExternalMapUrl(p.maps_url));
+
+
+
+                const distBadge = safeDist ? `<span style="font-size: 0.72rem; padding: 2px 8px; border-radius: 12px; background: rgba(0, 242, 254, 0.12); border: 1px solid rgba(0, 242, 254, 0.3); color: var(--neon-cyan); font-weight: 600;"><i class="fa-solid fa-route" style="margin-right: 4px;"></i>${safeDist}</span>` : '';
+
+                const ratingBadge = safeRating ? `<span style="font-size: 0.72rem; padding: 2px 8px; border-radius: 12px; background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.35); color: var(--neon-amber); font-weight: 700;"><i class="fa-solid fa-star" style="margin-right: 3px;"></i>${safeRating}${safeRatingsTotal ? ` (${safeRatingsTotal})` : ''}</span>` : '';
+
+                const statusBadge = safeStatus ? `<span style="font-size: 0.7rem; padding: 2px 8px; border-radius: 12px; background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.3); color: var(--neon-emerald); font-weight: 700;">● ${safeStatus}</span>` : '';
 
 
 
@@ -12015,9 +12264,9 @@ table {
 
                             <div style="flex: 1; overflow: hidden;">
 
-                                <div style="font-weight: 700; color: #FFFFFF; font-size: 0.92rem; line-height: 1.35; margin-bottom: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${idx + 1}. ${p.name}</div>
+                                <div style="font-weight: 700; color: #FFFFFF; font-size: 0.92rem; line-height: 1.35; margin-bottom: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${idx + 1}. ${safeName}</div>
 
-                                <div style="font-size: 0.74rem; color: var(--text-dim); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;"><i class="fa-solid fa-location-dot" style="color: var(--neon-cyan); margin-right: 4px; font-size: 0.7rem;"></i>${p.address || 'Address on Google Maps'}</div>
+                                <div style="font-size: 0.74rem; color: var(--text-dim); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;"><i class="fa-solid fa-location-dot" style="color: var(--neon-cyan); margin-right: 4px; font-size: 0.7rem;"></i>${safeAddress}</div>
 
                             </div>
 
@@ -12045,13 +12294,13 @@ table {
 
                     <div style="display: flex; gap: 8px; margin-top: 4px;">
 
-                        <a href="${p.directions_url}" target="_blank" rel="noopener noreferrer" style="flex: 1; padding: 7px 10px; font-size: 0.76rem; background: linear-gradient(135deg, rgba(0, 112, 243, 0.3) 0%, rgba(0, 242, 254, 0.25) 100%); border: 1px solid var(--neon-cyan); color: #FFFFFF; border-radius: 8px; text-decoration: none; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 6px; transition: all 0.2s;" onmouseover="this.style.background='rgba(0, 242, 254, 0.35)';" onmouseout="this.style.background='linear-gradient(135deg, rgba(0, 112, 243, 0.3) 0%, rgba(0, 242, 254, 0.25) 100%)';">
+                        <a href="${safeDirectionsUrl}" target="_blank" rel="noopener noreferrer" style="flex: 1; padding: 7px 10px; font-size: 0.76rem; background: linear-gradient(135deg, rgba(0, 112, 243, 0.3) 0%, rgba(0, 242, 254, 0.25) 100%); border: 1px solid var(--neon-cyan); color: #FFFFFF; border-radius: 8px; text-decoration: none; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 6px; transition: all 0.2s;" onmouseover="this.style.background='rgba(0, 242, 254, 0.35)';" onmouseout="this.style.background='linear-gradient(135deg, rgba(0, 112, 243, 0.3) 0%, rgba(0, 242, 254, 0.25) 100%)';">
 
                             <i class="fa-solid fa-diamond-turn-right"></i> Directions
 
                         </a>
 
-                        <a href="${p.maps_url}" target="_blank" rel="noopener noreferrer" style="flex: 1; padding: 7px 10px; font-size: 0.76rem; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--border-subtle); color: #E2E8F0; border-radius: 8px; text-decoration: none; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 6px; transition: all 0.2s;" onmouseover="this.style.borderColor='var(--neon-cyan)'; this.style.color='#FFFFFF';" onmouseout="this.style.borderColor='var(--border-subtle)'; this.style.color='#E2E8F0';">
+                        <a href="${safeMapsUrl}" target="_blank" rel="noopener noreferrer" style="flex: 1; padding: 7px 10px; font-size: 0.76rem; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--border-subtle); color: #E2E8F0; border-radius: 8px; text-decoration: none; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 6px; transition: all 0.2s;" onmouseover="this.style.borderColor='var(--neon-cyan)'; this.style.color='#FFFFFF';" onmouseout="this.style.borderColor='var(--border-subtle)'; this.style.color='#E2E8F0';">
 
                             <i class="fa-solid fa-map"></i> View Map
 
@@ -13523,6 +13772,23 @@ table {
         };
 
         window._activeResearchAbortController = null;
+        window._canceledResearchRequestIds = window._canceledResearchRequestIds || new Set();
+
+        function cancelBackendResearchRequest(targetReqId) {
+            if (!targetReqId || window._canceledResearchRequestIds.has(targetReqId)) return;
+            window._canceledResearchRequestIds.add(targetReqId);
+            fetch('/api/research/cancel', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ requestId: targetReqId })
+            }).then(res => {
+                if (!res.ok) {
+                    console.warn('[RESEARCH CANCEL] Backend cancellation did not succeed:', res.status, targetReqId);
+                }
+            }).catch(err => {
+                console.warn('[RESEARCH CANCEL] Failed to deliver backend cancellation:', err, targetReqId);
+            });
+        }
 
 
 
@@ -13554,6 +13820,7 @@ table {
 
             const chosenDepth = (_currentResearchDepth || 'standard').toLowerCase();
 
+            const prevReqId = _latestActiveResearchRequestId;
             const reqId = `res-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`;
 
             _latestActiveResearchRequestId = reqId;
@@ -13562,10 +13829,11 @@ table {
 
 
 
-            // Abort previous in-flight research request if any
+            // Cancel and abort previous in-flight research request if any
 
             if (window._activeResearchAbortController) {
 
+                if (prevReqId) cancelBackendResearchRequest(prevReqId);
                 try { window._activeResearchAbortController.abort(); } catch (e) {}
 
                 window._activeResearchAbortController = null;
@@ -13706,7 +13974,10 @@ table {
 
             const timeoutId = setTimeout(() => {
 
-                abortController.abort();
+                if (_latestActiveResearchRequestId === reqId) {
+                    cancelBackendResearchRequest(reqId);
+                    abortController.abort();
+                }
 
             }, timeoutMs);
 
@@ -14302,7 +14573,7 @@ table {
 
                     if (titleEl) titleEl.textContent = topArt.title || 'Latest News Update';
 
-                    if (sourceEl) sourceEl.innerHTML = `<i class="fa-solid fa-newspaper" style="margin-right: 4px;"></i> ${topArt.source || 'News Source'}`;
+                    if (sourceEl) sourceEl.innerHTML = `<i class="fa-solid fa-newspaper" style="margin-right: 4px;"></i> ${escapeHtml(topArt.source || 'News Source')}`;
 
                     if (timeEl) timeEl.textContent = topArt.relative_time || 'Today';
 
@@ -14369,6 +14640,8 @@ table {
 
 
         async function pollPhoneStatus(force = false) {
+
+            return;
 
             try {
 
@@ -14548,6 +14821,8 @@ table {
 
         async function refreshPhoneStatus(notify = false) {
 
+            return;
+
             if (notify) showHUDToast('ADB PROBE', 'Scanning ADB bus for connected Android hardware...');
 
             const opId = ++_activeOrbOperationId;
@@ -14603,160 +14878,28 @@ table {
 
 
         async function triggerPhoneAction(actionName) {
-
-            const opId = ++_activeOrbOperationId;
-
-            setNexusOrbState('THINKING', opId);
-
-            showHUDToast('PHONE CONTROL', `Executing hardware action '${actionName}'...`);
-
-            try {
-
-                const res = await fetch('/api/phone/action', {
-
-                    method: 'POST',
-
-                    headers: { 'Content-Type': 'application/json' },
-
-                    body: JSON.stringify({ action: actionName })
-
-                });
-
-                const data = await res.json();
-
-                if (data.success) {
-
-                    showHUDToast('ACTION SUCCESS', data.message || `Executed ${actionName}`);
-
-                    setNexusOrbState('IDLE', opId);
-
-                } else {
-
-                    showHUDToast('PHONE ERROR', data.error || 'Action failed');
-
-                    setNexusOrbState('ERROR', opId, 2500);
-
-                }
-
-            } catch (e) {
-
-                showHUDToast('NETWORK ERROR', `Phone command failed: ${e.message}`);
-
-                setNexusOrbState('ERROR', opId, 2500);
-
-            }
-
+            showHUDToast('PHONE CONTROL UNAVAILABLE', 'Legacy phone hardware controls are permanently decommissioned.');
+            return;
         }
-
-
 
         async function launchPhoneApp(packageName) {
-
-            const opId = ++_activeOrbOperationId;
-
-            setNexusOrbState('THINKING', opId);
-
-            showHUDToast('APP LAUNCH', `Launching ${packageName} on phone...`);
-
-            try {
-
-                const res = await fetch('/api/phone/open-app', {
-
-                    method: 'POST',
-
-                    headers: { 'Content-Type': 'application/json' },
-
-                    body: JSON.stringify({ package: packageName })
-
-                });
-
-                const data = await res.json();
-
-                if (data.success) {
-
-                    showHUDToast('APP LAUNCHED', data.message || `Opened ${packageName}`);
-
-                    setNexusOrbState('IDLE', opId);
-
-                } else {
-
-                    showHUDToast('LAUNCH ERROR', data.error || `Could not open ${packageName}`);
-
-                    setNexusOrbState('ERROR', opId, 2500);
-
-                }
-
-            } catch (e) {
-
-                showHUDToast('NETWORK ERROR', `Launch request failed: ${e.message}`);
-
-                setNexusOrbState('ERROR', opId, 2500);
-
-            }
-
+            showHUDToast('PHONE CONTROL UNAVAILABLE', 'Legacy phone app launcher is permanently decommissioned.');
+            return;
         }
-
-
 
         async function launchSelectedPhoneApp() {
-
-            const selectEl = document.getElementById('phone-installed-apps-select');
-
-            const pkg = selectEl ? selectEl.value : '';
-
-            if (!pkg) {
-
-                showHUDToast('PHONE CONTROL', 'Please select an installed application first.');
-
-                return;
-
-            }
-
-            await launchPhoneApp(pkg);
-
+            showHUDToast('PHONE CONTROL UNAVAILABLE', 'Legacy phone app launcher is permanently decommissioned.');
+            return;
         }
-
-
 
         async function fetchPhoneApps() {
-
             const selectEl = document.getElementById('phone-installed-apps-select');
-
-            if (!selectEl) return;
-
-            try {
-
-                const res = await fetch('/api/phone/apps');
-
-                const data = await res.json();
-
-                if (data.success && data.apps && data.apps.length > 0) {
-
-                    selectEl.innerHTML = '<option value="">Select installed app...</option>';
-
-                    data.apps.forEach(app => {
-
-                        const opt = document.createElement('option');
-
-                        opt.value = app.package;
-
-                        opt.textContent = `${app.name} (${app.package})`;
-
-                        selectEl.appendChild(opt);
-
-                    });
-
-                }
-
-            } catch (e) {
-
-                console.warn('[Phone Apps] Query failed:', e);
-
+            if (selectEl) {
+                selectEl.disabled = true;
+                selectEl.innerHTML = '<option value="">Phone controls decommissioned</option>';
             }
-
+            return;
         }
-
-
 
         // =======================================================================
 

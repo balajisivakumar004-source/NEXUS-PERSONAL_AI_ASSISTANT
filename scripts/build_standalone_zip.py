@@ -1,112 +1,104 @@
+#!/usr/bin/env python3
 """
-Builds the separate, focused NEXUS standalone application zip archive containing:
-- core/
-- server/
-- services/
-- scripts/
-- ai/
-- ultron_hud.html
-- requirements.txt
-- pyproject.toml
-- setup.cfg
-- .env.example (SANITIZED TEMPLATE ONLY - NO REAL SECRETS)
-- config files (metadata.json, package.json, etc.)
-- README.md, TODO.md, task.md
-- Server execution scripts (Run_Server_Always.bat, Run_Server_Silent.vbs, Launch_NEXUS_App.bat)
+NEXUS Standalone Release Archive Builder (Phase 10 Desktop-Local v1.0 ARC-01)
 
-SECURITY POLICY:
-- STRICTLY EXCLUDES live .env, *.db, *.sqlite*, *.key, *.pem, and private user runtime data.
+Uses packaging/release_manifest.json and scripts/validate_release_manifest.py
+as the single authoritative source of truth for deterministic selection,
+denylist precedence, symlink/collision rejection, and archive validation.
 """
 
+from __future__ import annotations
+
+import argparse
 import os
+import pathlib
+import sys
 import zipfile
-import time
+from typing import List, Optional
 
-def build_standalone_zip():
-    project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
+PROJECT_ROOT = SCRIPT_DIR.parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
 
-    EXCLUDE_DIRS = {
-        '.git', '.vscode', '__pycache__', 'node_modules', 'build',
-        '.gradle', 'gradle', '.idea', 'scratch', 'logs', '.gemini',
-        '.dart_tool', '.venv', 'data', 'audit_reports'
-    }
-    EXCLUDE_EXTS = {
-        '.zip', '.apk', '.log', '.glb', '-shm', '-wal',
-        '.db', '.sqlite', '.sqlite3', '.key', '.pem', '.cert', '.pfx'
-    }
-    FORBIDDEN_FILES = {
-        '.env', 'token.json', 'credentials.json', 'id_rsa', 'local.properties'
-    }
+from validate_release_manifest import (  # noqa: E402
+    collect_manifest_files,
+    load_manifest,
+    validate_manifest_syntax_and_rules,
+    validate_zip_archive,
+)
 
-    target_dirs = {'core', 'server', 'services', 'scripts', 'ai'}
-    target_root_files = {
-        'ultron_hud.html',
-        'requirements.txt',
-        'pyproject.toml',
-        'setup.cfg',
-        '.env.example',
-        '.gitignore',
-        'metadata.json',
-        'package.json',
-        'package-lock.json',
-        'bun.lock',
-        'README.md',
-        'TODO.md',
-        'task.md',
-        'Run_Server_Always.bat',
-        'Run_Server_Silent.vbs',
-        'Launch_NEXUS_App.bat'
-    }
 
-    files_to_pack = []
+def build_standalone_zip(
+    source_root: Optional[pathlib.Path] = None,
+    manifest_path: Optional[pathlib.Path] = None,
+    output_dir: Optional[pathlib.Path] = None,
+) -> int:
+    root = pathlib.Path(source_root or PROJECT_ROOT).resolve()
+    mpath = pathlib.Path(manifest_path or (root / "packaging" / "release_manifest.json")).resolve()
+    out_dir = pathlib.Path(output_dir or root).resolve()
 
-    print("Collecting files for standalone distribution archive (Secure Mode)...")
-    t0 = time.time()
+    manifest = load_manifest(str(mpath))
+    valid_syntax, syntax_errors = validate_manifest_syntax_and_rules(manifest)
+    if not valid_syntax:
+        print("[NEXUS ERROR] Manifest syntax/rule check failed:", file=sys.stderr)
+        for err in syntax_errors:
+            print(f"  - {err}", file=sys.stderr)
+        return 1
 
-    # 1. Root files
-    for item in os.listdir(project_root):
-        if item in FORBIDDEN_FILES or (item.startswith('.env') and item != '.env.example'):
-            continue
-        full_path = os.path.join(project_root, item)
-        if os.path.isfile(full_path) and item in target_root_files:
-            files_to_pack.append((full_path, item))
+    ok, files_to_pack, violations = collect_manifest_files(manifest, str(root))
+    if not ok:
+        print("[NEXUS ERROR] Packaging aborted due to manifest/filesystem violations:", file=sys.stderr)
+        for viol in violations:
+            print(f"  - {viol}", file=sys.stderr)
+        return 1
 
-    # 2. Targeted directories
-    for dname in target_dirs:
-        dir_full = os.path.join(project_root, dname)
-        if not os.path.exists(dir_full):
-            continue
-        for root, dirs, files in os.walk(dir_full):
-            dirs[:] = [d for d in dirs if d not in EXCLUDE_DIRS and not d.startswith('.')]
-            for file in files:
-                if file in FORBIDDEN_FILES or (file.startswith('.env') and file != '.env.example'):
-                    continue
-                ext = os.path.splitext(file)[1].lower()
-                if ext in EXCLUDE_EXTS:
-                    continue
-                if file.startswith('.') and file not in {'.env.example', '.gitignore'}:
-                    continue
-                file_full = os.path.join(root, file)
-                if os.path.exists(file_full):
-                    rel = os.path.relpath(file_full, project_root).replace('\\', '/')
-                    files_to_pack.append((file_full, rel))
+    if not files_to_pack:
+        print("[NEXUS ERROR] Packaging aborted: zero files matched manifest.", file=sys.stderr)
+        return 1
 
-    # Primary target name: NEXUS_standalone.zip (and duplicate to NEXUS_app.zip)
-    target_zips = [
-        os.path.join(project_root, 'NEXUS_standalone.zip'),
-        os.path.join(project_root, 'NEXUS_app.zip'),
+    out_dir.mkdir(parents=True, exist_ok=True)
+    target_zips: List[pathlib.Path] = [
+        out_dir / "NEXUS_standalone.zip",
+        out_dir / "NEXUS_app.zip",
     ]
 
     for target_zip in target_zips:
-        with zipfile.ZipFile(target_zip, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+        tmp_zip = target_zip.with_suffix(".zip.tmp")
+        with zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
             for full_path, rel_path in files_to_pack:
-                if os.path.exists(full_path):
-                    try:
-                        zf.write(full_path, arcname=rel_path)
-                    except FileNotFoundError:
-                        pass
-        size_mb = os.path.getsize(target_zip) / (1024 * 1024)
-        print(f"Generated {os.path.basename(target_zip)} -> {len(files_to_pack)} files | {size_mb:.2f} MB")
+                zf.write(full_path, arcname=rel_path)
 
-if __name__ == '__main__':
-    build_standalone_zip()
+        arc_ok, inventory, arc_violations = validate_zip_archive(manifest, str(tmp_zip))
+        if not arc_ok:
+            try:
+                tmp_zip.unlink()
+            except OSError:
+                pass
+            print(f"[NEXUS ERROR] Generated archive '{target_zip.name}' failed post-build validation:", file=sys.stderr)
+            for viol in arc_violations:
+                print(f"  - {viol}", file=sys.stderr)
+            return 1
+
+        os.replace(tmp_zip, target_zip)
+        size_mb = target_zip.stat().st_size / (1024 * 1024)
+        print(f"Generated {target_zip.name} -> {len(inventory)} files | {size_mb:.2f} MB (validated)")
+
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Build deterministic NEXUS standalone release archive.")
+    parser.add_argument("--source-root", default=None, help="Clean-checkout source root (defaults to repo root)")
+    parser.add_argument("--manifest", default=None, help="Path to release_manifest.json")
+    parser.add_argument("--output-dir", default=None, help="Directory to write release ZIP archives")
+    args = parser.parse_args()
+    return build_standalone_zip(
+        source_root=pathlib.Path(args.source_root) if args.source_root else None,
+        manifest_path=pathlib.Path(args.manifest) if args.manifest else None,
+        output_dir=pathlib.Path(args.output_dir) if args.output_dir else None,
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -289,4 +289,71 @@ class SourceQualityScorer:
 
         # Sort highest score first (Primary & highly relevant & fresh)
         scored.sort(key=lambda x: x['score'], reverse=True)
-        return scored[:5]
+        top_scored = scored[:5]
+        return cls.cluster_sources(top_scored)
+
+    WIRE_PATTERNS = [
+        (re.compile(r'\b(?:reuters)\b', re.IGNORECASE), "reuters"),
+        (re.compile(r'\b(?:associated\s+press|ap\s+news|\bap\b)\b', re.IGNORECASE), "ap"),
+        (re.compile(r'\b(?:bloomberg)\b', re.IGNORECASE), "bloomberg"),
+        (re.compile(r'\b(?:press\s+trust\s+of\s+india|\bpti\b)\b', re.IGNORECASE), "pti"),
+        (re.compile(r'\b(?:afp|agence\s+france[- ]presse)\b', re.IGNORECASE), "afp")
+    ]
+
+    @classmethod
+    def detect_wire_attribution(cls, item: Dict[str, Any]) -> Optional[str]:
+        """Detects recognized wire-service attribution in title, content, domain, or URL."""
+        combined = f"{item.get('title', '')} {item.get('content', '')} {item.get('domain', '')} {item.get('url', '')}"
+        for pat, name in cls.WIRE_PATTERNS:
+            if pat.search(combined):
+                return name
+        return None
+
+    @classmethod
+    def cluster_sources(cls, sources: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """
+        Groups sources sharing wire attribution, canonical overlap, or high title/text similarity.
+        Assigns cluster_id, is_wire, and wire_service.
+        Critical restriction: Different domains or URLs alone never establish independent clusters.
+        """
+        if not sources:
+            return []
+
+        for s in sources:
+            wire = cls.detect_wire_attribution(s)
+            s["wire_service"] = wire
+            s["is_wire"] = bool(wire)
+
+        assigned_clusters = [None] * len(sources)
+
+        # 1. Wire-service clustering: all items with the same wire service share a cluster
+        for idx, s in enumerate(sources):
+            wire = s.get("wire_service")
+            if wire:
+                assigned_clusters[idx] = f"wire_{wire}"
+
+        # 2. Text/title similarity clustering (Jaccard overlap on significant tokens >= 0.60)
+        for i in range(len(sources)):
+            if assigned_clusters[i] is not None:
+                continue
+            src_i = sources[i]
+            tokens_i = set(RE_WORD_TOKENS.findall((src_i.get("title", "") + " " + src_i.get("content", "")[:120]).lower())) - RE_STOP_TERMS
+            cid = f"cluster_{src_i.get('source_id') or (i + 1)}"
+            assigned_clusters[i] = cid
+
+            for j in range(i + 1, len(sources)):
+                if assigned_clusters[j] is not None:
+                    continue
+                src_j = sources[j]
+                tokens_j = set(RE_WORD_TOKENS.findall((src_j.get("title", "") + " " + src_j.get("content", "")[:120]).lower())) - RE_STOP_TERMS
+                if tokens_i and tokens_j:
+                    inter = len(tokens_i.intersection(tokens_j))
+                    union = len(tokens_i.union(tokens_j))
+                    if union > 0 and (inter / union) >= 0.60:
+                        assigned_clusters[j] = cid
+
+        for idx, s in enumerate(sources):
+            s["cluster_id"] = assigned_clusters[idx] or f"cluster_{idx + 1}"
+
+        return sources
+

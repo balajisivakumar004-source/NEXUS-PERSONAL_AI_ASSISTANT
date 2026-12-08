@@ -34,12 +34,13 @@ from core.providers.client_base import (
 )
 from core.providers.base import BaseSearchProvider
 
-# Attempt to load dotenv if available
-try:
-    from dotenv import load_dotenv
-    load_dotenv()
-except ImportError:
-    pass
+# Attempt to load dotenv if available (skipped in test mode)
+if os.environ.get("NEXUS_TEST_MODE") != "1":
+    try:
+        from dotenv import load_dotenv
+        load_dotenv()
+    except ImportError:
+        pass
 
 logger = logging.getLogger("nexus.providers.exa")
 
@@ -140,7 +141,7 @@ class ExaProvider(BaseSearchProvider):
             timeout=float(self.timeout),
             pool_connections=10,
             pool_maxsize=20,
-            max_retries=3,
+            max_retries=0,
             provider_name="exa"
         )
 
@@ -240,7 +241,10 @@ class ExaProvider(BaseSearchProvider):
         method: str,
         endpoint: str,
         payload: Optional[Dict[str, Any]] = None,
-        timeout: Optional[int] = None
+        timeout: Optional[Union[float, int, tuple]] = None,
+        deadline: Optional[float] = None,
+        request_id: Optional[str] = None,
+        mutate_state: bool = True
     ) -> Dict[str, Any]:
         """Executes an HTTP request against the Exa API with timing and structured exception mapping."""
         headers = self._build_headers()
@@ -249,10 +253,13 @@ class ExaProvider(BaseSearchProvider):
             endpoint_or_url=endpoint,
             headers=headers,
             payload=payload,
-            timeout=float(timeout or self.timeout),
+            timeout=timeout if timeout is not None else self.timeout,
             provider_name="exa",
             error_classes=EXA_ERROR_CLASSES,
-            raw_text=False
+            raw_text=False,
+            deadline=deadline,
+            request_id=request_id,
+            mutate_state=mutate_state
         )
         return data  # type: ignore
 
@@ -264,7 +271,10 @@ class ExaProvider(BaseSearchProvider):
         self,
         query: str,
         max_results: int = 5,
-        timeout: Optional[int] = None
+        timeout: Optional[Union[float, int, tuple]] = None,
+        deadline: Optional[float] = None,
+        request_id: Optional[str] = None,
+        mutate_state: bool = True
     ) -> Dict[str, Any]:
         """
         Performs web search via Exa Search API (POST /search).
@@ -292,7 +302,10 @@ class ExaProvider(BaseSearchProvider):
             method="POST",
             endpoint="/search",
             payload=payload,
-            timeout=timeout
+            timeout=timeout,
+            deadline=deadline,
+            request_id=request_id,
+            mutate_state=mutate_state
         )
 
         raw_results = data.get("results", [])
@@ -382,8 +395,15 @@ class ExaProvider(BaseSearchProvider):
             }
 
         try:
-            req_to = int(timeout) if timeout else self.timeout
-            res = self.search_web(query=clean_query, max_results=max_results, timeout=req_to)
+            req_to = timeout if timeout is not None else self.timeout
+            res = self.search_web(
+                query=clean_query,
+                max_results=max_results,
+                timeout=req_to,
+                deadline=kwargs.get("deadline"),
+                request_id=kwargs.get("request_id"),
+                mutate_state=kwargs.get("mutate_state", True)
+            )
             elapsed_ms = round((time.perf_counter() - t_start) * 1000, 2)
 
             formatted = []

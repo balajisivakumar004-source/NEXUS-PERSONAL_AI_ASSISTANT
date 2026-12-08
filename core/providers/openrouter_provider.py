@@ -5,7 +5,7 @@ import urllib.request
 import urllib.error
 from typing import Dict, Any, Optional, List, Callable
 
-from core.providers.base import BaseLLMProvider, mask_credential
+from core.providers.base import BaseLLMProvider, mask_credential, assert_network_egress_allowed
 
 
 class OpenRouterProvider(BaseLLMProvider):
@@ -59,6 +59,7 @@ class OpenRouterProvider(BaseLLMProvider):
         on_chunk: Optional[Callable[[str], None]] = None,
         model: Optional[str] = None
     ) -> str:
+        assert_network_egress_allowed("OpenRouterProvider")
         if not self.is_available():
             return "OpenRouter API error: OPENROUTER_API_KEY is not configured in .env"
 
@@ -98,6 +99,7 @@ class OpenRouterProvider(BaseLLMProvider):
             }
         )
 
+        assert_network_egress_allowed("OpenRouterProvider")
         start_t = time.time()
         try:
             if on_chunk:

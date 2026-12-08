@@ -161,7 +161,20 @@ class FastResearchEngine:
             }
 
         # 5. Cross-Source & Conflict Detection & Claim Extraction
-        conflict_data = ConflictDetector.analyze_claims(filtered_sources)
+        try:
+            conflict_data = ConflictDetector.analyze_claims(filtered_sources)
+        except Exception:
+            conflict_data = {
+                "status": "ANALYSIS_UNAVAILABLE",
+                "conflicts_exist": False,
+                "unresolved_conflicts_exist": False,
+                "agreement_level": "UNKNOWN_PROVENANCE",
+                "agreement_qualification": "Source provenance could not be established from available metadata.",
+                "conflict_notes": "Unable to independently verify cross-source claim consistency due to incomplete analysis.",
+                "summary": "Unable to independently verify cross-source claim consistency due to incomplete analysis.",
+                "conflicts": [],
+                "verified_claims": []
+            }
         verification_ms = round((time.perf_counter() - t0) * 1000, 2)
 
         total_ms = round((time.perf_counter() - t_start) * 1000, 2)
@@ -234,6 +247,72 @@ class FastResearchEngine:
         return f"\n\n*Verified as of {verification_date} via authoritative sources.*\n\nSources:\n" + "\n".join(citations)
 
     @classmethod
+    def render_deterministic_discrepancies(cls, conflicts: List[Dict[str, Any]]) -> str:
+        """
+        Renders unalterable, deterministic discrepancy blocks directly from structured conflict records.
+        Preserves source attribution, values, and contexts without LLM hallucination or winner selection.
+        Handles malformed individual records safely.
+        """
+        if not conflicts:
+            return ""
+
+        rendered_items = []
+        for c in conflicts:
+            if not isinstance(c, dict):
+                rendered_items.append("• Discrepancy detected between sources, but the structured record was incomplete. Available evidence remains unresolved.")
+                continue
+
+            ctype = c.get("type", "DISCREPANCY")
+            src_a = c.get("source_a")
+            src_b = c.get("source_b")
+
+            if not isinstance(src_a, dict) or not isinstance(src_b, dict):
+                rendered_items.append("• Discrepancy detected between sources, but the structured record was incomplete. Available evidence remains unresolved.")
+                continue
+
+            dom_a = src_a.get("domain", "source_a")
+            dom_b = src_b.get("domain", "source_b")
+            url_a = src_a.get("url", "")
+            url_b = src_b.get("url", "")
+
+            if ctype == "STATUS_CONTRADICTION":
+                st_a = src_a.get("status", "unknown")
+                st_b = src_b.get("status", "unknown")
+                rendered_items.append(
+                    f"• Contradictory Status:\n"
+                    f"  - {dom_a}: Reports status '{st_a}' ({url_a})\n"
+                    f"  - {dom_b}: Reports status '{st_b}' ({url_b})\n"
+                    f"  *(Note: Available evidence does not resolve this discrepancy.)*"
+                )
+            elif ctype == "NUMERICAL_DISCREPANCY":
+                val_a = src_a.get("value", "unverified")
+                val_b = src_b.get("value", "unverified")
+                metric = c.get("metric") or src_a.get("context") or "metric"
+                rendered_items.append(
+                    f"• Numerical Discrepancy on {metric}:\n"
+                    f"  - {dom_a}: Reports {val_a} ({url_a})\n"
+                    f"  - {dom_b}: Reports {val_b} ({url_b})\n"
+                    f"  *(Note: Exact reporting period and units were not captured in search snippet; discrepancy remains unresolved.)*"
+                )
+            elif ctype == "DATE_MISMATCH":
+                date_a = src_a.get("date", "unknown")
+                date_b = src_b.get("date", "unknown")
+                rendered_items.append(
+                    f"• Differing Dates:\n"
+                    f"  - {dom_a}: Reports '{date_a}' ({url_a})\n"
+                    f"  - {dom_b}: Reports '{date_b}' ({url_b})\n"
+                    f"  *(Note: Exact year/event context was not fully captured; discrepancy remains unresolved.)*"
+                )
+            else:
+                desc = c.get("description", "Unresolved factual discrepancy between sources.")
+                rendered_items.append(f"• {desc}\n  *(Note: Available evidence does not resolve this discrepancy.)*")
+
+        if not rendered_items:
+            return ""
+
+        return "**Unresolved Discrepancies:**\n" + "\n\n".join(rendered_items)
+
+    @classmethod
     def generate_deterministic_fallback(cls, question: str, sources: List[Dict[str, Any]], conflict_info: Dict[str, Any]) -> str:
         """
         Builds a deterministic, evidence-grounded answer when all AI model providers are unavailable.
@@ -243,7 +322,7 @@ class FastResearchEngine:
             return f"No verified web search evidence was found to answer '{question}'."
 
         top_source = sources[0]
-        verified_claims = conflict_info.get("verified_claims", [])
+        verified_claims = conflict_info.get("verified_claims", []) if isinstance(conflict_info, dict) else []
         
         lines = []
         lines.append(f"Based on verified real-time sources:")
@@ -260,9 +339,16 @@ class FastResearchEngine:
             excerpt = top_source.get("content", "").strip()[:240]
             lines.append(f"\n• Official Primary Record ({top_source.get('domain', 'source')}): {excerpt}...")
 
-        conflict_notes = conflict_info.get("conflict_notes")
-        if conflict_notes and "No conflicting" not in conflict_notes:
-            lines.append(f"\n*Note*: {conflict_notes}")
+        if not isinstance(conflict_info, dict) or conflict_info.get("status") == "ANALYSIS_UNAVAILABLE":
+            lines.append("\n*Verification Notice*: Unable to independently verify cross-source claim consistency due to incomplete analysis.")
+        elif conflict_info.get("conflicts_exist") or conflict_info.get("unresolved_conflicts_exist"):
+            discrepancy_block = cls.render_deterministic_discrepancies(conflict_info.get("conflicts", []))
+            if discrepancy_block:
+                lines.append("\n" + discrepancy_block)
+        else:
+            conflict_notes = conflict_info.get("conflict_notes")
+            if conflict_notes and "No conflicting" not in conflict_notes and "corroborated" not in conflict_notes.lower():
+                lines.append(f"\n*Note*: {conflict_notes}")
 
         return "\n".join(lines)
 
@@ -542,8 +628,25 @@ class FastResearchEngine:
                     "telemetry": trace.to_dict()
                 }
 
-            sources = search_pack["sources"]
-            conflict_info = search_pack["conflict_analysis"]
+            sources = search_pack.get("sources") or []
+            raw_conflict = search_pack.get("conflict_analysis")
+            if not isinstance(raw_conflict, dict) or "conflicts_exist" not in raw_conflict:
+                conflict_info = {
+                    "status": "ANALYSIS_UNAVAILABLE",
+                    "conflicts_exist": False,
+                    "unresolved_conflicts_exist": False,
+                    "agreement_level": "UNKNOWN_PROVENANCE",
+                    "agreement_qualification": "Source provenance could not be established from available metadata.",
+                    "conflict_notes": "Unable to independently verify cross-source claim consistency due to incomplete analysis.",
+                    "summary": "Unable to independently verify cross-source claim consistency due to incomplete analysis.",
+                    "conflicts": [],
+                    "verified_claims": []
+                }
+                analysis_unavailable = True
+            else:
+                conflict_info = raw_conflict
+                analysis_unavailable = (conflict_info.get("status") == "ANALYSIS_UNAVAILABLE")
+
             verified_claims = conflict_info.get("verified_claims", [])
             trace.source_count = len(sources)
             trace.accepted_source_count = len(sources)
@@ -686,6 +789,21 @@ class FastResearchEngine:
             llm_reply = clean_ai_response_text(llm_reply)
             llm_reply = re.sub(r'\n+(?:###?\s*)?Sources?:?\s*[\s\S]*$', '', llm_reply, flags=re.IGNORECASE).strip()
             
+            # Enforce Contract B & C: Discrepancy Rendering & Insufficiency Notice
+            has_conflicts = bool(conflict_info.get("conflicts_exist") or conflict_info.get("unresolved_conflicts_exist"))
+            if analysis_unavailable:
+                insufficiency_notice = "\n\n*Verification Notice*: Unable to independently verify cross-source claim consistency due to incomplete analysis."
+                if "unable to independently verify" not in llm_reply.lower():
+                    llm_reply = llm_reply.rstrip() + insufficiency_notice
+                conflict_detected_val = False
+            elif has_conflicts:
+                conflict_detected_val = True
+                discrepancy_block = self.render_deterministic_discrepancies(conflict_info.get("conflicts", []))
+                if discrepancy_block and "Unresolved Discrepancies:" not in llm_reply:
+                    llm_reply = llm_reply.rstrip() + "\n\n" + discrepancy_block
+            else:
+                conflict_detected_val = False
+
             # Validate inline markdown links: if an inline URL is not in retrieved sources, sanitize to plain text
             valid_urls = {s.get('url', '').strip() for s in sources if s.get('url')}
             from core.verification.response_validator import ResponseValidator, UncertaintyLevel
@@ -694,7 +812,7 @@ class FastResearchEngine:
                 user_query=user_question,
                 verified_sources=list(valid_urls),
                 has_live_evidence=bool(len(sources) > 0),
-                conflict_detected=bool(conflict_info.get("conflicts_exist", False)),
+                conflict_detected=conflict_detected_val,
                 source_unavailable=False
             )
             llm_reply = val_result.get("sanitized_reply", llm_reply)

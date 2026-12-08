@@ -28,6 +28,7 @@ except ImportError:
 from .models import ScheduleItem, ItemType, ItemStatus, _format_iso_utc, _parse_iso_utc, format_12hr
 from .db import ScheduleDatabase, DEFAULT_DB_PATH
 from .recurrence import compute_next_occurrence
+from core.config.test_isolation import is_test_mode, resolve_path_for_mode
 
 logger = logging.getLogger("nexus.scheduler")
 
@@ -47,8 +48,18 @@ class SchedulerLeaderLock:
     preventing duplicate firings across multiple servers or worker processes.
     """
 
-    def __init__(self, lock_path: str = DEFAULT_LOCK_PATH):
-        self.lock_path = lock_path
+    def __init__(self, lock_path: Optional[str] = None):
+        if lock_path is None or (lock_path == DEFAULT_LOCK_PATH and is_test_mode()):
+            self.lock_path = str(
+                resolve_path_for_mode(
+                    DEFAULT_LOCK_PATH,
+                    "scheduler.lock",
+                    "NEXUS_SCHEDULER_LOCK_FILE",
+                    auxiliary_suffixes=(f".tmp.{os.getpid()}",),
+                )
+            )
+        else:
+            self.lock_path = lock_path
         self._owned = False
         self._owner_id = f"PID_{os.getpid()}_{threading.get_ident()}"
         os.makedirs(os.path.dirname(self.lock_path), exist_ok=True)

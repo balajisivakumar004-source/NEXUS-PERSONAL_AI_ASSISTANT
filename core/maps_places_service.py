@@ -46,8 +46,62 @@ CATEGORY_SEARCH_SYNONYMS = {
 INVALID_EXPLICIT_LOCATIONS = {
     "by", "near by", "nearby", "me", "near me", "here", "us", "around us",
     "close by", "around here", "around", "close", "my area", "town",
-    "neighborhood", "my place", "my city", "this location", "our location", "our area"
+    "neighborhood", "my place", "my city", "this location", "our location", "our area",
+    "current area", "local area"
 }
+
+_FOREIGN_COUNTRY_RE = re.compile(
+    r"\b(?:mexico|m[eé]xico|sonora|cajeme|obreg[oó]n|united states|usa|canada|spain|espa[nñ]a|verapaz|cemetery|uk|united kingdom|australia|philippines|germany|france)\b",
+    re.IGNORECASE,
+)
+
+_INDIAN_CONTEXT_RE = re.compile(
+    r"\b(?:india|tamil\s+nadu|vandavasi|chennai|tiruvannamalai|karnataka|bengaluru|bangalore|salem|coimbatore|delhi|mumbai|attur|kerala|telangana|hyderabad|andhra\s+pradesh|maharashtra|pune|gujarat|rajasthan|west\s+bengal|kolkata|uttar\s+pradesh|madhya\s+pradesh|bihar|odisha|punjab|haryana|assam|goa|jharkhand|chhattisgarh|uttarakhand|himachal\s+pradesh|chandigarh|puducherry|thoothukudi|pudukkottai)\b",
+    re.IGNORECASE,
+)
+
+_EXPLICIT_FOREIGN_QUERY_RE = re.compile(
+    r"\b(?:usa|united states|uk|united kingdom|england|oregon|indiana|california|texas|new york|canada|ontario|australia|sydney|melbourne|london|paris|france|germany|berlin|spain|japan|tokyo|singapore|uae|dubai)\b",
+    re.IGNORECASE,
+)
+
+
+def _rank_nominatim_candidates(candidates: List[Dict[str, Any]], query: str) -> Dict[str, Any]:
+    """Deterministically rank Nominatim candidates, preferring Indian viewbox city/town matches unless foreign."""
+    if len(candidates) == 1:
+        return candidates[0]
+
+    explicit_foreign = bool(_EXPLICIT_FOREIGN_QUERY_RE.search(query))
+    preferred_types = {"city", "town", "municipality", "administrative", "suburb", "village", "county", "state_district"}
+
+    def _score(idx_item: tuple[int, Dict[str, Any]]) -> tuple[int, int, float, int]:
+        idx, item = idx_item
+        addr = item.get("address") or {}
+        country_code = str(addr.get("country_code", "")).strip().lower()
+        display = str(item.get("display_name", ""))
+        if country_code:
+            in_india = (country_code == "in")
+        else:
+            in_india = bool(re.search(r"\bindia\b", display, re.IGNORECASE))
+        try:
+            lat_v = float(item.get("lat", 0.0))
+            lon_v = float(item.get("lon", 0.0))
+            in_viewbox = (6.5 <= lat_v <= 35.5) and (68.1 <= lon_v <= 97.4)
+        except (ValueError, TypeError):
+            in_viewbox = False
+
+        addresstype = str(item.get("addresstype", "")).lower()
+        osm_type = str(item.get("type", "")).lower()
+        is_settlement = 1 if (addresstype in preferred_types or osm_type in preferred_types) else 0
+        india_bonus = 0 if explicit_foreign else (1 if (in_india or in_viewbox) else 0)
+        try:
+            importance = float(item.get("importance", 0.0))
+        except (ValueError, TypeError):
+            importance = 0.0
+        return (india_bonus, is_settlement, importance, -idx)
+
+    best = max(enumerate(candidates), key=_score)
+    return best[1]
 
 class MapsPlacesService:
     def __init__(self, google_api_key: Optional[str] = None, serper_api_key: Optional[str] = None):
@@ -122,12 +176,12 @@ class MapsPlacesService:
         # 2. Nominatim OpenStreetMap Geocoding
         try:
             import requests
-            url = f"https://nominatim.openstreetmap.org/search?q={urllib.parse.quote(clean_query)}&format=json&limit=1&addressdetails=1&viewbox=68.1,35.5,97.4,6.5&bounded=0"
+            url = f"https://nominatim.openstreetmap.org/search?q={urllib.parse.quote(clean_query)}&format=json&limit=3&addressdetails=1&viewbox=68.1,35.5,97.4,6.5&bounded=0"
             res = requests.get(url, headers=self.headers, timeout=2.0)
             if res.status_code == 200:
                 data = res.json()
                 if data and len(data) > 0:
-                    first = data[0]
+                    first = _rank_nominatim_candidates(data, clean_query)
                     addresstype = str(first.get('addresstype', '')).lower()
                     osm_type = str(first.get('type', '')).lower()
                     osm_class = str(first.get('class', '')).lower()
@@ -278,8 +332,8 @@ class MapsPlacesService:
                     "status": "Open",
                     "open_now": True,
                     "category": query_term,
-                    "maps_url": f"https://www.google.com/maps/search/?api=1&query={p_lat},{p_lon}" if (p_lat and p_lon) else f"https://www.google.com/maps/search/?api=1&query={urllib.parse.quote(p_title)}",
-                    "directions_url": f"https://www.google.com/maps/dir/?api=1&destination={p_lat},{p_lon}" if (p_lat and p_lon) else f"https://www.google.com/maps/dir/?api=1&destination={urllib.parse.quote(p_title)}"
+                    "maps_url": f"https://www.google.com/maps/search/?api=1&query={p_lat},{p_lon}" if (p_lat is not None and p_lon is not None) else f"https://www.google.com/maps/search/?api=1&query={urllib.parse.quote(p_title)}",
+                    "directions_url": f"https://www.google.com/maps/dir/?api=1&destination={p_lat},{p_lon}" if (p_lat is not None and p_lon is not None) else f"https://www.google.com/maps/dir/?api=1&destination={urllib.parse.quote(p_title)}"
                 })
             return places
         except Exception:
@@ -304,7 +358,7 @@ class MapsPlacesService:
                 for r in results[:10]:
                     p_lat = r.get('geometry', {}).get('location', {}).get('lat')
                     p_lon = r.get('geometry', {}).get('location', {}).get('lng')
-                    dist_km = haversine_distance(lat, lon, p_lat, p_lon) if p_lat and p_lon else None
+                    dist_km = haversine_distance(lat, lon, p_lat, p_lon) if (p_lat is not None and p_lon is not None) else None
                     
                     open_now = r.get('opening_hours', {}).get('open_now')
                     status_text = "Open Now" if open_now is True else ("Closed" if open_now is False else "Hours unlisted")
@@ -313,7 +367,7 @@ class MapsPlacesService:
                     addr = r.get('vicinity') or r.get('formatted_address', '')
                     
                     places.append({
-                        "id": r.get('place_id', f"g-{int(p_lat*1000)}"),
+                        "id": r.get('place_id', f"g-{int(p_lat*1000) if p_lat is not None else 0}"),
                         "name": place_name,
                         "address": addr,
                         "lat": p_lat,
@@ -325,8 +379,8 @@ class MapsPlacesService:
                         "status": status_text,
                         "open_now": open_now,
                         "category": keyword,
-                        "maps_url": f"https://www.google.com/maps/search/?api=1&query={p_lat},{p_lon}" if p_lat and p_lon else f"https://www.google.com/maps/search/?api=1&query={urllib.parse.quote(place_name)}",
-                        "directions_url": f"https://www.google.com/maps/dir/?api=1&destination={p_lat},{p_lon}" if p_lat and p_lon else f"https://www.google.com/maps/dir/?api=1&destination={urllib.parse.quote(place_name)}"
+                        "maps_url": f"https://www.google.com/maps/search/?api=1&query={p_lat},{p_lon}" if (p_lat is not None and p_lon is not None) else f"https://www.google.com/maps/search/?api=1&query={urllib.parse.quote(place_name)}",
+                        "directions_url": f"https://www.google.com/maps/dir/?api=1&destination={p_lat},{p_lon}" if (p_lat is not None and p_lon is not None) else f"https://www.google.com/maps/dir/?api=1&destination={urllib.parse.quote(place_name)}"
                     })
                 return places
         except Exception:
@@ -424,9 +478,13 @@ class MapsPlacesService:
                     if not name:
                         continue
 
-                    p_lat = el.get('lat') or el.get('center', {}).get('lat')
-                    p_lon = el.get('lon') or el.get('center', {}).get('lon')
-                    if not p_lat or not p_lon:
+                    p_lat = el.get('lat')
+                    if p_lat is None:
+                        p_lat = el.get('center', {}).get('lat')
+                    p_lon = el.get('lon')
+                    if p_lon is None:
+                        p_lon = el.get('center', {}).get('lon')
+                    if p_lat is None or p_lon is None:
                         continue
 
                     dist_km = haversine_distance(lat, lon, p_lat, p_lon)
@@ -482,12 +540,6 @@ class MapsPlacesService:
         rejected_reasons = []
         seen_names = set()
 
-        foreign_keywords = [
-            "mexico", "méxico", "sonora", "cajeme", "obregón", "obregon",
-            "united states", "usa", "canada", "spain", "españa", "verapaz",
-            "cemetery", "uk", "australia", "philippines", "germany", "france"
-        ]
-
         for p in places:
             name = p.get("name", "").strip()
             if not name:
@@ -510,9 +562,9 @@ class MapsPlacesService:
                 p["distance_km"] = round(dist, 2)
                 p["distance_str"] = format_distance(dist)
 
-            # 2. Cross-country validation
+            # 2. Cross-country validation (word-boundary safe so 'taluk'/'Thoothukudi' never match 'uk')
             if user_country.lower() in ["india", "in"]:
-                if any(fk in combined for fk in foreign_keywords) and not any(ik in combined for ik in ["india", "tamil nadu", "vandavasi", "chennai", "tiruvannamalai", "karnataka", "bengaluru", "salem", "coimbatore", "delhi", "mumbai", "attur"]):
+                if _FOREIGN_COUNTRY_RE.search(combined) and not _INDIAN_CONTEXT_RE.search(combined):
                     rejected_reasons.append(f"{name} (cross-country mismatch: {addr})")
                     continue
 
@@ -718,10 +770,10 @@ class MapsPlacesService:
                 valid_places = cand_places
                 break
 
-        # 5. Debug Logging (Requirements 14 & NEAR-ME DEBUG specifications)
+        # 5. Debug Logging (raw coordinates redacted in routine logs)
         loc_src_tag = location_source or ("explicit_text" if is_explicit_city else "browser_gps")
-        print(f"[NEAR-ME DEBUG] query='{query}' category='{search_term}' lat={center_lat} lon={center_lon} location_source='{loc_src_tag}' radius={int(used_radius) if used_radius >= 1 else used_radius}km provider='{used_provider}' result_count={len(valid_places)}")
-        print(f"[MAP SEARCH]\nintent={search_term}_near_me\nlatitude={center_lat}\nlongitude={center_lon}")
+        print(f"[NEAR-ME DEBUG] query='{query}' category='{search_term}' location_source='{loc_src_tag}' radius={int(used_radius) if used_radius >= 1 else used_radius}km provider='{used_provider}' result_count={len(valid_places)}")
+        print(f"[MAP SEARCH]\nintent={search_term}_near_me\nlocation_source={loc_src_tag}")
         print(f"[NEXUS SEARCH]\nCategory: {search_term}")
         print(f"[NEXUS SEARCH]\nRadius: {int(used_radius) if used_radius >= 1 else used_radius} km")
         print(f"[NEXUS SEARCH]\nValid results: {len(valid_places)}")
@@ -756,8 +808,6 @@ class MapsPlacesService:
         # 6. If no valid nearby places found across all radii
         if not valid_places:
             print("----------------------------------------")
-            print("CURRENT LATITUDE:", center_lat)
-            print("CURRENT LONGITUDE:", center_lon)
             print("SEARCH RADII ATTEMPTED:", ", ".join([f"{int(r) if r >= 1 else r} km" for r in radii]))
             print("SEARCH QUERIES:", ", ".join(search_synonyms[:3]))
             print("RAW RESULT COUNT:", len(raw_places))
@@ -836,12 +886,16 @@ class MapsPlacesService:
 
         name = selected_place.get("name") or "Selected Place"
         addr = selected_place.get("address") or ""
-        p_lat = selected_place.get("latitude") or selected_place.get("lat")
-        p_lon = selected_place.get("longitude") or selected_place.get("lon")
+        p_lat = selected_place.get("latitude")
+        if p_lat is None:
+            p_lat = selected_place.get("lat")
+        p_lon = selected_place.get("longitude")
+        if p_lon is None:
+            p_lon = selected_place.get("lon")
         rating = selected_place.get("rating")
         status = selected_place.get("status") or "Open"
-        maps_url = selected_place.get("maps_url") or (f"https://www.google.com/maps/search/?api=1&query={p_lat},{p_lon}" if p_lat and p_lon else f"https://www.google.com/maps/search/?api=1&query={urllib.parse.quote(name)}")
-        directions_url = selected_place.get("directions_url") or (f"https://www.google.com/maps/dir/?api=1&destination={p_lat},{p_lon}" if p_lat and p_lon else f"https://www.google.com/maps/dir/?api=1&destination={urllib.parse.quote(name)}")
+        maps_url = selected_place.get("maps_url") or (f"https://www.google.com/maps/search/?api=1&query={p_lat},{p_lon}" if (p_lat is not None and p_lon is not None) else f"https://www.google.com/maps/search/?api=1&query={urllib.parse.quote(name)}")
+        directions_url = selected_place.get("directions_url") or (f"https://www.google.com/maps/dir/?api=1&destination={p_lat},{p_lon}" if (p_lat is not None and p_lon is not None) else f"https://www.google.com/maps/dir/?api=1&destination={urllib.parse.quote(name)}")
 
         q_lower = query.lower().strip()
 

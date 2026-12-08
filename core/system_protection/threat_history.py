@@ -7,6 +7,7 @@ Collects recent Windows Defender threat detections via read-only PowerShell cmdl
 from __future__ import annotations
 import json
 import logging
+import re
 import subprocess
 import sys
 import time
@@ -19,6 +20,7 @@ from .defender_monitor import _parse_ps_date
 logger = logging.getLogger("nexus.shield.threats")
 
 DEFAULT_THREAT_TIMEOUT_SEC = 8.0
+DEFAULT_CIM_BACKOFF_SEC = 60.0
 
 THREAT_PS_COMMAND = (
     "try { "
@@ -30,7 +32,9 @@ THREAT_PS_COMMAND = (
     "$thrs = Get-MpThreat -ErrorAction Stop | Select-Object -First 25 -Property "
     "ThreatID, ThreatName, SeverityID, RollupStatus, Resources; "
     "if ($thrs) { $thrs | ConvertTo-Json -Compress } else { '[]' } "
-    "} catch { '[]' } "
+    "} catch { "
+    "[Console]::Error.WriteLine($_.Exception.Message); exit 1 "
+    "} "
     "}"
 )
 
@@ -56,10 +60,24 @@ STATUS_CODE_MAP = {
 class ThreatHistoryMonitor:
     """Safe read-only Windows Defender threat history collector."""
 
-    def __init__(self, timeout_sec: float = DEFAULT_THREAT_TIMEOUT_SEC):
+    def __init__(
+        self,
+        timeout_sec: float = DEFAULT_THREAT_TIMEOUT_SEC,
+        cim_backoff_sec: float = DEFAULT_CIM_BACKOFF_SEC
+    ):
         self.timeout_sec = timeout_sec
+        self.cim_backoff_sec = cim_backoff_sec
+        self._last_cim_error_ts: float = 0.0
 
-    def collect(self, mock_output: Optional[Union[List[Dict[str, Any]], Dict[str, Any]]] = None) -> List[ThreatRecord]:
+    def reset_backoff(self) -> None:
+        """Resets the adaptive CIM error backoff timer."""
+        self._last_cim_error_ts = 0.0
+
+    def collect(
+        self,
+        mock_output: Optional[Union[List[Dict[str, Any]], Dict[str, Any]]] = None,
+        force_live: bool = False
+    ) -> List[ThreatRecord]:
         """
         Gathers recent threat detection records with path redaction.
         If mock_output is provided, parses it directly without invoking subprocess.
@@ -72,26 +90,47 @@ class ThreatHistoryMonitor:
         if mock_output is not None:
             return self._parse_json_result(mock_output, source="mock")
 
+        # Fast path if adaptive CIM error backoff is active
+        now_ts = time.time()
+        in_backoff = (now_ts - self._last_cim_error_ts) < self.cim_backoff_sec
+        if not force_live and in_backoff and sys.platform == "win32":
+            logger.info("Threat collection skipping PowerShell during CIM backoff window.")
+            return []
+
         try:
             proc = subprocess.run(
-                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", THREAT_PS_COMMAND],
+                ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", THREAT_PS_COMMAND],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=self.timeout_sec
             )
 
             if proc.returncode != 0:
-                logger.warning(f"Threat query non-zero exit: {proc.stderr.strip()}")
+                err_msg = proc.stderr.strip() or f"PowerShell exited with code {proc.returncode}"
+                if any(term in err_msg.lower() for term in ("access to a cim resource", "access is denied", "cimexception", "0x80070005")):
+                    self._last_cim_error_ts = time.time()
+                logger.warning(f"Threat query non-zero exit: {err_msg}")
                 return []
 
-            stdout_text = proc.stdout.strip()
+            stdout_text = proc.stdout.lstrip("\ufeff").strip()
             if not stdout_text or stdout_text in ("[]", "null"):
                 return []
 
-            data = json.loads(stdout_text)
+            try:
+                data = json.loads(stdout_text)
+            except json.JSONDecodeError:
+                match = re.search(r'(\{.*\}|\[.*\])', stdout_text, re.DOTALL)
+                if match:
+                    data = json.loads(match.group(1))
+                else:
+                    raise
+
             return self._parse_json_result(data, source="Get-MpThreatDetection")
 
         except subprocess.TimeoutExpired:
+            self._last_cim_error_ts = time.time()
             logger.warning(f"Threat query timed out after {self.timeout_sec}s")
             return []
         except Exception as e:

@@ -47,18 +47,29 @@ class ShieldActionStore:
     )
 
     def __init__(self, db_path: Optional[str] = None):
-        shield_dir = os.environ.get("NEXUS_SHIELD_DIR") or os.environ.get("NEXUS_SHIELD_ACTIONS_DB")
+        from core.config.test_isolation import is_test_mode, resolve_test_contained_path
         if db_path:
             self.db_path = db_path
-        elif shield_dir:
-            self.db_path = shield_dir if shield_dir.endswith(".db") else os.path.join(shield_dir, "shield_actions.db")
-        elif os.environ.get("NEXUS_TEST_MODE") == "1":
-            raise RuntimeError(
-                "NEXUS_TEST_MODE is active but NEXUS_SHIELD_DIR is not configured. "
-                "Failing closed to protect NEXUS Shield action store."
-            )
+        elif is_test_mode():
+            if os.environ.get("NEXUS_SHIELD_DIR", "").strip():
+                shield_root = resolve_test_contained_path("shield", "NEXUS_SHIELD_DIR", is_dir=True)
+                self.db_path = str(shield_root / "shield_actions.db")
+            elif os.environ.get("NEXUS_SHIELD_ACTIONS_DB", "").strip():
+                raw_val = os.environ["NEXUS_SHIELD_ACTIONS_DB"].strip()
+                resolved = resolve_test_contained_path(
+                    os.path.join("shield", "shield_actions.db"),
+                    "NEXUS_SHIELD_ACTIONS_DB",
+                    is_dir=not raw_val.endswith(".db"),
+                )
+                self.db_path = str(resolved if str(resolved).endswith(".db") else resolved / "shield_actions.db")
+            else:
+                self.db_path = str(resolve_test_contained_path(os.path.join("shield", "shield_actions.db")))
         else:
-            self.db_path = self.DEFAULT_DB_PATH
+            shield_dir = os.environ.get("NEXUS_SHIELD_DIR") or os.environ.get("NEXUS_SHIELD_ACTIONS_DB")
+            if shield_dir:
+                self.db_path = shield_dir if shield_dir.endswith(".db") else os.path.join(shield_dir, "shield_actions.db")
+            else:
+                self.db_path = self.DEFAULT_DB_PATH
         self._lock = threading.RLock()
         os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
         self._init_db()
@@ -158,20 +169,6 @@ class ShieldActionStore:
                     conn.execute("ALTER TABLE action_audit_log ADD COLUMN previous_hash TEXT NOT NULL DEFAULT 'GENESIS'")
                 if "entry_hash" not in col_names:
                     conn.execute("ALTER TABLE action_audit_log ADD COLUMN entry_hash TEXT NOT NULL DEFAULT ''")
-
-                # Backfill any legacy entries that lack entry_hash
-                legacy_rows = conn.execute("SELECT id FROM action_audit_log WHERE entry_hash = '' OR entry_hash IS NULL").fetchall()
-                if legacy_rows:
-                    curr_prev = "GENESIS"
-                    all_rows = conn.execute("SELECT * FROM action_audit_log ORDER BY rowid ASC").fetchall()
-                    for l_row in all_rows:
-                        entry = self._row_to_audit(l_row)
-                        if not entry.entry_hash or entry.entry_hash == "":
-                            entry.previous_hash = curr_prev
-                            entry.entry_hash = entry.calculate_entry_hash(curr_prev)
-                            conn.execute("UPDATE action_audit_log SET previous_hash = ?, entry_hash = ? WHERE id = ?",
-                                         (entry.previous_hash, entry.entry_hash, entry.id))
-                        curr_prev = entry.entry_hash
 
                 # 4. Cryptographic Approval Challenges Table (Sub-Phase 2.5)
                 conn.execute("""
@@ -659,11 +656,25 @@ class ShieldActionStore:
                     entry = self._row_to_audit(r)
                     entries_checked += 1
 
+                    # 0. Reject missing or empty hashes without auto-repairing
+                    if not entry.entry_hash or not entry.previous_hash:
+                        return {
+                            "valid": False,
+                            "entries_checked": entries_checked,
+                            "status": "ENTRY_HASH_MISSING",
+                            "first_invalid_entry": {
+                                "id": entry.id,
+                                "action_id": entry.action_id,
+                                "reason": "ENTRY_HASH_MISSING",
+                            }
+                        }
+
                     # 1. Verify previous_hash matches the previous record's entry_hash
                     if entry.previous_hash != expected_prev:
                         return {
                             "valid": False,
                             "entries_checked": entries_checked,
+                            "status": "PREVIOUS_HASH_MISMATCH",
                             "first_invalid_entry": {
                                 "id": entry.id,
                                 "action_id": entry.action_id,
@@ -679,6 +690,7 @@ class ShieldActionStore:
                         return {
                             "valid": False,
                             "entries_checked": entries_checked,
+                            "status": "ENTRY_HASH_MISMATCH",
                             "first_invalid_entry": {
                                 "id": entry.id,
                                 "action_id": entry.action_id,
@@ -690,9 +702,31 @@ class ShieldActionStore:
 
                     expected_prev = entry.entry_hash
 
+                if entries_checked == 0:
+                    action_count = conn.execute(
+                        "SELECT COUNT(*) FROM action_requests WHERE status NOT IN ('PROPOSED', 'PENDING', 'AWAITING_APPROVAL')"
+                    ).fetchone()[0]
+                    if action_count > 0:
+                        return {
+                            "valid": False,
+                            "entries_checked": 0,
+                            "status": "AUDIT_LOG_TRUNCATED",
+                            "first_invalid_entry": {
+                                "reason": "EMPTY_AUDIT_WITH_ACTIONS",
+                                "action_requests_count": action_count,
+                            }
+                        }
+                    return {
+                        "valid": True,
+                        "entries_checked": 0,
+                        "status": "EMPTY_NO_ACTIONS",
+                        "first_invalid_entry": None
+                    }
+
                 return {
                     "valid": True,
                     "entries_checked": entries_checked,
+                    "status": "VERIFIED",
                     "first_invalid_entry": None
                 }
             finally:

@@ -8,7 +8,7 @@ from typing import Dict, Any, Optional, List
 import requests
 from requests.adapters import HTTPAdapter
 
-from core.providers.base import BaseSearchProvider, mask_credential
+from core.providers.base import BaseSearchProvider, mask_credential, assert_network_egress_allowed
 
 
 class AlternateSearchProvider(BaseSearchProvider):
@@ -49,6 +49,7 @@ class AlternateSearchProvider(BaseSearchProvider):
         self.last_error: Optional[str] = None
 
     def _get_session(self) -> requests.Session:
+        assert_network_egress_allowed("AlternateSearchProvider")
         if self._session is None:
             with self._lock:
                 if self._session is None:
@@ -113,6 +114,7 @@ class AlternateSearchProvider(BaseSearchProvider):
         Executes web search using configured alternate provider backend.
         Returns normalized SearchResult dict matching NEXUS standard.
         """
+        assert_network_egress_allowed("AlternateSearchProvider")
         t_start = time.perf_counter()
         clean_query = query.strip()
         

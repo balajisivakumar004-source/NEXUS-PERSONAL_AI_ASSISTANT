@@ -73,12 +73,31 @@ class ConflictDetector:
     def _extract_numbers_with_context(cls, text: str) -> List[Tuple[float, str]]:
         """
         Extracts numbers with associated context or currency symbol.
+        Differentiates specific metric contexts (revenue, valuation, price, profit, percent, general).
         Returns list of (numeric_value, context_str).
         """
         results = []
         lower = text.lower()
 
-        # 1. Prefix currency or unit: e.g. $100, USD 100, EUR 50, Rs 500, INR 1000
+        # 1. Metric-specific keyword patterns: (revenue/sales vs valuation/worth vs profit/income vs price/cost)
+        for metric, pat in [
+            ("revenue", r'\b(?:revenue|sales|turnover)\s*(?:is|was|of|at|around|approximately)?\s*[\$€£₹]?(?:usd|inr|eur)?\s*(\d+(?:\.\d+)?)\s*(billion|million|crore|lakh|k|m|b)?'),
+            ("valuation", r'\b(?:valuation|market\s+cap|worth)\s*(?:is|was|of|at|around|approximately)?\s*[\$€£₹]?(?:usd|inr|eur)?\s*(\d+(?:\.\d+)?)\s*(billion|million|crore|lakh|k|m|b)?'),
+            ("profit", r'\b(?:profit|net\s+income|earnings)\s*(?:is|was|of|at|around|approximately)?\s*[\$€£₹]?(?:usd|inr|eur)?\s*(\d+(?:\.\d+)?)\s*(billion|million|crore|lakh|k|m|b)?'),
+            ("price", r'\b(?:price|cost|fee)\s*(?:is|was|of|at|around|approximately)?\s*[\$€£₹]?(?:usd|inr|eur)?\s*(\d+(?:\.\d+)?)\s*(billion|million|crore|lakh|k|m|b)?')
+        ]:
+            for m in re.finditer(pat, lower):
+                val = float(m.group(1))
+                mult = m.group(2)
+                if mult:
+                    if mult in ('billion', 'b'): val *= 1e9
+                    elif mult in ('million', 'm'): val *= 1e6
+                    elif mult == 'crore': val *= 1e7
+                    elif mult == 'lakh': val *= 1e5
+                    elif mult == 'k': val *= 1e3
+                results.append((val, metric))
+
+        # 2. Prefix currency or unit: e.g. $100, USD 100, EUR 50, Rs 500, INR 1000
         for m in re.finditer(r'(?:[\$€£₹]|usd|eur|inr|gbp|rs\.?)\s*(\d+(?:\.\d+)?)\s*(billion|million|crore|lakh|k|m|b)?', lower):
             val = float(m.group(1))
             mult = m.group(2)
@@ -90,18 +109,14 @@ class ConflictDetector:
                 elif mult == 'k': val *= 1e3
             results.append((val, "currency"))
 
-        # 2. Suffix currency or unit: e.g. 100 USD, 150 dollars, 20 percent, 50 kg
+        # 3. Suffix currency or unit: e.g. 100 USD, 150 dollars, 20 percent, 50 kg
         for m in re.finditer(r'(\d+(?:\.\d+)?)\s*(usd|eur|inr|gbp|dollars?|rupees?|crore|lakh|million|billion|%|percent)', lower):
             val = float(m.group(1))
             unit = m.group(2)
-            results.append((val, "currency" if unit in ('usd', 'eur', 'inr', 'gbp', 'dollars', 'dollar', 'rupees', 'rupee') else unit))
+            is_curr = unit in ('usd', 'eur', 'inr', 'gbp', 'dollars', 'dollar', 'rupees', 'rupee')
+            results.append((val, "currency" if is_curr else ("percent" if unit in ('%', 'percent') else unit)))
 
-        # 3. Contextual keywords (price, cost, revenue, worth) followed by number
-        for m in re.finditer(r'(?:price|cost|fee|worth|revenue|sales)\s*(?:is|was|of|at|around|approximately)?\s*[\$€£₹]?(?:usd|inr|eur)?\s*(\d+(?:\.\d+)?)', lower):
-            val = float(m.group(1))
-            results.append((val, "currency"))
-
-        # 4. General fallback: if no currency was found, extract standalone numbers
+        # 4. General fallback: if no specific metric or currency was found, extract standalone numbers
         if not results:
             for m in re.finditer(r'\b(\d+(?:\.\d+)?)\b', lower):
                 val = float(m.group(1))
@@ -199,6 +214,8 @@ class ConflictDetector:
         # Multi-source analysis
         all_domains = [s.get('domain') for s in sources if s.get('domain')]
         unique_domains = len(set(all_domains))
+        cluster_ids = {s.get("cluster_id") for s in sources if s.get("cluster_id")}
+        unique_clusters = len(cluster_ids) if cluster_ids else unique_domains
         primary_sources = [s for s in sources if s.get('tier') in ('PRIMARY', 'OFFICIAL_GOV', 'INSTITUTIONAL')]
 
         # Per-source extraction
@@ -233,7 +250,7 @@ class ConflictDetector:
         notes: List[str] = []
         temporal_progression_detected = False
 
-        # 1. Check for temporal progression (multi-year evolution: e.g. 2024 vs 2026)
+        # 1. Informational temporal progression check (does not suppress direct contradictions)
         all_pub_years = [sp["pub_year"] for sp in source_profiles if sp["pub_year"] is not None]
         all_text_years = [y for sp in source_profiles for y in sp["years_in_text"]]
         effective_years = all_pub_years if len(all_pub_years) >= 2 else (all_text_years if len(all_text_years) >= 2 else [])
@@ -245,21 +262,14 @@ class ConflictDetector:
                 temporal_progression_detected = True
                 notes.append(
                     f"Sources reference both recent ({max_yr}) and older ({min_yr}) dates. "
-                    f"Prioritizing {max_yr} data as temporal progression."
+                    f"Prioritizing {max_yr} data where contemporaneous consistency is confirmed."
                 )
 
-        # 2. Pairwise cross-source conflict detection (only when not explained by temporal progression)
+        # 2. Pairwise cross-source conflict detection (fails closed: temporal gaps do not suppress active discrepancies)
         for i in range(len(source_profiles)):
             for j in range(i + 1, len(source_profiles)):
                 src_a = source_profiles[i]
                 src_b = source_profiles[j]
-
-                # Check if this specific pair is separated by temporal progression
-                pair_temporal = False
-                yr_a = src_a["pub_year"] or (max(src_a["years_in_text"]) if src_a["years_in_text"] else None)
-                yr_b = src_b["pub_year"] or (max(src_b["years_in_text"]) if src_b["years_in_text"] else None)
-                if yr_a and yr_b and abs(yr_a - yr_b) >= 2:
-                    pair_temporal = True
 
                 # A. Status Contradictions
                 status_a = src_a["status_words"]
@@ -271,48 +281,94 @@ class ConflictDetector:
                     has_neg_b = bool(status_b.intersection(neg_set))
 
                     if (has_pos_a and has_neg_b) or (has_neg_a and has_pos_b):
-                        if not pair_temporal:
-                            word_a = list(status_a.intersection(pos_set | neg_set))[0]
-                            word_b = list(status_b.intersection(pos_set | neg_set))[0]
-                            conflicts.append({
-                                "type": "STATUS_CONTRADICTION",
-                                "description": f"Contradictory status reported: '{word_a}' ({src_a['domain']}) vs '{word_b}' ({src_b['domain']})",
-                                "source_a": {"domain": src_a["domain"], "status": word_a, "url": src_a["url"]},
-                                "source_b": {"domain": src_b["domain"], "status": word_b, "url": src_b["url"]}
-                            })
-                            notes.append(f"Status contradiction: {src_a['domain']} reports '{word_a}' while {src_b['domain']} reports '{word_b}'.")
+                        word_a = list(status_a.intersection(pos_set | neg_set))[0]
+                        word_b = list(status_b.intersection(pos_set | neg_set))[0]
+                        conflicts.append({
+                            "type": "STATUS_CONTRADICTION",
+                            "description": f"Contradictory status reported: '{word_a}' ({src_a['domain']}) vs '{word_b}' ({src_b['domain']})",
+                            "source_a": {
+                                "domain": src_a["domain"],
+                                "url": src_a["url"],
+                                "status": word_a,
+                                "reporting_period": "UNVERIFIED_FROM_SNIPPET"
+                            },
+                            "source_b": {
+                                "domain": src_b["domain"],
+                                "url": src_b["url"],
+                                "status": word_b,
+                                "reporting_period": "UNVERIFIED_FROM_SNIPPET"
+                            },
+                            "resolved": False,
+                            "resolution_status": "UNRESOLVED"
+                        })
+                        notes.append(f"Status contradiction: {src_a['domain']} reports '{word_a}' while {src_b['domain']} reports '{word_b}'.")
 
-                # B. Numerical Discrepancies (contemporaneous sources with >20% divergence on same metric)
-                if not pair_temporal and src_a["numbers"] and src_b["numbers"]:
+                # B. Numerical Discrepancies (requires metric compatibility; prevents false cross-metric conflicts)
+                if src_a["numbers"] and src_b["numbers"]:
                     for val_a, ctx_a in src_a["numbers"]:
                         for val_b, ctx_b in src_b["numbers"]:
-                            # Same context (e.g., both currency or both price)
-                            if (ctx_a == ctx_b or {ctx_a, ctx_b}.issubset({"currency", "price", "usd", "inr"})) and val_a > 0 and val_b > 0:
+                            # Metric compatibility check (Contract B, Section 4.2)
+                            is_compatible_metric = False
+                            if ctx_a == ctx_b and ctx_a in ("revenue", "valuation", "profit", "price", "percent", "currency"):
+                                is_compatible_metric = True
+                            elif {ctx_a, ctx_b}.issubset({"price", "currency"}):
+                                is_compatible_metric = True
+
+                            if is_compatible_metric and val_a > 0 and val_b > 0:
                                 diff = abs(val_a - val_b)
                                 rel_diff = diff / max(val_a, val_b)
                                 if rel_diff > 0.20:
+                                    metric_label = ctx_a if ctx_a == ctx_b else "financial_metric"
                                     conflicts.append({
                                         "type": "NUMERICAL_DISCREPANCY",
-                                        "description": f"Material numerical discrepancy: {val_a} ({src_a['domain']}) vs {val_b} ({src_b['domain']}) [~{round(rel_diff * 100)}% divergence]",
-                                        "source_a": {"domain": src_a["domain"], "value": val_a, "context": ctx_a, "url": src_a["url"]},
-                                        "source_b": {"domain": src_b["domain"], "value": val_b, "context": ctx_b, "url": src_b["url"]}
+                                        "metric": metric_label,
+                                        "description": f"Material numerical discrepancy on {metric_label}: {val_a} ({src_a['domain']}) vs {val_b} ({src_b['domain']}) [~{round(rel_diff * 100)}% divergence]",
+                                        "source_a": {
+                                            "domain": src_a["domain"],
+                                            "url": src_a["url"],
+                                            "value": val_a,
+                                            "context": ctx_a,
+                                            "units": "UNVERIFIED_FROM_SNIPPET",
+                                            "reporting_period": "UNVERIFIED_FROM_SNIPPET"
+                                        },
+                                        "source_b": {
+                                            "domain": src_b["domain"],
+                                            "url": src_b["url"],
+                                            "value": val_b,
+                                            "context": ctx_b,
+                                            "units": "UNVERIFIED_FROM_SNIPPET",
+                                            "reporting_period": "UNVERIFIED_FROM_SNIPPET"
+                                        },
+                                        "resolved": False,
+                                        "resolution_status": "UNRESOLVED"
                                     })
-                                    notes.append(f"Numerical discrepancy: {src_a['domain']} states {val_a} while {src_b['domain']} states {val_b}.")
+                                    notes.append(f"Numerical discrepancy on {metric_label}: {src_a['domain']} states {val_a} while {src_b['domain']} states {val_b}.")
                                     break
 
                 # C. Date Mismatches (differing release dates/months in contemporaneous claims)
-                if not pair_temporal and src_a["date_mentions"] and src_b["date_mentions"]:
+                if src_a["date_mentions"] and src_b["date_mentions"]:
                     months_a = {dm.get("month") for dm in src_a["date_mentions"] if dm.get("month")}
                     months_b = {dm.get("month") for dm in src_b["date_mentions"] if dm.get("month")}
                     if months_a and months_b and not months_a.intersection(months_b):
-                        # Both specify explicit but different months in the same year or context
                         m_a = list(months_a)[0]
                         m_b = list(months_b)[0]
                         conflicts.append({
                             "type": "DATE_MISMATCH",
                             "description": f"Differing dates reported: '{m_a}' ({src_a['domain']}) vs '{m_b}' ({src_b['domain']})",
-                            "source_a": {"domain": src_a["domain"], "date": m_a, "url": src_a["url"]},
-                            "source_b": {"domain": src_b["domain"], "date": m_b, "url": src_b["url"]}
+                            "source_a": {
+                                "domain": src_a["domain"],
+                                "url": src_a["url"],
+                                "date": m_a,
+                                "reporting_period": "UNVERIFIED_FROM_SNIPPET"
+                            },
+                            "source_b": {
+                                "domain": src_b["domain"],
+                                "url": src_b["url"],
+                                "date": m_b,
+                                "reporting_period": "UNVERIFIED_FROM_SNIPPET"
+                            },
+                            "resolved": False,
+                            "resolution_status": "UNRESOLVED"
                         })
                         notes.append(f"Date mismatch: {src_a['domain']} cites {m_a} while {src_b['domain']} cites {m_b}.")
 
@@ -339,24 +395,38 @@ class ConflictDetector:
                 }]
             })
 
-        if primary_sources and not conflicts_exist:
-            notes.append(f"Corroborated by {len(primary_sources)} primary/authoritative source(s).")
-
+        # Agreement level calculation (Section 3.2 conservative contract)
         if conflicts_exist:
             agreement_level = "CONFLICTING"
-        elif unique_domains >= 3 or primary_sources:
-            agreement_level = "HIGH"
-        elif unique_domains == 2:
-            agreement_level = "MEDIUM"
+            agreement_qualification = "Active contradictory propositions detected across sources."
+        elif len(sources) <= 1:
+            agreement_level = "SINGLE_SOURCE"
+            agreement_qualification = "Single source available; corroboration not possible."
+        elif unique_clusters <= 1:
+            agreement_level = "LOW_OR_SYNDICATED"
+            agreement_qualification = "Syndicated or single-origin reporting."
+        elif primary_sources and unique_clusters >= 2:
+            agreement_level = "HIGH_DOCUMENTARY_ALIGNMENT"
+            agreement_qualification = "Document consistency across high-authority web tiers; specific publisher ownership and underlying evidence independence are unverified."
+        elif unique_clusters >= 2:
+            agreement_level = "MEDIUM_DOCUMENTARY_ALIGNMENT"
+            agreement_qualification = "Consistency across secondary news sources; primary records not retrieved."
         else:
-            agreement_level = "LOW"
+            agreement_level = "LOW_OR_SYNDICATED"
+            agreement_qualification = "Syndicated or single-origin reporting."
 
-        conflict_summary = " ".join(notes) if notes else "Sources are corroborated and aligned."
+        if agreement_qualification and not conflicts_exist:
+            notes.append(agreement_qualification)
+
+        conflict_summary = " ".join(notes) if notes else agreement_qualification
 
         return {
             "conflicts_exist": conflicts_exist,
+            "unresolved_conflicts_exist": conflicts_exist,
             "agreement_level": agreement_level,
+            "agreement_qualification": agreement_qualification,
             "unique_sources_count": unique_domains,
+            "unique_clusters_count": unique_clusters,
             "verified_claims": verified_claims,
             "conflicts": conflicts,
             "temporal_progression_detected": temporal_progression_detected,

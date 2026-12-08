@@ -42,10 +42,12 @@ class ModelRouter:
         task_type: str,
         required_capabilities: List[str],
         speed_priority: str = "STANDARD",
-        explicit_provider: Optional[str] = None
+        explicit_provider: Optional[str] = None,
+        estimated_fixed_tokens: int = 0
     ) -> List[Dict[str, Any]]:
         """
-        Returns a prioritized list of candidate (provider, model, reason) tuples.
+        Returns a prioritized list of candidate (provider, model, reason) tuples,
+        filtered by capabilities and minimum fixed-prompt context headroom.
         """
         # If user/caller explicitly requested a provider
         if explicit_provider and explicit_provider.lower() in ["nvidia", "gemini", "groq", "openrouter", "ollama"]:
@@ -59,9 +61,13 @@ class ModelRouter:
                     models = [m for m in models if set(required_capabilities).issubset(set(m.get("capabilities", [])))]
                 candidates = []
                 for m in models:
+                    headroom = ModelRegistry.get_effective_input_headroom(target_p, m["model_id"])
+                    if estimated_fixed_tokens > 0 and headroom < estimated_fixed_tokens:
+                        continue
                     candidates.append({
                         "provider": target_p,
                         "model": m["model_id"],
+                        "headroom": headroom,
                         "reason": f"Explicitly requested {target_p}"
                     })
                 # Add other providers as fallback (filtered by capabilities)
@@ -71,9 +77,13 @@ class ModelRouter:
                     if fb != target_p:
                         fb_models = [m for m in compatible_models if m["provider"] == fb]
                         if fb_models:
+                            headroom = ModelRegistry.get_effective_input_headroom(fb, fb_models[0]["model_id"])
+                            if estimated_fixed_tokens > 0 and headroom < estimated_fixed_tokens:
+                                continue
                             candidates.append({
                                 "provider": fb,
                                 "model": fb_models[0]["model_id"],
+                                "headroom": headroom,
                                 "reason": f"Fallback provider for {task_type}"
                             })
                 if candidates:
@@ -96,13 +106,20 @@ class ModelRouter:
             for m in prov_models:
                 is_healthy = self.health_manager.is_healthy(prov) and is_configured
                 latency = self.health_manager.get_latency(prov)
-                reason = f"Ranked for {task_type} (configured={is_configured}, healthy={is_healthy}, latency={latency}ms)"
+                headroom = ModelRegistry.get_effective_input_headroom(prov, m["model_id"])
+                
+                # Context capacity eligibility check: skip if fixed prompt alone exceeds model headroom
+                if estimated_fixed_tokens > 0 and headroom < estimated_fixed_tokens:
+                    continue
+
+                reason = f"Ranked for {task_type} (configured={is_configured}, healthy={is_healthy}, latency={latency}ms, headroom={headroom})"
                 candidates.append({
                     "provider": prov,
                     "model": m["model_id"],
                     "is_configured": is_configured,
                     "is_healthy": is_healthy,
                     "latency_ms": latency,
+                    "headroom": headroom,
                     "is_free_tier": m.get("is_free_tier", True),
                     "reason": reason
                 })
@@ -177,18 +194,27 @@ class ModelRouter:
             is_offline=is_offline
         )
 
-        # 2. Get prioritized candidates
+        # Estimate fixed driving tokens (system instructions + current user query + image reserve)
+        sys_inst_text = system_instruction or ""
+        sys_inst_tokens = ModelRegistry.estimate_tokens(sys_inst_text)
+        user_msg_tokens = ModelRegistry.estimate_tokens(last_user_msg, has_image=has_image)
+        fixed_required_tokens = sys_inst_tokens + user_msg_tokens
+
+        # 2. Get prioritized candidates filtered by capabilities and fixed-prompt headroom
         candidates = self.select_best_provider_and_model(
             task_type,
             required_caps,
             speed_priority=speed_priority,
-            explicit_provider=explicit_provider
+            explicit_provider=explicit_provider,
+            estimated_fixed_tokens=fixed_required_tokens
         )
 
-        # 3. Fallback Execution Loop with Circuit Breaker Protection
+        # 3. Fallback Execution Loop with Circuit Breaker Protection & Candidate-Specific Pruning
         tried_providers = []
         last_error = None
         selected_info = None
+        context_overflow_detected_count = 0
+        skipped_context_count = 0
 
         for candidate in candidates:
             # Cancellation check before each provider attempt
@@ -224,8 +250,26 @@ class ModelRouter:
             if not prov_obj or not prov_obj.is_available():
                 continue
 
-            # Circuit breaker check: skip if circuit is actively OPEN during cooldown
-            if not self.health_manager.is_healthy(prov_name):
+            # Candidate-specific context headroom verification
+            cand_headroom = ModelRegistry.get_effective_input_headroom(prov_name, model_name, max_tokens)
+            if fixed_required_tokens > cand_headroom:
+                logger.info("ROUTER", f"[ROUTER] Skipping {prov_name}:{model_name}: fixed prompt ({fixed_required_tokens} tokens) exceeds safe headroom ({cand_headroom} tokens).")
+                skipped_context_count += 1
+                continue
+
+            # Dynamic candidate-specific history pruning (tail-preserving FIFO with atomic tool groups)
+            available_history_budget = max(0, cand_headroom - fixed_required_tokens)
+            budgeted_messages = None
+            if messages:
+                budgeted_messages = self._prune_history_for_candidate(
+                    messages=messages,
+                    max_history_budget=available_history_budget,
+                    last_user_msg=last_user_msg
+                )
+
+            # Atomic circuit breaker check and canary probe lease acquisition
+            avail, probe_token, current_gen = self.health_manager.check_and_claim_dispatch(prov_name)
+            if not avail:
                 logger.log_structured(
                     request_id=req_id,
                     stage="circuit_breaker_skip",
@@ -233,7 +277,7 @@ class ModelRouter:
                     latency_ms=0.0,
                     status="skipped_circuit_open",
                     attempt=len(tried_providers) + 1,
-                    details={"reason": "Provider circuit is OPEN / in cooldown"}
+                    details={"reason": "Provider circuit is OPEN, in cooldown, or another probe is in flight"}
                 )
                 continue
 
@@ -242,7 +286,7 @@ class ModelRouter:
             try:
                 reply = prov_obj.generate(
                     prompt=prompt,
-                    messages=messages,
+                    messages=budgeted_messages if budgeted_messages is not None else messages,
                     system_instruction=system_instruction,
                     max_tokens=max_tokens,
                     temperature=temperature,
@@ -253,6 +297,8 @@ class ModelRouter:
 
                 # Check if request was canceled while provider was executing
                 if _check_canceled():
+                    if probe_token:
+                        self.health_manager.release_probe_lease(prov_name, probe_token)
                     logger.info("ROUTER", f"[CHAT CANCEL] Request {req_id} canceled during {prov_name} execution. Discarding output.")
                     return {
                         "reply": "Operation halted by operator. Standing by.",
@@ -298,12 +344,25 @@ class ModelRouter:
                             status_code = int(code_match.group(1))
                         except Exception:
                             pass
+
+                    # Detect context length overflow from provider error message
+                    context_overflow_indicators = [
+                        "context_length_exceeded", "maximum context length",
+                        "exceeds model context", "contents exceed token limit",
+                        "prompt is too long", "exceeds maximum context",
+                        "input is too long", "context window"
+                    ]
+                    if any(sig in clean_reply_lower for sig in context_overflow_indicators):
+                        context_overflow_detected_count += 1
+
                     fail_rec = self.health_manager.record_failure(
                         provider=prov_name,
                         error_msg=reply,
                         status_code=status_code,
                         model=model_name,
-                        latency_ms=exec_latency_ms
+                        latency_ms=exec_latency_ms,
+                        probe_token=probe_token,
+                        generation=current_gen
                     )
                     last_error = reply
                     logger.log_structured(
@@ -318,7 +377,10 @@ class ModelRouter:
                     continue
 
                 if reply and len(reply.strip()) > 0:
-                    self.health_manager.record_success(prov_name, exec_latency_ms, model_name)
+                    self.health_manager.record_success(
+                        prov_name, exec_latency_ms, model_name,
+                        probe_token=probe_token, generation=current_gen
+                    )
                     selected_info = candidate
                     
                     logger.log_structured(
@@ -350,6 +412,8 @@ class ModelRouter:
 
                 # Check if exception was an intentional cancellation
                 if _check_canceled() or isinstance(ex, RequestCanceledException) or "cancel" in str(ex).lower():
+                    if probe_token:
+                        self.health_manager.release_probe_lease(prov_name, probe_token)
                     logger.info("ROUTER", f"[CHAT CANCEL] Request {req_id} aborted via cancellation exception in {prov_name}. Stopping fallback.")
                     return {
                         "reply": "Operation halted by operator. Standing by.",
@@ -369,7 +433,9 @@ class ModelRouter:
                     provider=prov_name,
                     error_msg=str(ex),
                     model=model_name,
-                    latency_ms=exec_latency_ms
+                    latency_ms=exec_latency_ms,
+                    probe_token=probe_token,
+                    generation=current_gen
                 )
                 last_error = str(ex)
                 logger.log_structured(
@@ -399,6 +465,31 @@ class ModelRouter:
                 "status": "canceled"
             }
 
+        # Truthful diagnostic: check if failure was caused by context overflow across all providers
+        if context_overflow_detected_count > 0 or (len(candidates) > 0 and skipped_context_count == len(candidates)):
+            logger.log_structured(
+                request_id=req_id,
+                stage="llm_synthesis_context_overflow",
+                provider="offline",
+                latency_ms=0.0,
+                status="context_overflow",
+                attempt=len(tried_providers),
+                details={"skipped_context_count": skipped_context_count, "last_error": last_error}
+            )
+            return {
+                "reply": "The conversation context exceeds the maximum capacity of available AI models. Please start a new session or shorten your request.",
+                "task_type": task_type,
+                "provider": "offline",
+                "model": "deterministic",
+                "selection_reason": "Context window capacity exceeded across all eligible providers",
+                "fallback_used": len(tried_providers) > 1,
+                "tried_providers": tried_providers,
+                "latency_ms": 0,
+                "total_elapsed_sec": round(time.time() - start_time, 3),
+                "request_id": req_id,
+                "status": "error"
+            }
+
         # All providers failed or unconfigured -> deterministic offline fallback
         logger.log_structured(
             request_id=req_id,
@@ -422,6 +513,74 @@ class ModelRouter:
             "request_id": req_id,
             "status": "error"
         }
+
+    def _prune_history_for_candidate(
+        self,
+        messages: List[Dict[str, Any]],
+        max_history_budget: int,
+        last_user_msg: str
+    ) -> List[Dict[str, Any]]:
+        """
+        Dynamically prunes historical dialogue to fit candidate history budget using
+        tail-preserving FIFO while keeping tool-call / tool-result groups atomic.
+        """
+        if not messages:
+            return []
+
+        # Find driving user turn
+        last_user_idx = None
+        for i in range(len(messages) - 1, -1, -1):
+            if messages[i].get("role") == "user":
+                last_user_idx = i
+                break
+
+        if last_user_idx is None:
+            history = messages[:-1]
+            driving_user_turn = messages[-1] if messages else {"role": "user", "content": last_user_msg}
+        else:
+            history = [m for idx, m in enumerate(messages) if idx != last_user_idx]
+            driving_user_turn = messages[last_user_idx]
+
+        # Group history into atomic message units (binding tool_calls with their tool responses)
+        atomic_groups = []
+        i = 0
+        while i < len(history):
+            msg = history[i]
+            if msg.get("role") == "assistant" and msg.get("tool_calls"):
+                group = [msg]
+                j = i + 1
+                while j < len(history) and history[j].get("role") == "tool":
+                    group.append(history[j])
+                    j += 1
+                atomic_groups.append(group)
+                i = j
+            elif msg.get("role") == "tool":
+                atomic_groups.append([msg])
+                i += 1
+            else:
+                atomic_groups.append([msg])
+                i += 1
+
+        # Traverse backward (newest historical groups first)
+        included_groups = []
+        accumulated_tokens = 0
+        for grp in reversed(atomic_groups):
+            grp_tokens = sum(ModelRegistry.estimate_message_tokens(m) for m in grp)
+            if accumulated_tokens + grp_tokens <= max_history_budget:
+                included_groups.insert(0, grp)
+                accumulated_tokens += grp_tokens
+            else:
+                # Tail-preserving FIFO: once budget is exceeded, discard older turns
+                break
+
+        # Flatten included groups and append the driving user turn
+        pruned_history = [m for grp in included_groups for m in grp]
+
+        # Cap history to at most 10 turns to stay aligned with downstream provider driver windows
+        if len(pruned_history) > 10:
+            pruned_history = pruned_history[-10:]
+
+        return pruned_history + [driving_user_turn]
 
     def get_diagnostics(self) -> Dict[str, Any]:
         """

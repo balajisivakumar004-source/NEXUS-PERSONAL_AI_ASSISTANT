@@ -2,7 +2,7 @@ import os
 import json
 import time
 from typing import Dict, Any, Optional, List, Callable
-from core.providers.base import BaseLLMProvider
+from core.providers.base import BaseLLMProvider, assert_network_egress_allowed
 
 
 class OllamaProvider(BaseLLMProvider):
@@ -68,6 +68,7 @@ class OllamaProvider(BaseLLMProvider):
             self.model = os.environ.get("OLLAMA_MODEL", "llama3.2:latest").strip()
 
     def is_available(self) -> bool:
+        assert_network_egress_allowed("OllamaProvider")
         try:
             session = self._get_session()
             res = session.get(f"{self.base_url}/", timeout=1.5)
@@ -130,6 +131,7 @@ class OllamaProvider(BaseLLMProvider):
             }
         }
 
+        assert_network_egress_allowed("OllamaProvider")
         url = f"{self.base_url}/api/chat"
         start_time = time.time()
 
@@ -159,6 +161,7 @@ class OllamaProvider(BaseLLMProvider):
             return f"Ollama engine error: {self.last_error}"
 
     def health_check(self) -> Dict[str, Any]:
+        assert_network_egress_allowed("OllamaProvider")
         start = time.time()
         try:
             session = self._get_session()

@@ -56,28 +56,43 @@ class VaultService:
     }
 
     def __init__(self, data_dir: Optional[str] = None):
+        from core.config.test_isolation import is_test_mode, resolve_path_for_mode, resolve_test_contained_path
         if data_dir:
-            self.base_dir = os.path.abspath(data_dir)
-        elif os.environ.get("NEXUS_VAULT_DIR"):
-            self.base_dir = os.path.abspath(os.environ["NEXUS_VAULT_DIR"])
-        elif os.environ.get("NEXUS_TEST_MODE") == "1":
-            raise RuntimeError(
-                "NEXUS_TEST_MODE is active but NEXUS_VAULT_DIR is not configured. "
-                "Failing closed to protect Document Vault storage."
-            )
+            if is_test_mode():
+                self.base_dir = str(resolve_test_contained_path("vault_root", explicit_path=data_dir, is_dir=True))
+            else:
+                self.base_dir = os.path.abspath(data_dir)
         else:
-            self.base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'data'))
+            default_data_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'data'))
+            self.base_dir = str(
+                resolve_path_for_mode(
+                    default_data_dir,
+                    "vault_root",
+                    "NEXUS_VAULT_DIR",
+                    is_dir=True,
+                )
+            )
         
-        self.vault_dir = os.path.join(self.base_dir, 'vault')
-        self.db_path = os.path.join(self.base_dir, 'vault.db')
+        self.vault_dir = self._validate_child_path(os.path.join(self.base_dir, 'vault'), "vault_dir", is_dir=True)
+        self.db_path = self._validate_child_path(os.path.join(self.base_dir, 'vault.db'), "vault_db", is_dir=False)
         self._lock = threading.Lock()
 
         # Ensure directories exist
         os.makedirs(self.vault_dir, exist_ok=True)
         self._init_db()
 
+    def _validate_child_path(self, path_str: str, label: str, *, is_dir: bool = False) -> str:
+        """Revalidate Vault child paths against symlinks, junctions, reparse points, and test-root escape."""
+        from pathlib import Path
+        from core.config.test_isolation import is_test_mode, resolve_test_contained_path
+
+        if is_test_mode():
+            return str(resolve_test_contained_path(label, explicit_path=path_str, is_dir=is_dir))
+        return os.path.abspath(path_str)
+
     def _get_db(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path, check_same_thread=False)
+        validated_db = self._validate_child_path(self.db_path, "vault_db", is_dir=False)
+        conn = sqlite3.connect(validated_db, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         return conn
 
@@ -136,11 +151,14 @@ class VaultService:
             return f"{size_bytes / (1024 * 1024):.2f} MB"
 
     def _validate_safe_path(self, storage_filename: str) -> str:
-        """Ensures the absolute path strictly resides within self.vault_dir."""
-        target_path = os.path.abspath(os.path.join(self.vault_dir, storage_filename))
-        if not target_path.startswith(self.vault_dir):
+        """Ensures the absolute path strictly resides within self.vault_dir and is reparse-safe."""
+        from pathlib import Path
+        validated_vault_dir = Path(self._validate_child_path(self.vault_dir, "vault_dir", is_dir=True)).resolve(strict=False)
+        candidate = (validated_vault_dir / storage_filename)
+        validated_target = Path(self._validate_child_path(str(candidate), "vault_file", is_dir=False)).resolve(strict=False)
+        if not validated_target.is_relative_to(validated_vault_dir) or validated_target == validated_vault_dir:
             raise PermissionError("Path traversal attempt detected.")
-        return target_path
+        return str(validated_target)
 
     def save_file(
         self,

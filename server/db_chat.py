@@ -1,4 +1,9 @@
-from database import get_db_connection
+try:
+    from server.database import get_db_connection
+except ModuleNotFoundError as exc:
+    if exc.name not in ("server", "server.database"):
+        raise
+    from database import get_db_connection
 
 
 def create_user(name, email, password_hash):

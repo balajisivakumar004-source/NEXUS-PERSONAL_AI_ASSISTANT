@@ -111,17 +111,18 @@ class CalendarService:
     """
 
     def __init__(self, filepath: Optional[str] = None):
+        from core.config.test_isolation import resolve_path_for_mode
         if filepath:
             self.filepath = filepath
-        elif os.environ.get("NEXUS_CALENDAR_FILE"):
-            self.filepath = os.environ["NEXUS_CALENDAR_FILE"]
-        elif os.environ.get("NEXUS_TEST_MODE") == "1":
-            raise RuntimeError(
-                "NEXUS_TEST_MODE is active but NEXUS_CALENDAR_FILE is not configured. "
-                "Failing closed to protect calendar storage."
-            )
         else:
-            self.filepath = EVENTS_FILE
+            self.filepath = str(
+                resolve_path_for_mode(
+                    EVENTS_FILE,
+                    "calendar.json",
+                    "NEXUS_CALENDAR_FILE",
+                    auxiliary_suffixes=(".tmp",),
+                )
+            )
 
         self._lock = threading.Lock()
         self._pending_notifications: List[Dict[str, Any]] = []

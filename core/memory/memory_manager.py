@@ -2,13 +2,94 @@ import datetime
 import json
 import os
 import re
+import stat
 import threading
+import time
 import uuid
+from contextlib import contextmanager
 from typing import List, Dict, Any, Optional
 
 from core.logger.logger import logger, Logger
 from .semantic_retriever import SemanticMemoryRetriever
 from .contradiction_detector import ContradictionDetector
+
+
+class _CrossProcessMemoryLock:
+    """Re-entrant cross-thread and cross-process file lock for MemoryManager."""
+
+    def __init__(self, lock_path_fn, timeout_sec: float = 5.0):
+        self._lock_path_fn = lock_path_fn
+        self._timeout_sec = timeout_sec
+        self._thread_lock = threading.RLock()
+        self._local = threading.local()
+
+    def __enter__(self):
+        self._thread_lock.acquire()
+        depth = getattr(self._local, "depth", 0)
+        if depth == 0:
+            lock_path = self._lock_path_fn()
+            os.makedirs(os.path.dirname(os.path.abspath(lock_path)), exist_ok=True)
+            fd = os.open(lock_path, os.O_RDWR | os.O_CREAT)
+            try:
+                deadline = time.monotonic() + self._timeout_sec
+                if os.name == "nt":
+                    import msvcrt
+                    while True:
+                        try:
+                            os.lseek(fd, 0, os.SEEK_SET)
+                            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                            break
+                        except (BlockingIOError, OSError):
+                            if time.monotonic() >= deadline:
+                                raise TimeoutError(f"Timed out acquiring memory lock: {lock_path}")
+                            time.sleep(0.005)
+                else:
+                    import fcntl
+                    while True:
+                        try:
+                            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                            break
+                        except (BlockingIOError, OSError):
+                            if time.monotonic() >= deadline:
+                                raise TimeoutError(f"Timed out acquiring memory lock: {lock_path}")
+                            time.sleep(0.005)
+            except Exception:
+                os.close(fd)
+                self._thread_lock.release()
+                raise
+            self._local.fd = fd
+        self._local.depth = depth + 1
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        try:
+            depth = getattr(self._local, "depth", 1) - 1
+            self._local.depth = depth
+            if depth == 0:
+                fd = getattr(self._local, "fd", None)
+                if fd is not None:
+                    try:
+                        if os.name == "nt":
+                            import msvcrt
+                            os.lseek(fd, 0, os.SEEK_SET)
+                            try:
+                                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                            except Exception:
+                                pass
+                        else:
+                            import fcntl
+                            try:
+                                fcntl.flock(fd, fcntl.LOCK_UN)
+                            except Exception:
+                                pass
+                    finally:
+                        try:
+                            os.close(fd)
+                        except Exception:
+                            pass
+                        self._local.fd = None
+        finally:
+            self._thread_lock.release()
 
 
 class MemoryManager:
@@ -37,26 +118,28 @@ class MemoryManager:
 
     def __init__(self, max_turns: int = 10, storage_path: Optional[str] = None):
         self.max_turns = max_turns
-        mem_file_env = os.environ.get("NEXUS_MEMORY_FILE")
+        from core.config.test_isolation import resolve_path_for_mode
         if storage_path:
             self.storage_path = os.path.abspath(storage_path)
-        elif mem_file_env:
-            self.storage_path = os.path.abspath(mem_file_env)
-        elif os.environ.get("NEXUS_TEST_MODE") == "1":
-            raise RuntimeError(
-                "NEXUS_TEST_MODE is active but NEXUS_MEMORY_FILE is not configured. "
-                "Failing closed to protect owner long-term memory."
-            )
         else:
-            self.storage_path = os.path.abspath(self.DEFAULT_STORAGE_PATH)
+            self.storage_path = str(
+                resolve_path_for_mode(
+                    self.DEFAULT_STORAGE_PATH,
+                    "nexus_memory.json",
+                    "NEXUS_MEMORY_FILE",
+                    auxiliary_suffixes=(".lock", ".tmp"),
+                )
+            )
         self._lock = threading.RLock()
-        
+        self._file_lock = _CrossProcessMemoryLock(lambda: f"{self.storage_path}.lock")
+        self._storage_corrupt = False
+
         # Turn-based message history per session: {session_id: [messages]}
         self._histories: Dict[str, List[Dict[str, Any]]] = {}
-        
+
         # Logical structured memories per session: {session_id: {memory_id: MemoryDict}}
         self._memories: Dict[str, Dict[str, Dict[str, Any]]] = {}
-        
+
         self.storage_provider = None
         self._load_storage()
 
@@ -76,26 +159,45 @@ class MemoryManager:
     # -------------------------------------------------------------------------
     # Persistence & Resilience
     # -------------------------------------------------------------------------
-    def _load_storage(self):
+    @contextmanager
+    def _transaction(self, reload_state: bool = True):
+        with self._lock:
+            with self._file_lock:
+                if reload_state:
+                    self._load_storage(raise_on_corrupt=True)
+                yield
+
+    def _load_storage(self, raise_on_corrupt: bool = False):
         with self._lock:
             if not os.path.exists(self.storage_path):
+                self._storage_corrupt = False
                 return
             try:
                 with open(self.storage_path, 'r', encoding='utf-8') as f:
                     data = json.load(f)
-                    if isinstance(data, dict):
-                        self._memories = data.get("memories", {})
-                        self._histories = data.get("histories", {})
+                if not isinstance(data, dict):
+                    raise ValueError("Memory storage root must be a JSON object")
+                memories = data.get("memories", {})
+                histories = data.get("histories", {})
+                if not isinstance(memories, dict) or not isinstance(histories, dict):
+                    raise ValueError("Memory storage 'memories' and 'histories' must be JSON objects")
+                self._memories = memories
+                self._histories = histories
+                self._storage_corrupt = False
             except Exception as e:
+                self._storage_corrupt = True
                 logger.error('MEMORY', f'Failed to load persistent memories from {self.storage_path}: {str(e)}')
-                # Graceful degradation: keep memory manager operational in-memory
-                if not self._memories:
-                    self._memories = {}
-                if not self._histories:
-                    self._histories = {}
+                if raise_on_corrupt:
+                    raise RuntimeError(
+                        f"Memory storage '{self.storage_path}' is corrupt; refusing to overwrite until recovered."
+                    ) from e
 
     def _save_storage(self) -> bool:
         with self._lock:
+            if self._storage_corrupt:
+                raise RuntimeError(
+                    f"Memory storage '{self.storage_path}' is marked corrupt; failing closed to preserve existing data."
+                )
             if os.environ.get("NEXUS_TEST_MODE") == "1":
                 target_canon = os.path.normcase(os.path.realpath(self.storage_path))
                 default_canon = os.path.normcase(os.path.realpath(self.DEFAULT_STORAGE_PATH))
@@ -103,22 +205,60 @@ class MemoryManager:
                     raise RuntimeError(
                         "FAIL-CLOSED: Attempted write to production memory datastore while NEXUS_TEST_MODE is active!"
                     )
+            temp_path = None
             try:
-                os.makedirs(os.path.dirname(self.storage_path), exist_ok=True)
+                parent_dir = os.path.dirname(os.path.abspath(self.storage_path))
+                os.makedirs(parent_dir, exist_ok=True)
+                existing_mode = None
+                if os.path.exists(self.storage_path):
+                    try:
+                        existing_mode = stat.S_IMODE(os.stat(self.storage_path).st_mode)
+                    except OSError:
+                        existing_mode = None
                 data = {
                     "version": "1.0",
                     "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
                     "memories": self._memories,
                     "histories": self._histories
                 }
-                temp_path = f"{self.storage_path}.tmp"
-                with open(temp_path, 'w', encoding='utf-8') as f:
-                    json.dump(data, f, indent=2, ensure_ascii=False)
+                payload = json.dumps(data, indent=2, ensure_ascii=False)
+                temp_path = f"{self.storage_path}.tmp.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex}"
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                create_mode = existing_mode if existing_mode is not None else 0o600
+                fd = os.open(temp_path, flags, create_mode)
+                try:
+                    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                        f.write(payload)
+                        f.flush()
+                        os.fsync(f.fileno())
+                except Exception:
+                    raise
+                if existing_mode is not None:
+                    try:
+                        os.chmod(temp_path, existing_mode)
+                    except OSError:
+                        pass
                 os.replace(temp_path, self.storage_path)
+                temp_path = None
+                if os.name != "nt":
+                    try:
+                        dir_fd = os.open(parent_dir, os.O_RDONLY)
+                        try:
+                            os.fsync(dir_fd)
+                        finally:
+                            os.close(dir_fd)
+                    except OSError:
+                        pass
                 return True
             except Exception as e:
                 logger.error('MEMORY', f'Failed to persist memories to {self.storage_path}: {str(e)}')
                 return False
+            finally:
+                if temp_path and os.path.exists(temp_path):
+                    try:
+                        os.remove(temp_path)
+                    except Exception:
+                        pass
 
     # -------------------------------------------------------------------------
     # Logical Memory Operations (Preferences, Facts, Scoped Knowledge)
@@ -142,7 +282,7 @@ class MemoryManager:
         - Key updates (updates existing active record, old value overwritten)
         - Thread safety & atomic persistence
         """
-        with self._lock:
+        with self._transaction():
             raw_key = (key or "").strip()
             raw_content = (content if content is not None else raw_key).strip()
 
@@ -206,7 +346,7 @@ class MemoryManager:
 
     def get_memory(self, session_id: str = "default_session", key_or_id: str = "") -> Optional[Dict[str, Any]]:
         """Retrieves a single memory by key or memory_id for a session."""
-        with self._lock:
+        with self._transaction():
             session_dict = self._memories.get(session_id, {})
             if key_or_id in session_dict:
                 return dict(session_dict[key_or_id])
@@ -231,15 +371,12 @@ class MemoryManager:
         and recency ranking with near-duplicate and irrelevant memory filtering.
         Guarantees 0 cross-session leakage.
         """
-        with self._lock:
+        with self._transaction():
             session_dict = self._memories.get(session_id, {})
             all_mems = list(session_dict.values())
 
             if category:
                 all_mems = [m for m in all_mems if m.get("category") == category]
-
-            if not query or not query.strip():
-                return [dict(m) for m in all_mems[:limit]]
 
             ranked = SemanticMemoryRetriever.rank_and_filter(
                 memories=all_mems,
@@ -252,7 +389,7 @@ class MemoryManager:
 
     def delete_memory(self, session_id: str = "default_session", key_or_id: str = "") -> bool:
         """Deletes a memory by key or memory_id. Returns True if deleted."""
-        with self._lock:
+        with self._transaction():
             session_dict = self._memories.get(session_id, {})
             target_id = None
             if key_or_id in session_dict:
@@ -272,7 +409,7 @@ class MemoryManager:
 
     def clear_session_memories(self, session_id: str) -> bool:
         """Clears all logical memories for a session."""
-        with self._lock:
+        with self._transaction():
             if session_id in self._memories:
                 self._memories[session_id] = {}
                 self._save_storage()
@@ -336,8 +473,8 @@ class MemoryManager:
 
             line_tokens = ContextBudgetManager.estimate_tokens(line)
             if accumulated_tokens + line_tokens > max_tokens:
-                # Budget limit reached; stop adding further memories
-                break
+                # Skip oversized entry and continue checking smaller eligible memories
+                continue
 
             lines.append(line)
             accumulated_tokens += line_tokens
@@ -361,7 +498,7 @@ class MemoryManager:
 
         clean_content = Logger.sanitize(str(content).strip())
 
-        with self._lock:
+        with self._transaction():
             if session_id not in self._histories:
                 self._histories[session_id] = []
 
@@ -391,11 +528,11 @@ class MemoryManager:
                     logger.error('MEMORY', 'Failed to persist message via storage provider', err)
 
     def get_history(self, session_id: str = "default_session") -> List[Dict[str, Any]]:
-        with self._lock:
+        with self._transaction():
             return list(self._histories.get(session_id, []))
 
     def clear(self, session_id: str = "default_session"):
-        with self._lock:
+        with self._transaction():
             self._histories[session_id] = []
             self._save_storage()
             logger.info('MEMORY', f'Context memory cleared for session {session_id}.')

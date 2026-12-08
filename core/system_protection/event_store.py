@@ -37,17 +37,28 @@ class ShieldEventStore:
         max_retention_days: int = DEFAULT_MAX_RETENTION_DAYS,
         max_retention_events: int = DEFAULT_MAX_RETENTION_EVENTS,
     ):
-        shield_dir = os.environ.get("NEXUS_SHIELD_DIR") or os.environ.get("NEXUS_SHIELD_EVENTS_DB")
+        from core.config.test_isolation import is_test_mode, resolve_test_contained_path
         if db_path is None or db_path == DEFAULT_DB_PATH:
-            if shield_dir:
-                self.db_path = Path(shield_dir) if str(shield_dir).endswith(".db") else Path(shield_dir) / "shield_events.db"
-            elif os.environ.get("NEXUS_TEST_MODE") == "1":
-                raise RuntimeError(
-                    "NEXUS_TEST_MODE is active but NEXUS_SHIELD_DIR is not configured. "
-                    "Failing closed to protect NEXUS Shield event store."
-                )
+            if is_test_mode():
+                if os.environ.get("NEXUS_SHIELD_DIR", "").strip():
+                    shield_root = resolve_test_contained_path("shield", "NEXUS_SHIELD_DIR", is_dir=True)
+                    self.db_path = shield_root / "shield_events.db"
+                elif os.environ.get("NEXUS_SHIELD_EVENTS_DB", "").strip():
+                    raw_val = os.environ["NEXUS_SHIELD_EVENTS_DB"].strip()
+                    resolved = resolve_test_contained_path(
+                        os.path.join("shield", "shield_events.db"),
+                        "NEXUS_SHIELD_EVENTS_DB",
+                        is_dir=not raw_val.endswith(".db"),
+                    )
+                    self.db_path = resolved if str(resolved).endswith(".db") else resolved / "shield_events.db"
+                else:
+                    self.db_path = resolve_test_contained_path(os.path.join("shield", "shield_events.db"))
             else:
-                self.db_path = Path(DEFAULT_DB_PATH)
+                shield_dir = os.environ.get("NEXUS_SHIELD_DIR") or os.environ.get("NEXUS_SHIELD_EVENTS_DB")
+                if shield_dir:
+                    self.db_path = Path(shield_dir) if str(shield_dir).endswith(".db") else Path(shield_dir) / "shield_events.db"
+                else:
+                    self.db_path = Path(DEFAULT_DB_PATH)
         else:
             self.db_path = Path(db_path)
 

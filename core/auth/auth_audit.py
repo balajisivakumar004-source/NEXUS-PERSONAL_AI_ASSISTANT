@@ -26,16 +26,15 @@ class AuthAuditLogger:
         """Reconfigures the log path in-place."""
         with self._lock:
             if log_path is None:
-                auth_dir_env = os.environ.get("NEXUS_AUTH_DIR")
-                if auth_dir_env:
-                    self.log_path = Path(auth_dir_env) / "auth_audit.log"
-                elif os.environ.get("NEXUS_TEST_MODE") == "1":
-                    raise RuntimeError(
-                        "NEXUS_TEST_MODE is active but NEXUS_AUTH_DIR is not configured. "
-                        "Failing closed to protect owner audit ledger."
-                    )
-                else:
-                    self.log_path = Path(__file__).resolve().parent.parent.parent / "data" / "auth" / "auth_audit.log"
+                from core.config.test_isolation import resolve_path_for_mode
+                default_auth_dir = Path(__file__).resolve().parent.parent.parent / "data" / "auth"
+                auth_dir = resolve_path_for_mode(
+                    default_auth_dir,
+                    "auth",
+                    "NEXUS_AUTH_DIR",
+                    is_dir=True,
+                )
+                self.log_path = auth_dir / "auth_audit.log"
             else:
                 self.log_path = Path(log_path)
             self.log_path.parent.mkdir(parents=True, exist_ok=True)

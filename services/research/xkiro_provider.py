@@ -23,19 +23,20 @@ import json
 import time
 import logging
 import threading
-from typing import Dict, Any, Optional, List, Union
+from typing import Dict, Any, Optional, List, Union, Tuple
 from urllib.parse import urlparse
 
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util import Retry
 
-# Attempt to load dotenv if available
-try:
-    from dotenv import load_dotenv
-    load_dotenv()
-except ImportError:
-    pass
+# Attempt to load dotenv if available (skipped in test mode)
+if os.environ.get("NEXUS_TEST_MODE") != "1":
+    try:
+        from dotenv import load_dotenv
+        load_dotenv()
+    except ImportError:
+        pass
 
 logger = logging.getLogger("nexus.research.xkiro")
 
@@ -243,13 +244,35 @@ class XKiroProvider:
         method: str,
         endpoint: str,
         payload: Optional[Dict[str, Any]] = None,
-        timeout: Optional[int] = None,
-        timeout_key: str = "default"
+        timeout: Optional[Union[float, int, Tuple[float, float]]] = None,
+        timeout_key: str = "default",
+        deadline: Optional[float] = None,
+        request_id: Optional[str] = None,
+        mutate_state: bool = True
     ) -> Dict[str, Any]:
         """Executes an HTTP request against the xKiro API with timing and error translation."""
+        if request_id:
+            from core.concurrency import cancellation_registry, RequestCanceledException
+            if cancellation_registry.is_canceled(request_id):
+                raise RequestCanceledException(f"Request {request_id} canceled before xKiro dispatch.")
+
         url = f"{self.base_url}/{endpoint.lstrip('/')}"
         headers = self._build_headers()
-        req_timeout = timeout or self.timeouts.get(timeout_key, self.timeouts["default"])
+        raw_timeout = timeout if timeout is not None else self.timeouts.get(timeout_key, self.timeouts["default"])
+        if isinstance(raw_timeout, tuple):
+            req_timeout: Union[float, Tuple[float, float]] = (float(raw_timeout[0]), float(raw_timeout[1]))
+        else:
+            req_timeout = float(raw_timeout)
+
+        if deadline is not None:
+            rem = deadline - time.monotonic()
+            if rem <= 0.0:
+                raise XKiroTimeoutError(f"xKiro monotonic deadline expired before dispatch (rem={rem:.3f}s <= 0.0s).")
+            if isinstance(req_timeout, tuple):
+                req_timeout = (min(req_timeout[0], rem), min(req_timeout[1], rem))
+            else:
+                req_timeout = min(req_timeout, rem)
+
         session = self._get_session()
 
         start_time = time.time()
@@ -259,7 +282,9 @@ class XKiroProvider:
             else:
                 response = session.post(url, headers=headers, json=payload, timeout=req_timeout)
 
-            self.last_latency_ms = round((time.time() - start_time) * 1000, 2)
+            latency_ms = round((time.time() - start_time) * 1000, 2)
+            if mutate_state:
+                self.last_latency_ms = latency_ms
 
             if not response.ok:
                 self._handle_response_error(response)
@@ -272,20 +297,24 @@ class XKiroProvider:
                     status_code=response.status_code
                 )
 
-            self.last_success_time = time.time()
-            self.last_error = None
+            if mutate_state:
+                self.last_success_time = time.time()
+                self.last_error = None
             return data
 
         except requests.exceptions.Timeout as te:
-            self.last_error = f"Timeout after {req_timeout}s"
+            if mutate_state:
+                self.last_error = f"Timeout after {req_timeout}s"
             raise XKiroTimeoutError(f"xKiro request to {endpoint} timed out after {req_timeout} seconds.") from te
         except requests.exceptions.ConnectionError as ce:
-            self.last_error = f"Connection error: {str(ce)[:120]}"
+            if mutate_state:
+                self.last_error = f"Connection error: {str(ce)[:120]}"
             raise XKiroNetworkError(f"Failed to connect to xKiro API: {str(ce)}") from ce
         except (XKiroError, ValueError):
             raise
         except Exception as ex:
-            self.last_error = str(ex)
+            if mutate_state:
+                self.last_error = str(ex)
             raise XKiroAPIError(f"Unexpected error communicating with xKiro ({endpoint}): {str(ex)}") from ex
 
     # =================================================================
@@ -316,7 +345,10 @@ class XKiroProvider:
         query: str,
         max_results: int = 5,
         model: str = DEFAULT_SEARCH_MODEL,
-        timeout: Optional[int] = None
+        timeout: Optional[Union[float, int, Tuple[float, float]]] = None,
+        deadline: Optional[float] = None,
+        request_id: Optional[str] = None,
+        mutate_state: bool = True
     ) -> Dict[str, Any]:
         """
         Performs real-time web search via xKiro Web Search API.
@@ -374,7 +406,10 @@ class XKiroProvider:
             endpoint="/search",
             payload=payload,
             timeout=timeout,
-            timeout_key="search"
+            timeout_key="search",
+            deadline=deadline,
+            request_id=request_id,
+            mutate_state=mutate_state
         )
 
         raw_results = data.get("results", [])
@@ -419,7 +454,10 @@ class XKiroProvider:
         urls: Union[str, List[str]],
         max_content_tokens: int = 5000,
         model: str = DEFAULT_FETCH_MODEL,
-        timeout: Optional[int] = None
+        timeout: Optional[Union[float, int, Tuple[float, float]]] = None,
+        deadline: Optional[float] = None,
+        request_id: Optional[str] = None,
+        mutate_state: bool = True
     ) -> Dict[str, Any]:
         """
         Fetches and extracts full page contents from a list of URLs via xKiro Web Fetch API.
@@ -499,7 +537,10 @@ class XKiroProvider:
             endpoint="/fetch",
             payload=payload,
             timeout=timeout,
-            timeout_key="fetch"
+            timeout_key="fetch",
+            deadline=deadline,
+            request_id=request_id,
+            mutate_state=mutate_state
         )
 
         raw_results = data.get("results", [])

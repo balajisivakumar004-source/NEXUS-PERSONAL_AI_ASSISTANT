@@ -21,6 +21,7 @@ import hashlib
 import logging
 import os
 import re
+import secrets
 import subprocess
 import time
 from datetime import datetime, timezone, timedelta
@@ -261,20 +262,19 @@ class WindowsSecurityActionProvider(SecurityActionProvider):
     def request_remediation(self, threat_id: str, detection_info: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """
         Requests Defender remediation for confirmed detection via supported interface.
-        If a safe mapping is not confidently available, fails closed.
+        Fails closed when a per-threat-scoped provider operation cannot be mapped safely.
         """
         clean_id = re.sub(r"[^a-zA-Z0-9_\-\.]", "", str(threat_id or ""))
-        if not clean_id or clean_id == "all":
-            return {
-                "success": False,
-                "provider": "windows_defender",
-                "status": "REMEDIATION_UNAVAILABLE",
-                "error": "Windows Defender detected this item, but NEXUS could not safely map a provider-supported remediation operation. Open Windows Security to review the detection.",
-                "exit_code": 404
-            }
-
-        # Hand off remediation to Defender PowerShell provider using fixed parameter array
-        return self._run_powershell_fixed(["Start-MpThreatRemediation"])
+        return {
+            "success": False,
+            "provider": "windows_defender",
+            "status": "REMEDIATION_UNAVAILABLE",
+            "error": (
+                f"Windows Defender detected item '{clean_id or 'unknown'}', but NEXUS could not safely map "
+                "a per-threat-scoped remediation operation. Open Windows Security to review the detection."
+            ),
+            "exit_code": 404,
+        }
 
     def verify_detection_resolved(self, threat_id: str) -> Tuple[bool, str]:
         """Re-queries Defender after remediation to verify detection state was resolved."""
@@ -441,7 +441,7 @@ class ActionExecutor:
         Validate -> TOCTOU Check -> Execute (Simulate if dry_run) -> Verify -> Audit -> Feedback Event.
         """
         t_start = time.time()
-        audit_id = f"audit_{hashlib.md5(f'{action_req.id}_{t_start}'.encode()).hexdigest()[:12]}"
+        audit_id = f"audit_{action_req.id[:8]}_{secrets.token_hex(4)}"
         target_fp = action_req.target_id or action_req.target_path or "system"
 
         # 1. Check Allowlist

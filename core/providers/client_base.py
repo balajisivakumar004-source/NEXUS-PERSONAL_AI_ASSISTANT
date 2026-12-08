@@ -112,10 +112,28 @@ class BaseHTTPClient:
     DEFAULT_BACKOFF_FACTOR: float = 0.5
     DEFAULT_STATUS_FORCELIST: Tuple[int, ...] = (502, 503, 504)
 
+    @staticmethod
+    def _normalize_timeout(timeout: Optional[Union[float, int, Tuple[float, float]]], fallback: Union[float, Tuple[float, float]]) -> Union[float, Tuple[float, float]]:
+        val = timeout if timeout is not None else fallback
+        if isinstance(val, tuple):
+            return (float(val[0]), float(val[1]))
+        return float(val)
+
+    @staticmethod
+    def _clamp_timeout_to_deadline(req_timeout: Union[float, Tuple[float, float]], deadline: Optional[float]) -> Union[float, Tuple[float, float]]:
+        if deadline is None:
+            return req_timeout
+        rem = deadline - time.monotonic()
+        if rem <= 0.0:
+            raise ProviderTimeoutError(f"Monotonic deadline expired before HTTP dispatch (rem={rem:.3f}s <= 0.0s)")
+        if isinstance(req_timeout, tuple):
+            return (min(float(req_timeout[0]), rem), min(float(req_timeout[1]), rem))
+        return min(float(req_timeout), rem)
+
     def __init__(
         self,
         base_url: str = "",
-        timeout: Optional[float] = None,
+        timeout: Optional[Union[float, int, Tuple[float, float]]] = None,
         pool_connections: Optional[int] = None,
         pool_maxsize: Optional[int] = None,
         max_retries: Optional[int] = None,
@@ -123,7 +141,7 @@ class BaseHTTPClient:
         provider_name: str = "provider"
     ):
         self.base_url = (base_url or "").rstrip("/")
-        self.timeout = float(timeout or self.DEFAULT_TIMEOUT)
+        self.timeout = self._normalize_timeout(timeout, self.DEFAULT_TIMEOUT)
         self.pool_connections = pool_connections or self.DEFAULT_POOL_CONNECTIONS
         self.pool_maxsize = pool_maxsize or self.DEFAULT_POOL_MAXSIZE
         self.max_retries = max_retries if max_retries is not None else self.DEFAULT_MAX_RETRIES
@@ -204,13 +222,16 @@ class BaseHTTPClient:
         self,
         response: requests.Response,
         provider_name: Optional[str] = None,
-        error_classes: Optional[Dict[str, Type[BaseProviderError]]] = None
+        error_classes: Optional[Dict[str, Type[BaseProviderError]]] = None,
+        mutate_state: bool = True
     ) -> None:
         """Parses response error and raises typed provider exception."""
         p_name = (provider_name or self.provider_name).capitalize()
         error_msg, parsed_data = self.parse_error_payload(response)
         status = response.status_code
-        self.last_error = f"HTTP {status}: {error_msg}"
+        if mutate_state:
+            with self._lock:
+                self.last_error = f"HTTP {status}: {error_msg}"
 
         ec = error_classes or {}
         auth_err = ec.get("auth", ProviderAuthError)
@@ -255,27 +276,25 @@ class BaseHTTPClient:
         endpoint_or_url: str,
         headers: Dict[str, str],
         payload: Optional[Dict[str, Any]] = None,
-        timeout: Optional[float] = None,
+        timeout: Optional[Union[float, int, Tuple[float, float]]] = None,
         provider_name: Optional[str] = None,
         error_classes: Optional[Dict[str, Type[BaseProviderError]]] = None,
-        raw_text: bool = False
+        raw_text: bool = False,
+        deadline: Optional[float] = None,
+        request_id: Optional[str] = None,
+        mutate_state: bool = True
     ) -> Union[Dict[str, Any], str]:
         """
-        Executes HTTP request with network egress assertion, latency measurement,
-        and typed exception mapping.
+        Executes HTTP request with network egress assertion, cooperative cancellation/deadline
+        admission, latency measurement, and typed exception mapping.
         """
         p_name = provider_name or self.provider_name
         assert_network_egress_allowed(p_name)
 
-        if endpoint_or_url.startswith("http://") or endpoint_or_url.startswith("https://"):
-            full_url = endpoint_or_url
-        else:
-            full_url = f"{self.base_url}/{endpoint_or_url.lstrip('/')}"
-
-        req_timeout = float(timeout or self.timeout)
-        session = self._get_session()
-        self.total_requests += 1
-        start_time = time.time()
+        if request_id:
+            from core.concurrency import cancellation_registry, RequestCanceledException
+            if cancellation_registry.is_canceled(request_id):
+                raise RequestCanceledException(f"Request {request_id} canceled before {p_name} dispatch.")
 
         ec = error_classes or {}
         timeout_err = ec.get("timeout", ProviderTimeoutError)
@@ -284,58 +303,99 @@ class BaseHTTPClient:
         api_err = ec.get("api", ProviderAPIError)
 
         try:
+            req_timeout = self._clamp_timeout_to_deadline(
+                self._normalize_timeout(timeout, self.timeout),
+                deadline
+            )
+        except ProviderTimeoutError as te:
+            raise timeout_err(str(te)) from te
+
+        if endpoint_or_url.startswith("http://") or endpoint_or_url.startswith("https://"):
+            full_url = endpoint_or_url
+        else:
+            full_url = f"{self.base_url}/{endpoint_or_url.lstrip('/')}"
+
+        session = self._get_session()
+        if mutate_state:
+            with self._lock:
+                self.total_requests += 1
+        start_time = time.time()
+
+        try:
             if method.upper() == "GET":
                 response = session.get(full_url, headers=headers, timeout=req_timeout)
             else:
                 response = session.post(full_url, headers=headers, json=payload, timeout=req_timeout)
 
-            self.last_latency_ms = round((time.time() - start_time) * 1000, 2)
+            latency_ms = round((time.time() - start_time) * 1000, 2)
+            if mutate_state:
+                with self._lock:
+                    self.last_latency_ms = latency_ms
 
             if not response.ok:
-                self.total_failures += 1
-                self.handle_response_error(response, provider_name=p_name, error_classes=error_classes)
+                if mutate_state:
+                    with self._lock:
+                        self.total_failures += 1
+                self.handle_response_error(
+                    response,
+                    provider_name=p_name,
+                    error_classes=error_classes,
+                    mutate_state=mutate_state
+                )
 
             if raw_text:
                 result_text = response.text or ""
-                self.total_successes += 1
-                self.last_success_time = time.time()
-                self.last_error = None
+                if mutate_state:
+                    with self._lock:
+                        self.total_successes += 1
+                        self.last_success_time = time.time()
+                        self.last_error = None
                 return result_text
 
             try:
                 data = response.json()
             except Exception as json_err:
-                self.total_failures += 1
-                self.last_error = f"Invalid JSON received: {str(json_err)}"
+                if mutate_state:
+                    with self._lock:
+                        self.total_failures += 1
+                        self.last_error = f"Invalid JSON received: {str(json_err)}"
                 raise response_err(
                     f"Invalid JSON received from {p_name} ({endpoint_or_url}): {str(json_err)}",
                     status_code=response.status_code
                 )
 
             if not isinstance(data, dict):
-                self.total_failures += 1
-                self.last_error = f"Malformed response schema: expected object, got {type(data).__name__}"
+                if mutate_state:
+                    with self._lock:
+                        self.total_failures += 1
+                        self.last_error = f"Malformed response schema: expected object, got {type(data).__name__}"
                 raise response_err(
                     f"Malformed response schema from {p_name} ({endpoint_or_url}): expected object, got {type(data).__name__}",
                     status_code=response.status_code
                 )
 
-            self.total_successes += 1
-            self.last_success_time = time.time()
-            self.last_error = None
+            if mutate_state:
+                with self._lock:
+                    self.total_successes += 1
+                    self.last_success_time = time.time()
+                    self.last_error = None
             return data
 
         except requests.exceptions.Timeout as te:
-            self.total_failures += 1
-            self.last_latency_ms = round((time.time() - start_time) * 1000, 2)
-            self.last_error = f"Timeout after {req_timeout}s"
+            if mutate_state:
+                with self._lock:
+                    self.total_failures += 1
+                    self.last_latency_ms = round((time.time() - start_time) * 1000, 2)
+                    self.last_error = f"Timeout after {req_timeout}s"
             raise timeout_err(
                 f"{p_name.capitalize()} request to {endpoint_or_url} timed out after {req_timeout} seconds."
             ) from te
         except requests.exceptions.ConnectionError as ce:
-            self.total_failures += 1
-            self.last_latency_ms = round((time.time() - start_time) * 1000, 2)
-            self.last_error = f"Connection error: {str(ce)[:120]}"
+            if mutate_state:
+                with self._lock:
+                    self.total_failures += 1
+                    self.last_latency_ms = round((time.time() - start_time) * 1000, 2)
+                    self.last_error = f"Connection error: {str(ce)[:120]}"
             raise network_err(
                 f"Failed to connect to {p_name.capitalize()} API: {str(ce)}"
             ) from ce
@@ -344,9 +404,11 @@ class BaseHTTPClient:
         except ValueError:
             raise
         except Exception as ex:
-            self.total_failures += 1
-            self.last_latency_ms = round((time.time() - start_time) * 1000, 2)
-            self.last_error = str(ex)
+            if mutate_state:
+                with self._lock:
+                    self.total_failures += 1
+                    self.last_latency_ms = round((time.time() - start_time) * 1000, 2)
+                    self.last_error = str(ex)
             raise api_err(
                 f"Unexpected error communicating with {p_name.capitalize()} ({endpoint_or_url}): {str(ex)}"
             ) from ex

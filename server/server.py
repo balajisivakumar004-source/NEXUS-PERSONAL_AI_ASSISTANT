@@ -60,6 +60,17 @@ import uuid
 
 
 
+# Add root directory to sys.path before any project-level imports
+_PROJECT_ROOT = os.path.abspath(
+    os.path.join(
+        os.path.dirname(__file__),
+        '..'
+    )
+)
+if not sys.path or os.path.normcase(os.path.abspath(sys.path[0])) != os.path.normcase(_PROJECT_ROOT):
+    sys.path.insert(0, _PROJECT_ROOT)
+
+
 # Sliding in-memory request idempotency cache and chat shared state
 # (Relocated to server.blueprints.chat in Step 2.5D; re-exported for compatibility)
 _engine_instance = None
@@ -113,28 +124,6 @@ from flask_cors import CORS
 # PROJECT PATH
 
 # ---------------------------------------------------------
-
-
-
-# Add root directory to sys.path
-
-sys.path.insert(
-
-    0,
-
-    os.path.abspath(
-
-        os.path.join(
-
-            os.path.dirname(__file__),
-
-            '..'
-
-        )
-
-    )
-
-)
 
 
 
@@ -541,83 +530,30 @@ ENV_PATH = os.path.join(
 
 
 
-if os.path.exists(ENV_PATH):
+def _load_dotenv_if_allowed(env_path: str = ENV_PATH) -> bool:
+    """Load .env into os.environ only when NEXUS_TEST_MODE != '1'."""
+    if os.environ.get("NEXUS_TEST_MODE") == "1":
+        return False
 
-
+    if not os.path.exists(env_path):
+        return False
 
     try:
-
-
-
-        with open(
-
-            ENV_PATH,
-
-            'r',
-
-            encoding='utf-8'
-
-        ) as f:
-
-
-
+        with open(env_path, 'r', encoding='utf-8') as f:
             for line in f:
-
-
-
                 line = line.strip()
-
-
-
-                if (
-
-                    line
-
-                    and not line.startswith('#')
-
-                    and '=' in line
-
-                ):
-
-
-
-                    k, v = line.split(
-
-                        '=',
-
-                        1
-
-                    )
-
-
-
+                if line and not line.startswith('#') and '=' in line:
+                    k, v = line.split('=', 1)
                     key = k.strip()
-
-
-
-                    if (
-
-                        key not in os.environ
-
-                        or not os.environ[key]
-
-                    ):
-
-
-
+                    if key not in os.environ or not os.environ[key]:
                         os.environ[key] = v.strip()
-
-
-
+        return True
     except Exception as e:
+        print(f"[server.py] Error loading .env: {e}")
+        return False
 
 
-
-        print(
-
-            f"[server.py] Error loading .env: {e}"
-
-        )
+_load_dotenv_if_allowed()
 
 
 
@@ -1631,9 +1567,23 @@ if __name__ == '__main__':
 
     try:
 
-        from services.research.free_tier_policy import print_free_policy_startup_summary
-
-        print_free_policy_startup_summary()
+        # Local startup banner intentionally avoids importing the eager services.research package
+        # (research engines, providers, google.genai, pydantic) during backend initialization.
+        _free_only_val = os.environ.get("FREE_ONLY_MODE", "true").strip().lower()
+        _free_only_enabled = _free_only_val in ("true", "1", "yes", "on")
+        _free_status_str = "ENABLED" if _free_only_enabled else "DISABLED"
+        print("=" * 60)
+        print("NEXUS RESEARCH FREE-ONLY POLICY")
+        print("=" * 60)
+        print(f"FREE_ONLY_MODE: {_free_status_str}")
+        if _free_only_enabled:
+            print("Gemini paid grounding: BLOCKED")
+            print("Paid OpenRouter routes: BLOCKED")
+            print("Paid provider fallback: BLOCKED")
+            print("Deny-by-default policy: ACTIVE")
+        else:
+            print("Paid routes: PERMITTED (Paid mode explicitly configured)")
+        print("=" * 60)
 
     except Exception as e:
 
@@ -1647,15 +1597,9 @@ if __name__ == '__main__':
 
     print(f"SEARCH ROUTER VERSION: {SEARCH_ROUTER_VERSION}")
 
-    print(f"FRONTEND API BASE: http://localhost:{PORT}")
-
-    print(f"SEARCH ENDPOINT: http://localhost:{PORT}/api/research/fast")
-
-    print(f"CHAT ENDPOINT: http://localhost:{PORT}/api/chat")
+    print(f"LISTENER BIND TARGET: {NEXUS_HOST}:{PORT} (HTTPS readiness pending preflight & TLS validation)")
 
     print("=" * 60)
-
-    print(f"[NEXUS Python Server] Starting Flask server on http://localhost:{PORT}")
 
 
 
@@ -1688,10 +1632,88 @@ if __name__ == '__main__':
                 {"reason": reason, "bind_host": NEXUS_HOST, "port": PORT}
             )
 
-    print(f"[NEXUS Python Server] Starting Flask server on http://{NEXUS_HOST}:{PORT}")
-    app.run(
-        host=NEXUS_HOST,
-        port=PORT,
-        debug=False,
-        threaded=True
+    from core.config.tls_config import (
+        TlsConfigurationError,
+        _normalize_host_token,
+        build_server_ssl_context,
+        get_advertised_hosts,
+        is_wildcard_host,
+        validate_deployment_bind,
+        validate_server_tls_config,
     )
+    mode = validate_deployment_bind(NEXUS_HOST)
+    cert_path, key_path = validate_server_tls_config(NEXUS_HOST)
+    ssl_ctx = build_server_ssl_context(cert_path, key_path)
+
+    advertised_hosts = get_advertised_hosts(required=False)
+    client_host = None
+    if advertised_hosts:
+        client_host = advertised_hosts[0]
+    elif not is_wildcard_host(NEXUS_HOST):
+        client_host = _normalize_host_token(NEXUS_HOST)
+
+    if client_host:
+        url_host = f"[{client_host}]" if ":" in client_host and not client_host.startswith("[") else client_host
+        print(f"[NEXUS Python Server] Intended HTTPS bind: {NEXUS_HOST}:{PORT} (advertised host: {url_host}; binding listener...)")
+    else:
+        print(f"[NEXUS Python Server] Intended HTTPS bind: {NEXUS_HOST}:{PORT} (no client-facing identity configured; binding listener...)")
+
+    if mode == "production":
+        try:
+            from cheroot.wsgi import Server as CherootWSGIServer
+            from cheroot.ssl.builtin import BuiltinSSLAdapter
+        except ImportError as exc:
+            raise TlsConfigurationError(
+                "Production mode requires 'cheroot' WSGI server (not installed); "
+                "refusing fallback to Werkzeug development server."
+            ) from exc
+        ssl_adapter = BuiltinSSLAdapter(str(cert_path), str(key_path))
+        ssl_adapter.context = ssl_ctx
+        wsgi_server = CherootWSGIServer((NEXUS_HOST, PORT), app)
+        wsgi_server.ssl_adapter = ssl_adapter
+        print(f"[NEXUS Python Server] Starting Cheroot HTTPS WSGI listener on bind {NEXUS_HOST}:{PORT}")
+        wsgi_server.start()
+    else:
+        import signal
+        import threading
+        from werkzeug.serving import make_server
+        from core.utils.startup_validator import remove_pid_file
+
+        print(f"[NEXUS Python Server] Starting Flask HTTPS development listener (loopback-only) on bind {NEXUS_HOST}:{PORT}")
+        http_srv = make_server(NEXUS_HOST, PORT, app, threaded=True, ssl_context=ssl_ctx)
+        prev_handlers = {}
+
+        def _handle_api_shutdown(signum, frame):
+            threading.Thread(target=http_srv.shutdown, daemon=True).start()
+
+        for sig_name in ("SIGINT", "SIGTERM", "SIGBREAK"):
+            sig = getattr(signal, sig_name, None)
+            if sig is not None and threading.current_thread() is threading.main_thread():
+                prev_handlers[sig] = signal.getsignal(sig)
+                signal.signal(sig, _handle_api_shutdown)
+
+        try:
+            http_srv.serve_forever()
+        except KeyboardInterrupt:
+            print("[NEXUS Python Server] Graceful shutdown requested.")
+        finally:
+            for sig, prev in prev_handlers.items():
+                try:
+                    signal.signal(sig, prev)
+                except Exception:
+                    pass
+            try:
+                http_srv.server_close()
+            except Exception:
+                pass
+            for svc_name in ("shield_monitor_service", "threat_monitoring_service"):
+                try:
+                    svc = locals().get(svc_name) or globals().get(svc_name)
+                    if svc is not None and hasattr(svc, "stop"):
+                        svc.stop()
+                except Exception:
+                    pass
+            try:
+                remove_pid_file()
+            except Exception:
+                pass

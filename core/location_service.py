@@ -1,16 +1,51 @@
 import os
 import json
+import math
 import time
+import tempfile
 import threading
 from typing import Dict, Any, Optional
 
-LOCATION_FILE = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'data', 'location_state.json'))
+_DEFAULT_LOCATION_FILE = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'data', 'location_state.json'))
+LOCATION_FILE = _DEFAULT_LOCATION_FILE
+_TEST_TEMP_LOCATION_FILE: Optional[str] = None
 
 VALID_LOCATION_SOURCES = {
     "browser-geolocation",
     "saved-location",
     "manual-location"
 }
+
+
+def get_location_file() -> str:
+    """Resolves the active location state file path with strict test-mode isolation."""
+    from core.config.test_isolation import resolve_path_for_mode
+    return str(
+        resolve_path_for_mode(
+            LOCATION_FILE,
+            "location.json",
+            "NEXUS_LOCATION_FILE",
+            auxiliary_suffixes=(".tmp",),
+        )
+    )
+
+
+def validate_coordinates(latitude: Any, longitude: Any) -> tuple[float, float]:
+    """Validates that latitude/longitude are finite non-boolean numbers within geographic bounds."""
+    if isinstance(latitude, bool) or isinstance(longitude, bool):
+        raise ValueError("Invalid coordinates: boolean values are not permitted.")
+    try:
+        lat = float(latitude)
+        lon = float(longitude)
+    except (ValueError, TypeError):
+        raise ValueError(f"Invalid coordinates: lat={latitude}, lon={longitude}")
+    if not (math.isfinite(lat) and math.isfinite(lon)):
+        raise ValueError("Invalid coordinates: latitude and longitude must be finite numbers.")
+    if not (-90.0 <= lat <= 90.0):
+        raise ValueError(f"Invalid latitude {lat}: must be between -90 and 90.")
+    if not (-180.0 <= lon <= 180.0):
+        raise ValueError(f"Invalid longitude {lon}: must be between -180 and 180.")
+    return lat, lon
 
 
 class LocationService:
@@ -53,9 +88,10 @@ class LocationService:
         return norm in VALID_LOCATION_SOURCES
 
     def _load_saved_location(self):
+        loc_file = get_location_file()
         try:
-            if os.path.exists(LOCATION_FILE):
-                with open(LOCATION_FILE, 'r', encoding='utf-8') as f:
+            if os.path.exists(loc_file):
+                with open(loc_file, 'r', encoding='utf-8') as f:
                     data = json.load(f)
                     if (
                         isinstance(data, dict)
@@ -63,6 +99,9 @@ class LocationService:
                         and data.get("longitude") is not None
                         and self.is_verified_source(data.get("source"))
                     ):
+                        lat, lon = validate_coordinates(data.get("latitude"), data.get("longitude"))
+                        data["latitude"] = lat
+                        data["longitude"] = lon
                         data["source"] = self._normalize_source(data.get("source"))
                         self._current_location = data
                     else:
@@ -72,14 +111,15 @@ class LocationService:
             self._current_location = None
 
     def _save_to_disk(self):
+        loc_file = get_location_file()
         try:
-            os.makedirs(os.path.dirname(LOCATION_FILE), exist_ok=True)
+            os.makedirs(os.path.dirname(loc_file), exist_ok=True)
             if self._current_location is not None:
-                with open(LOCATION_FILE, 'w', encoding='utf-8') as f:
+                with open(loc_file, 'w', encoding='utf-8') as f:
                     json.dump(self._current_location, f, indent=2)
-            elif os.path.exists(LOCATION_FILE):
+            elif os.path.exists(loc_file):
                 try:
-                    os.remove(LOCATION_FILE)
+                    os.remove(loc_file)
                 except Exception:
                     pass
         except Exception as e:
@@ -127,14 +167,14 @@ class LocationService:
         if norm_source not in VALID_LOCATION_SOURCES:
             raise ValueError(f"Invalid location source '{source}'. Allowed: {VALID_LOCATION_SOURCES}")
 
-        try:
-            lat = float(latitude)
-            lon = float(longitude)
-        except (ValueError, TypeError):
-            raise ValueError(f"Invalid coordinates: lat={latitude}, lon={longitude}")
+        lat, lon = validate_coordinates(latitude, longitude)
 
         # Reverse geocode if city/region/name not provided
         if not city or not region or not name:
+            geo_city = ""
+            geo_state = ""
+            geo_country = ""
+            geo = None
             try:
                 maps_svc = self._get_maps_service()
                 if maps_svc:
@@ -143,20 +183,21 @@ class LocationService:
                         geo_city = geo.get("city") or geo.get("district") or ""
                         geo_state = geo.get("state") or geo.get("region") or ""
                         geo_country = geo.get("country") or ""
-                    
-                    if not city:
-                        city = geo_city or "Current Area"
-                    if not region:
-                        region = geo_state
-                    if not country:
-                        country = geo_country
-                    if not name:
-                        parts = [p for p in [city, region, country] if p and p != "Local Area"]
-                        name = ", ".join(parts) if parts else (geo.get("formatted_address") or f"{lat:.4f}, {lon:.4f}")
+
+                if not city:
+                    city = geo_city or "Current Area"
+                if not region:
+                    region = geo_state
+                if not country:
+                    country = geo_country
+                if not name:
+                    parts = [p for p in [city, region, country] if p and p not in ("Local Area", "Current Area")]
+                    formatted = geo.get("formatted_address") if isinstance(geo, dict) else ""
+                    name = ", ".join(parts) if parts else (formatted or "Current Area")
             except Exception as e:
                 print(f"[LocationService] Reverse geocode note: {e}")
                 if not name:
-                    name = f"{lat:.4f}, {lon:.4f}"
+                    name = "Current Area"
                 if not city:
                     city = "Current Area"
                 if not region:
@@ -170,7 +211,7 @@ class LocationService:
             "city": city or "Current Area",
             "region": region or "",
             "country": country or "",
-            "name": name or f"{lat:.4f}, {lon:.4f}",
+            "name": name or "Current Area",
             "source": norm_source,
             "timestamp": int(time.time() * 1000)
         }
@@ -180,9 +221,7 @@ class LocationService:
             self._save_to_disk()
 
         print(f"[NEXUS WEATHER] location source={norm_source}")
-        print(f"[NEXUS WEATHER] lat={lat}")
-        print(f"[NEXUS WEATHER] lon={lon}")
-        print(f"[NEXUS WEATHER] resolved={location_obj['name']}")
+        print(f"[NEXUS WEATHER] resolved={location_obj['city']}")
         return dict(location_obj)
 
     def set_manual_location(self, query: str) -> Optional[Dict[str, Any]]:
@@ -216,11 +255,12 @@ class LocationService:
         """
         Clears location state (for permission denial / resets).
         """
+        loc_file = get_location_file()
         with self._lock:
             self._current_location = None
-            if os.path.exists(LOCATION_FILE):
+            if os.path.exists(loc_file):
                 try:
-                    os.remove(LOCATION_FILE)
+                    os.remove(loc_file)
                 except Exception:
                     pass
         print("[NEXUS WEATHER] location unavailable — aborting local weather request")

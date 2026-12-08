@@ -5,6 +5,7 @@ import uuid
 import threading
 from datetime import datetime, date
 from typing import Dict, Any, List, Optional
+from core.config.test_isolation import is_test_mode, resolve_path_for_mode
 
 TASKS_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "tasks.json")
 
@@ -14,8 +15,18 @@ class TaskService:
     Thread-safe persistent task storage.
     """
 
-    def __init__(self, filepath: str = TASKS_FILE):
-        self.filepath = filepath
+    def __init__(self, filepath: Optional[str] = None):
+        if filepath is None or (filepath == TASKS_FILE and is_test_mode()):
+            self.filepath = str(
+                resolve_path_for_mode(
+                    TASKS_FILE,
+                    "tasks.json",
+                    "NEXUS_TASKS_FILE",
+                    auxiliary_suffixes=(".tmp",),
+                )
+            )
+        else:
+            self.filepath = filepath
         self._lock = threading.Lock()
         os.makedirs(os.path.dirname(self.filepath), exist_ok=True)
         if not os.path.exists(self.filepath):

@@ -687,6 +687,12 @@ class SearchProviderRouter:
                 p_sec = round(time.perf_counter() - p_start, 2)
                 return name, res, p_sec
             except Exception as ex:
+                try:
+                    from core.concurrency.cancellation_registry import RequestCanceledException
+                    if isinstance(ex, RequestCanceledException):
+                        raise
+                except ImportError:
+                    pass
                 p_sec = round(time.perf_counter() - p_start, 2)
                 logger.error("SEARCH_ROUTER", f"Provider {name} search execution failed: {ex}")
                 return name, {"success": False, "status": "SEARCH_FAILED", "error": str(ex)}, p_sec
@@ -706,6 +712,13 @@ class SearchProviderRouter:
                 # Check relevance-aware quality sufficiency
                 if is_searxng_result_sufficient(sx_items, mode="quick", query=clean_query):
                     searxng_sufficient = True
+            elif sx_res.get("status") == "SEARCH_EMPTY":
+                self.metrics.record_success("searxng")
+                failed_providers.append({
+                    "provider": "searxng",
+                    "status": "SEARCH_EMPTY",
+                    "error": sx_res.get("error", "Empty results")
+                })
             else:
                 is_timeout = (sx_res.get("status") == "SEARCH_TIMEOUT")
                 self.metrics.record_failure("searxng", is_timeout=is_timeout)
@@ -725,6 +738,15 @@ class SearchProviderRouter:
                     self.metrics.record_success("tavily")
                     successful_providers.append("tavily")
                     raw_results.extend(tav_res.get("results", []))
+                elif tav_res.get("status") == "SEARCH_EMPTY":
+                    self.metrics.record_success("tavily")
+                    failed_providers.append({
+                        "provider": "tavily",
+                        "status": "SEARCH_EMPTY",
+                        "status_code": tav_res.get("status_code"),
+                        "error_category": tav_res.get("error_category"),
+                        "error": tav_res.get("error", "Empty results")
+                    })
                 else:
                     is_timeout = (tav_res.get("status") == "SEARCH_TIMEOUT")
                     self.metrics.record_failure("tavily", is_timeout=is_timeout)
@@ -773,6 +795,14 @@ class SearchProviderRouter:
                                     self.metrics.record_success(p_name)
                                     successful_providers.append(p_name)
                                     raw_results.extend(p_res.get("results", []))
+                                elif p_res.get("status") == "SEARCH_EMPTY":
+                                    self.metrics.record_success(p_name)
+                                    failed_providers.append({
+                                        "provider": p_name,
+                                        "status": "SEARCH_EMPTY",
+                                        "status_code": p_res.get("status_code"),
+                                        "error": p_res.get("error", "Empty results")
+                                    })
                                 else:
                                     is_timeout = (p_res.get("status") == "SEARCH_TIMEOUT")
                                     self.metrics.record_failure(p_name, is_timeout=is_timeout)

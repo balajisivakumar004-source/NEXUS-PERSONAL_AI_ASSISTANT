@@ -29,8 +29,9 @@ from concurrent.futures import TimeoutError
 from typing import Dict, Any, Optional, List, Tuple, Set, Callable
 from urllib.parse import urlparse
 
-from dotenv import load_dotenv
-load_dotenv()
+if os.environ.get("NEXUS_TEST_MODE") != "1":
+    from dotenv import load_dotenv
+    load_dotenv()
 
 # Google GenAI SDK
 try:
@@ -789,11 +790,24 @@ class QuickResearchEngine:
             return "searxng_server_error"
         return "searxng_provider_failure"
 
-    def _execute_searxng_search(self, question: str) -> Tuple[List[Dict[str, Any]], float, Optional[str]]:
+    def _execute_searxng_search(
+        self,
+        question: str,
+        deadline: Optional[float] = None,
+        request_id: Optional[str] = None
+    ) -> Tuple[List[Dict[str, Any]], float, Optional[str]]:
         """
         Executes primary zero-cost SearXNG search (1 query, 5 organic results) using FAST profile.
         Returns (raw_items, duration_ms, error_classification)
         """
+        if request_id:
+            from core.concurrency import cancellation_registry, RequestCanceledException
+            if cancellation_registry.is_canceled(request_id):
+                raise RequestCanceledException(f"Quick research {request_id} canceled before SearXNG search.")
+
+        if deadline is not None and (deadline - time.monotonic()) <= 0.0:
+            return [], 0.0, "searxng_deadline_expired"
+
         if is_free_mode_enabled() and not is_free_provider_route("searxng", "search"):
             policy_manager.record_provider_skipped("searxng", "policy_blocked")
             return [], 0.0, "searxng_policy_blocked"
@@ -804,23 +818,42 @@ class QuickResearchEngine:
 
         t0 = time.perf_counter()
         try:
-            res = self.searxng.search_web(query=question, max_results=5)
+            res = self.searxng.search_web(
+                query=question,
+                max_results=5,
+                deadline=deadline,
+                request_id=request_id
+            )
             dur_ms = round((time.perf_counter() - t0) * 1000.0, 2)
             items = res.get("results", []) if res and res.get("success") else []
             if not items:
+                if deadline is not None and (deadline - time.monotonic()) <= 0.0:
+                    return [], dur_ms, "searxng_deadline_expired"
                 # Try focused keyword query if conversational question returned empty
                 clean_q = re.sub(r'^(?:what\s+is\s+the|what\s+are\s+the|who\s+is\s+the|when\s+was\s+the|tell\s+me\s+about|where\s+is\s+the)\s+', '', question, flags=re.IGNORECASE).strip(' ?.')
                 if clean_q and clean_q.lower() != question.strip(' ?.').lower():
-                    res2 = self.searxng.search_web(query=clean_q, max_results=5)
+                    res2 = self.searxng.search_web(
+                        query=clean_q,
+                        max_results=5,
+                        deadline=deadline,
+                        request_id=request_id
+                    )
                     items = res2.get("results", []) if res2 and res2.get("success") else []
 
             if not items:
                 err_status = (res.get("status") or "SEARCH_EMPTY") if res else "SEARCH_EMPTY"
                 return [], dur_ms, f"searxng_{str(err_status).lower()}"
-            policy_manager.record_provider_allowed("searxng", "search")
-            global_search_cache.set(question, items, provider="searxng")
+
+            from core.concurrency import cancellation_registry
+            if (deadline is None or time.monotonic() < deadline) and not (request_id and cancellation_registry.is_canceled(request_id)):
+                policy_manager.record_provider_allowed("searxng", "search")
+            if (deadline is None or time.monotonic() < deadline) and not (request_id and cancellation_registry.is_canceled(request_id)):
+                global_search_cache.set(question, items, provider="searxng")
             return items, dur_ms, None
         except Exception as e:
+            from core.concurrency import RequestCanceledException
+            if isinstance(e, RequestCanceledException):
+                raise
             dur_ms = round((time.perf_counter() - t0) * 1000.0, 2)
             check_provider_error_for_billing_failure("searxng", str(e))
             reason = self._classify_searxng_error(e)
@@ -842,11 +875,24 @@ class QuickResearchEngine:
             return "serper_server_error"
         return "serper_provider_failure"
 
-    def _execute_serper_search(self, question: str) -> Tuple[List[Dict[str, Any]], float, Optional[str]]:
+    def _execute_serper_search(
+        self,
+        question: str,
+        deadline: Optional[float] = None,
+        request_id: Optional[str] = None
+    ) -> Tuple[List[Dict[str, Any]], float, Optional[str]]:
         """
         Executes primary Serper search (1 query, 5 organic results).
         Returns (raw_items, duration_ms, error_classification)
         """
+        if request_id:
+            from core.concurrency import cancellation_registry, RequestCanceledException
+            if cancellation_registry.is_canceled(request_id):
+                raise RequestCanceledException(f"Quick research {request_id} canceled before Serper search.")
+
+        if deadline is not None and (deadline - time.monotonic()) <= 0.0:
+            return [], 0.0, "serper_deadline_expired"
+
         if is_free_mode_enabled() and not is_free_provider_route("serper", "search"):
             policy_manager.record_provider_skipped("serper", "free_quota_exhausted_or_unfunded")
             return [], 0.0, "serper_unfunded_or_exhausted"
@@ -857,27 +903,51 @@ class QuickResearchEngine:
 
         t0 = time.perf_counter()
         try:
-            res = self.serper.search_web(query=question, max_results=5)
+            res = self.serper.search_web(
+                query=question,
+                max_results=5,
+                deadline=deadline,
+                request_id=request_id
+            )
             dur_ms = round((time.perf_counter() - t0) * 1000.0, 2)
             items = res.get("results", []) if res else []
             if not items:
                 return [], dur_ms, "serper_zero_results"
-            policy_manager.record_provider_allowed("serper", "search")
-            global_search_cache.set(question, items, provider="serper")
+            from core.concurrency import cancellation_registry
+            if (deadline is None or time.monotonic() < deadline) and not (request_id and cancellation_registry.is_canceled(request_id)):
+                policy_manager.record_provider_allowed("serper", "search")
+            if (deadline is None or time.monotonic() < deadline) and not (request_id and cancellation_registry.is_canceled(request_id)):
+                global_search_cache.set(question, items, provider="serper")
             return items, dur_ms, None
         except Exception as e:
+            from core.concurrency import RequestCanceledException
+            if isinstance(e, RequestCanceledException):
+                raise
             dur_ms = round((time.perf_counter() - t0) * 1000.0, 2)
             check_provider_error_for_billing_failure("serper", str(e))
             reason = self._classify_serper_error(e)
             logger.warning(f"[QuickResearchEngine] Serper search failed ({dur_ms}ms, {reason}): {e}")
             return [], dur_ms, reason
 
-    def _execute_xkiro_search_fallback(self, question: str) -> Tuple[List[Dict[str, Any]], float, Optional[str]]:
+    def _execute_xkiro_search_fallback(
+        self,
+        question: str,
+        deadline: Optional[float] = None,
+        request_id: Optional[str] = None
+    ) -> Tuple[List[Dict[str, Any]], float, Optional[str]]:
         """
         Executes xKiro backup search (1 query, 5 organic results).
         Returns (raw_items, duration_ms, error_classification)
         """
-        if self.xkiro_search_circuit_open or (is_free_mode_enabled() and not is_free_provider_route("xkiro", "search")):
+        if request_id:
+            from core.concurrency import cancellation_registry, RequestCanceledException
+            if cancellation_registry.is_canceled(request_id):
+                raise RequestCanceledException(f"Quick research {request_id} canceled before xKiro search.")
+
+        if deadline is not None and (deadline - time.monotonic()) <= 0.0:
+            return [], 0.0, "xkiro_deadline_expired"
+
+        if self.xkiro_search_circuit_open or policy_manager.is_provider_unfunded("xkiro") or (is_free_mode_enabled() and not is_free_provider_route("xkiro", "search")):
             reason = "xkiro_insufficient_balance" if self.xkiro_search_circuit_reason == "insufficient_balance" else "xkiro_circuit_breaker_open"
             policy_manager.record_provider_skipped("xkiro", reason)
             logger.info(f"[QuickResearchEngine] xKiro search skipped: circuit breaker open or unfunded ({self.xkiro_search_circuit_reason}).")
@@ -885,14 +955,24 @@ class QuickResearchEngine:
 
         t0 = time.perf_counter()
         try:
-            res = self.xkiro.search_web(query=question, max_results=5)
+            res = self.xkiro.search_web(
+                query=question,
+                max_results=5,
+                deadline=deadline,
+                request_id=request_id
+            )
             dur_ms = round((time.perf_counter() - t0) * 1000.0, 2)
             items = res.get("results", []) if res else []
             if not items:
                 return [], dur_ms, "xkiro_zero_results"
-            policy_manager.record_provider_allowed("xkiro", "search")
+            from core.concurrency import cancellation_registry
+            if (deadline is None or time.monotonic() < deadline) and not (request_id and cancellation_registry.is_canceled(request_id)):
+                policy_manager.record_provider_allowed("xkiro", "search")
             return items, dur_ms, None
         except Exception as e:
+            from core.concurrency import RequestCanceledException
+            if isinstance(e, RequestCanceledException):
+                raise
             dur_ms = round((time.perf_counter() - t0) * 1000.0, 2)
             check_provider_error_for_billing_failure("xkiro", str(e))
             err_str = str(e).lower()
@@ -901,10 +981,13 @@ class QuickResearchEngine:
                 self.xkiro_search_circuit_reason = "insufficient_balance"
                 policy_manager.mark_provider_unfunded("xkiro", "insufficient_balance")
                 reason = "xkiro_insufficient_balance"
-            elif any(k in err_str for k in ["401", "403", "unauthorized", "api key"]):
+            elif any(k in err_str for k in ["401", "unauthorized", "api key"]):
                 self.xkiro_search_circuit_open = True
                 self.xkiro_search_circuit_reason = "auth_error"
+                policy_manager.mark_provider_unfunded("xkiro", "auth_error")
                 reason = "xkiro_auth"
+            elif "403" in err_str or "forbidden" in err_str:
+                reason = "xkiro_forbidden"
             else:
                 reason = "xkiro_provider_failure"
             logger.warning(f"[QuickResearchEngine] xKiro backup search failed ({dur_ms}ms, {reason}): {e}")
@@ -1354,21 +1437,27 @@ class QuickResearchEngine:
         search_items = []
         search_err = None
 
-        search_items, searxng_ms, sx_err = self._execute_searxng_search(clean_question)
+        search_items, searxng_ms, sx_err = self._execute_searxng_search(
+            clean_question, deadline=total_deadline, request_id=req_id
+        )
         if search_items:
             search_provider_used = "searxng"
         else:
             if sx_err:
                 fallback_reasons.append(sx_err)
             logger.info("[QuickResearchEngine] Attempting Serper search fallback...")
-            search_items, serper_ms, sp_err = self._execute_serper_search(clean_question)
+            search_items, serper_ms, sp_err = self._execute_serper_search(
+                clean_question, deadline=total_deadline, request_id=req_id
+            )
             if search_items:
                 search_provider_used = "serper"
             else:
                 if sp_err:
                     fallback_reasons.append(sp_err)
                 logger.info("[QuickResearchEngine] Attempting xKiro search fallback...")
-                search_items, xkiro_ms, xk_err = self._execute_xkiro_search_fallback(clean_question)
+                search_items, xkiro_ms, xk_err = self._execute_xkiro_search_fallback(
+                    clean_question, deadline=total_deadline, request_id=req_id
+                )
                 if search_items:
                     search_provider_used = "xkiro"
                 else:
@@ -1473,15 +1562,17 @@ class QuickResearchEngine:
                 total_ms = round((time.perf_counter() - t_perf_start) * 1000.0, 2)
                 quick_engine = f"{search_provider_used}_direct"
 
-                # Store in evidence cache for future warm queries
-                quick_evidence_cache.set(
-                    query=clean_question,
-                    evidence_pack=evidence_pack,
-                    provider=search_provider_used,
-                    report=validated_report,
-                    sources=clean_sources,
-                    quick_path="direct"
-                )
+                # Store in evidence cache for future warm queries under Semantics C admission
+                from core.concurrency import cancellation_registry
+                if (time.monotonic() < total_deadline) and (not request_id or cancellation_registry.is_active_and_uncanceled(request_id)):
+                    quick_evidence_cache.set(
+                        query=clean_question,
+                        evidence_pack=evidence_pack,
+                        provider=search_provider_used,
+                        report=validated_report,
+                        sources=clean_sources,
+                        quick_path="direct"
+                    )
 
                 timings_ms = {
                     "planning_ms": 0.0,
@@ -1576,20 +1667,31 @@ class QuickResearchEngine:
         # -------------------------------------------------------------
         # 4. PATH B: COMPACT REMOTE SYNTHESIS WITH HARD CUTOFF (2.5s)
         # -------------------------------------------------------------
-        rem_synthesis_time = min(QUICK_SYNTHESIS_HARD_BUDGET_SEC, max(0.5, remaining_time(total_deadline) - 0.15))
+        rem_actual = remaining_time(total_deadline)
+        rem_synthesis_time = min(QUICK_SYNTHESIS_HARD_BUDGET_SEC, max(0.0, rem_actual - 0.15))
         synthesis_budget_ms = round(rem_synthesis_time * 1000.0, 2)
         gemini_err = None
         fb_err = None
+        gemini_ms = 0.0
         ministral_ms = 0.0
         model_used = None
         quick_path = "compact_model"
         deterministic_used = False
+        raw_report = ""
 
-        raw_report, gemini_ms, gemini_err = self._synthesize_with_gemini(
-            clean_question,
-            evidence_pack,
-            timeout_sec=rem_synthesis_time
-        )
+        from core.concurrency import cancellation_registry, RequestCanceledException
+        if cancellation_registry.is_canceled(req_id):
+            raise RequestCanceledException(f"Quick research {req_id} canceled before synthesis.")
+
+        if rem_actual > 0.0 and rem_synthesis_time > 0.0:
+            raw_report, gemini_ms, gemini_err = self._synthesize_with_gemini(
+                clean_question,
+                evidence_pack,
+                timeout_sec=rem_synthesis_time
+            )
+        else:
+            gemini_err = "deadline_expired_before_synthesis"
+            synthesis_deadline_hit = True
 
         if raw_report:
             synthesis_model_used = "gemini-3.5-flash-lite"
@@ -1601,9 +1703,9 @@ class QuickResearchEngine:
                 if gemini_err == "gemini_timeout":
                     synthesis_deadline_hit = True
 
-            # If remaining request deadline allows (>= 1.5s), attempt fast fallback model
+            # If remaining request deadline allows and not canceled, attempt fast fallback model
             rem_req = remaining_time(total_deadline)
-            if rem_req >= MIN_NETWORK_FALLBACK_REMAINING_SEC:
+            if rem_req >= MIN_NETWORK_FALLBACK_REMAINING_SEC and not cancellation_registry.is_canceled(req_id):
                 rem_fb = min(2.0, rem_req - 0.15)
                 raw_report, ministral_ms, fb_err, model_used = self._synthesize_with_fallback(
                     clean_question,
@@ -1755,15 +1857,20 @@ class QuickResearchEngine:
             for s in evidence_pack
         ]
 
-        # Store in cache
-        quick_evidence_cache.set(
-            query=clean_question,
-            evidence_pack=evidence_pack,
-            provider=search_provider_used,
-            report=validated_report,
-            sources=clean_sources,
-            quick_path=quick_path
-        )
+        # Store in cache under Semantics C admission (exclude deadline_fallback)
+        if (
+            quick_path != "deadline_fallback"
+            and (time.monotonic() < total_deadline)
+            and (not request_id or cancellation_registry.is_active_and_uncanceled(request_id))
+        ):
+            quick_evidence_cache.set(
+                query=clean_question,
+                evidence_pack=evidence_pack,
+                provider=search_provider_used,
+                report=validated_report,
+                sources=clean_sources,
+                quick_path=quick_path
+            )
 
         synth_input_chars = sum(len(s.get("snippet", "")) for s in evidence_pack[:3]) + len(clean_question)
 

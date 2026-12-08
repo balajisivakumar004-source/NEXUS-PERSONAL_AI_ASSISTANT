@@ -30,7 +30,7 @@ NEXUS is an enterprise-grade, local-first Personal AI Assistant engineered for W
 - **Multi-Provider AI Fallback:** Dynamic routing across local LLM runners (e.g., Ollama) and external APIs with graceful failover.
 - **Intelligent Memory System:** Long-term conversation memory and associative recall stored locally in structured JSON format.
 - **NEXUS Shield Security:** Real-time threat detection, defensive request filtering, rate limiting, and persistent audit logging (`data/nexus_shield.db`).
-- **Desktop Application Shell:** Dedicated frameless HUD window using Microsoft Edge or Google Chrome application mode (`--app=http://localhost:3000`).
+- **Desktop Application Shell:** Dedicated frameless HUD window using Microsoft Edge or Google Chrome application mode (`--app=https://localhost:3000`).
 - **Always-On Watchdog:** Self-healing background service supervisor that detects crashes and automatically revives the server.
 
 ---
@@ -158,7 +158,23 @@ For direct development, debugging, or logging output:
 .\.venv\Scripts\python.exe server/server.py
 ```
 
-Once running, navigate to `http://localhost:3000` in any web browser.
+### First-Run Local TLS Provisioning & CA Trust
+
+NEXUS runs strictly over HTTPS (`https://localhost:3000`). Before first launch, provision a local Root CA and SAN-scoped server certificate:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/provision_local_tls.py
+```
+
+Record the printed `CA SHA-256 Fingerprint`. On first launch, `Launch_NEXUS_App.bat` verifies certificate validity, displays the CA fingerprint, and asks for your explicit consent before installing the CA into your Windows `CurrentUser\Root` store (`certutil -user -addstore Root data\tls\nexus-ca.crt`). Compare the displayed fingerprint against the value printed during provisioning.
+
+To revoke local CA trust later or resolve a conflicting CA thumbprint:
+
+```powershell
+certutil -user -delstore Root <CA_SHA256_THUMBPRINT>
+```
+
+Once running, navigate to `https://localhost:3000` in any web browser.
 
 ---
 
@@ -238,7 +254,7 @@ Verify your installation using the built-in diagnostic and test tooling:
 ### 1. Server Health Probe
 While the server is running, probe the health endpoint:
 ```powershell
-Invoke-RestMethod -Uri http://127.0.0.1:3000/api/health
+Invoke-RestMethod -Uri https://127.0.0.1:3000/api/health
 ```
 *Expected response:* `{"status": "healthy", ...}`
 

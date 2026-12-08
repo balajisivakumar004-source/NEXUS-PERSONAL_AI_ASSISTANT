@@ -67,35 +67,78 @@ class SignalEngine:
     # -------------------------------------------------------------------------
     # 1. KNOWN-SAFE SUPPRESSION CHECK (Section 27)
     # -------------------------------------------------------------------------
-    def is_known_safe(self, name: str, exe_path: Optional[str], publisher: Optional[str], is_signed: bool) -> bool:
-        """
-        Determines if an executable is clearly verified Microsoft/OS software
-        located in trusted Windows directories, preventing false-positive alerts.
-        """
-        if not exe_path:
+    @staticmethod
+    def _resolve_valid_env_root(var_name: str) -> Optional[str]:
+        raw = (os.environ.get(var_name) or "").strip()
+        if not raw or not re.match(r"^[a-zA-Z]:\\", raw):
+            return None
+        if ".." in raw.replace("/", "\\").split("\\"):
+            return None
+        if os.path.islink(raw):
+            return None
+        return os.path.normcase(os.path.abspath(raw))
+
+    @staticmethod
+    def _is_contained_in(root_norm: str, target_norm: str) -> bool:
+        try:
+            return os.path.commonpath([root_norm, target_norm]) == root_norm
+        except ValueError:
             return False
 
-        path_lower = exe_path.lower()
-        pub_lower = (publisher or "").lower()
-
-        # Check for Microsoft Windows System paths
-        is_windows_path = (
-            path_lower.startswith("c:\\windows\\system32\\") or
-            path_lower.startswith("c:\\windows\\syswow64\\") or
-            (path_lower.startswith("c:\\windows\\") and "\\temp\\" not in path_lower and "\\appdata\\" not in path_lower)
-        )
-        is_ms_pub = "microsoft" in pub_lower
-
-        if is_windows_path and (is_ms_pub or is_signed):
+    @staticmethod
+    def _has_symlink_component(path_str: str) -> bool:
+        try:
+            cur = os.path.abspath(path_str)
+            while True:
+                if os.path.islink(cur):
+                    return True
+                parent = os.path.dirname(cur)
+                if not parent or parent == cur:
+                    break
+                cur = parent
+        except OSError:
             return True
+        return False
 
-        # Standard Program Files with verified publisher
-        is_prog_files = (
-            path_lower.startswith("c:\\program files\\") or
-            path_lower.startswith("c:\\program files (x86)\\")
-        )
-        if is_prog_files and is_signed and pub_lower and pub_lower != "unknown publisher":
-            return True
+    def is_known_safe(self, name: str, exe_path: Optional[str], publisher: Optional[str], is_signed: bool) -> bool:
+        """
+        Conservatively suppresses verified Microsoft/OS or Program Files executables
+        using separator-aware containment and strict metadata checks.
+        Note: Metadata checks do not independently perform Authenticode verification.
+        """
+        if not exe_path or not isinstance(exe_path, str) or is_signed is not True:
+            return False
+
+        raw_path = exe_path.strip()
+        if not re.match(r"^[a-zA-Z]:\\", raw_path):
+            return False
+        if ".." in raw_path.replace("/", "\\").split("\\"):
+            return False
+        if self._has_symlink_component(raw_path):
+            return False
+
+        norm_exe = os.path.normcase(os.path.abspath(raw_path))
+        pub_lower = (publisher or "").strip().lower()
+        if not pub_lower or pub_lower == "unknown publisher":
+            return False
+
+        # 1. SystemRoot trusted OS subdirectories only (System32, SysWOW64, WinSxS)
+        sys_root = self._resolve_valid_env_root("SystemRoot")
+        if sys_root and self._is_contained_in(sys_root, norm_exe):
+            rel = os.path.relpath(norm_exe, sys_root).lower()
+            rel_parts = [p for p in rel.split(os.sep) if p]
+            risky_dirs = {"temp", "appdata", "tasks", "tracing", "spool"}
+            if any(part in risky_dirs for part in rel_parts):
+                return False
+            if rel_parts and rel_parts[0] in ("system32", "syswow64", "winsxs") and "microsoft" in pub_lower:
+                return True
+            return False
+
+        # 2. Program Files roots with verified non-unknown publisher metadata
+        for env_var in ("ProgramFiles", "ProgramFiles(x86)"):
+            pf_root = self._resolve_valid_env_root(env_var)
+            if pf_root and self._is_contained_in(pf_root, norm_exe):
+                return True
 
         return False
 

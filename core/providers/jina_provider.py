@@ -38,12 +38,13 @@ from core.providers.client_base import (
     mask_provider_credential,
 )
 
-# Attempt to load dotenv if available
-try:
-    from dotenv import load_dotenv
-    load_dotenv()
-except ImportError:
-    pass
+# Attempt to load dotenv if available (skipped in test mode)
+if os.environ.get("NEXUS_TEST_MODE") != "1":
+    try:
+        from dotenv import load_dotenv
+        load_dotenv()
+    except ImportError:
+        pass
 
 logger = logging.getLogger("nexus.providers.jina")
 
@@ -242,6 +243,14 @@ class JinaReaderProvider:
             max_retries=2,
             provider_name="jina"
         )
+        self._deadline_client = BaseHTTPClient(
+            base_url=self.base_url,
+            timeout=float(self.timeout),
+            pool_connections=10,
+            pool_maxsize=20,
+            max_retries=0,
+            provider_name="jina"
+        )
 
     @property
     def total_requests(self) -> int:
@@ -313,6 +322,7 @@ class JinaReaderProvider:
         else:
             self._explicit_api_key = None
         self._client.close()
+        self._deadline_client.close()
 
     def _get_session(self) -> requests.Session:
         """Returns thread-safe pooled requests.Session."""
@@ -335,7 +345,9 @@ class JinaReaderProvider:
     def read_url(
         self,
         url: str,
-        timeout: Optional[int] = None
+        timeout: Optional[Union[float, int, Tuple[float, float]]] = None,
+        deadline: Optional[float] = None,
+        request_id: Optional[str] = None
     ) -> Dict[str, Any]:
         """
         Fetches and extracts Markdown content from a target URL via Jina Reader.
@@ -381,7 +393,27 @@ class JinaReaderProvider:
                 "status_code": None
             }
 
-        req_timeout = max(0.5, float(timeout or self.timeout))
+        if request_id:
+            from core.concurrency import cancellation_registry, RequestCanceledException
+            if cancellation_registry.is_canceled(request_id):
+                raise RequestCanceledException(f"Request {request_id} canceled before Jina fetch.")
+
+        if deadline is not None:
+            rem = deadline - time.monotonic()
+            if rem <= 0.0:
+                return {
+                    "success": False,
+                    "url": safe_url,
+                    "title": None,
+                    "content": "",
+                    "published_date": None,
+                    "extracted_published_date": None,
+                    "error": f"Jina fetch deadline expired (rem={rem:.3f}s <= 0.0s).",
+                    "extractor": "jina",
+                    "status_code": None
+                }
+
+        req_timeout = timeout if timeout is not None else float(self.timeout)
         jina_endpoint = f"{self.base_url}/{safe_url}"
 
         try:
@@ -403,14 +435,17 @@ class JinaReaderProvider:
             }
 
         try:
-            raw_text = self._client.execute_request(
+            active_client = self._deadline_client if deadline is not None else self._client
+            raw_text = active_client.execute_request(
                 method="GET",
                 endpoint_or_url=jina_endpoint,
                 headers=headers,
                 timeout=req_timeout,
                 provider_name="jina",
                 error_classes=JINA_ERROR_CLASSES,
-                raw_text=True
+                raw_text=True,
+                deadline=deadline,
+                request_id=request_id
             )
             raw_text = str(raw_text)
 

@@ -1,22 +1,29 @@
 import os
-from database import get_db_connection
+try:
+    from server.database import get_db_connection
+except ModuleNotFoundError as exc:
+    if exc.name not in ("server", "server.database"):
+        raise
+    from database import get_db_connection
 
 
-def get_or_create_user():
+def get_or_create_user(email: str = None, name: str = None, principal_name: str = None):
     """
-    Development user for NEXUS local database persistence.
-
-    Later this will be replaced by the real authenticated user.
+    Resolve or create a user for NEXUS database persistence.
+    If principal_name is provided, resolves or creates the user record for that principal.
     """
-    email = os.environ.get(
-        "NEXUS_DEFAULT_USER_EMAIL",
-        "nexus_local@example.com"
-    )
-
-    name = os.environ.get(
-        "NEXUS_DEFAULT_USER_NAME",
-        "NEXUS User"
-    )
+    if principal_name:
+        resolved_name = name or principal_name
+        resolved_email = email or f"{principal_name}@nexus.local"
+    else:
+        resolved_email = email or os.environ.get(
+            "NEXUS_DEFAULT_USER_EMAIL",
+            "nexus_local@example.com"
+        )
+        resolved_name = name or os.environ.get(
+            "NEXUS_DEFAULT_USER_NAME",
+            "NEXUS User"
+        )
 
     conn = get_db_connection()
 
@@ -26,9 +33,9 @@ def get_or_create_user():
                 """
                 SELECT id
                 FROM users
-                WHERE email = %s
+                WHERE email = %s OR name = %s
                 """,
-                (email,)
+                (resolved_email, resolved_name)
             )
 
             row = cur.fetchone()
@@ -36,8 +43,7 @@ def get_or_create_user():
             if row:
                 return str(row[0])
 
-            # Temporary development value.
-            # Real authentication will use a proper password hash.
+            # Development value / authenticated principal record
             cur.execute(
                 """
                 INSERT INTO users
@@ -46,7 +52,7 @@ def get_or_create_user():
                     (%s, %s, %s)
                 RETURNING id
                 """,
-                (name, email, "LOCAL_DEVELOPMENT_USER")
+                (resolved_name, resolved_email, "LOCAL_DEVELOPMENT_USER")
             )
 
             user_id = cur.fetchone()[0]

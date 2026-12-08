@@ -26,17 +26,17 @@ class ScheduleDatabase:
     """
 
     def __init__(self, db_path: Optional[str] = None):
+        from core.config.test_isolation import resolve_path_for_mode
         if db_path:
             self.db_path = db_path
-        elif os.environ.get("NEXUS_SCHEDULE_DB"):
-            self.db_path = os.environ["NEXUS_SCHEDULE_DB"]
-        elif os.environ.get("NEXUS_TEST_MODE") == "1":
-            raise RuntimeError(
-                "NEXUS_TEST_MODE is active but NEXUS_SCHEDULE_DB is not configured. "
-                "Failing closed to protect scheduler database."
-            )
         else:
-            self.db_path = DEFAULT_DB_PATH
+            self.db_path = str(
+                resolve_path_for_mode(
+                    DEFAULT_DB_PATH,
+                    "schedule.db",
+                    "NEXUS_SCHEDULE_DB",
+                )
+            )
         self._lock = threading.Lock()
         self._mem_conn: Optional[sqlite3.Connection] = None
         if self.db_path != ":memory:":

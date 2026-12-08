@@ -1,5 +1,6 @@
 import math
 import re
+import unicodedata
 from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional, Set, Tuple
 
@@ -171,6 +172,30 @@ class SemanticMemoryRetriever:
         return float(intersection) / float(union) if union > 0 else 0.0
 
     @classmethod
+    def _compute_entity_score(
+        cls,
+        m_key: str,
+        m_tokens: Set[str],
+        query_clean: str,
+        q_tokens: Set[str],
+    ) -> float:
+        """Computes boundary-safe, Unicode-normalized exact/multiword entity match score."""
+        key_norm = unicodedata.normalize("NFKC", m_key or "").strip().casefold()
+        query_norm = unicodedata.normalize("NFKC", query_clean or "").casefold()
+        if key_norm and query_norm:
+            left = r"(?<!\w)" if (key_norm[0].isalnum() or key_norm[0] == "_") else r"(?<!\S)"
+            right = r"(?!\w)" if (key_norm[-1].isalnum() or key_norm[-1] == "_") else r"(?!\S)"
+            escaped = re.sub(r"\s+", r"\\s+", re.escape(key_norm))
+            if re.search(f"{left}{escaped}{right}", query_norm):
+                return 1.0
+            key_tokens = cls.clean_tokens(key_norm)
+            if key_tokens and key_tokens.issubset(q_tokens):
+                return 1.0
+        if any(t in q_tokens for t in m_tokens if len(t) > 4):
+            return 0.6
+        return 0.0
+
+    @classmethod
     def rank_and_filter(
         cls,
         memories: List[Dict[str, Any]],
@@ -235,12 +260,8 @@ class SemanticMemoryRetriever:
             else:
                 semantic_score = assoc_score
 
-            # 3. Entity Exact / Direct Match Boost
-            entity_score = 0.0
-            if m_key and m_key.lower() in query_clean.lower():
-                entity_score = 1.0
-            elif any(t in query_clean.lower() for t in m_tokens if len(t) > 4):
-                entity_score = 0.6
+            # 3. Entity Exact / Direct Match Boost (boundary-safe, Unicode-aware)
+            entity_score = cls._compute_entity_score(m_key, m_tokens, query_clean, q_tokens)
 
             # 4. Recency Score
             recency_score = cls.compute_recency_score(m)

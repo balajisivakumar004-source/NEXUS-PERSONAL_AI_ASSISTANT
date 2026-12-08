@@ -63,13 +63,19 @@ def update_location_endpoint():
 
     try:
 
-        from core.location_service import location_service
+        from core.location_service import location_service, validate_coordinates
 
         data = request.get_json(silent=True) or {}
 
-        lat = data.get("latitude") or data.get("lat")
+        lat = data.get("latitude")
+        if lat is None:
+            lat = data.get("lat")
 
-        lon = data.get("longitude") or data.get("lon") or data.get("lng")
+        lon = data.get("longitude")
+        if lon is None:
+            lon = data.get("lon")
+        if lon is None:
+            lon = data.get("lng")
 
         source = data.get("source", "browser-geolocation")
 
@@ -87,25 +93,31 @@ def update_location_endpoint():
 
             return jsonify({"success": False, "error": "Missing latitude or longitude."}), 400
 
+        try:
+            lat_val, lon_val = validate_coordinates(lat, lon)
+        except ValueError as ve:
+            return jsonify({"success": False, "error": str(ve)}), 400
 
+        try:
+            loc = location_service.update_location(
 
-        loc = location_service.update_location(
+                latitude=lat_val,
 
-            latitude=float(lat),
+                longitude=lon_val,
 
-            longitude=float(lon),
+                source=source,
 
-            source=source,
+                name=name,
 
-            name=name,
+                city=city,
 
-            city=city,
+                region=region,
 
-            region=region,
+                country=country
 
-            country=country
-
-        )
+            )
+        except ValueError as ve:
+            return jsonify({"success": False, "error": str(ve)}), 400
 
         return jsonify({"success": True, "location": loc}), 200
 
@@ -336,65 +348,31 @@ def get_maps_places():
 
 
 
-        lat = (
+        from core.location_service import validate_coordinates
 
-            data.get("latitude")
+        raw_lat = data.get("latitude")
+        if raw_lat is None:
+            raw_lat = data.get("lat")
+        if raw_lat is None:
+            raw_lat = request.args.get("latitude") or request.args.get("lat")
 
-            or (
+        raw_lon = data.get("longitude")
+        if raw_lon is None:
+            raw_lon = data.get("lon")
+        if raw_lon is None:
+            raw_lon = data.get("lng")
+        if raw_lon is None:
+            raw_lon = request.args.get("longitude") or request.args.get("lon") or request.args.get("lng")
 
-                float(
-
-                    request.args.get(
-
-                        "latitude"
-
-                    )
-
-                )
-
-                if request.args.get(
-
-                    "latitude"
-
-                )
-
-                else None
-
-            )
-
-        )
-
-
-
-
-
-        lon = (
-
-            data.get("longitude")
-
-            or (
-
-                float(
-
-                    request.args.get(
-
-                        "longitude"
-
-                    )
-
-                )
-
-                if request.args.get(
-
-                    "longitude"
-
-                )
-
-                else None
-
-            )
-
-        )
+        lat = None
+        lon = None
+        if raw_lat is not None or raw_lon is not None:
+            if raw_lat is None or raw_lon is None:
+                return jsonify({"success": False, "error": "Both latitude and longitude must be provided together."}), 400
+            try:
+                lat, lon = validate_coordinates(raw_lat, raw_lon)
+            except ValueError as ve:
+                return jsonify({"success": False, "error": str(ve)}), 400
 
 
 
@@ -456,7 +434,7 @@ def get_maps_places():
 
             print("----------------------------------------")
 
-            print(f"[NEARBY REQUEST]\nquery = {query}\nlatitude = {lat}\nlongitude = {lon}\nlocation_source = {location_source}")
+            print(f"[NEARBY REQUEST]\nquery = {query}\nlocation_source = {location_source}")
 
             print("----------------------------------------")
 
