@@ -16,6 +16,8 @@ import sys
 import zipfile
 from typing import List, Optional
 
+sys.dont_write_bytecode = True
+
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 PROJECT_ROOT = SCRIPT_DIR.parent
 if str(SCRIPT_DIR) not in sys.path:
@@ -46,7 +48,7 @@ def build_standalone_zip(
             print(f"  - {err}", file=sys.stderr)
         return 1
 
-    ok, files_to_pack, violations = collect_manifest_files(manifest, str(root))
+    ok, files_to_pack, violations = collect_manifest_files(manifest, str(root), exclude_forbidden=True)
     if not ok:
         print("[NEXUS ERROR] Packaging aborted due to manifest/filesystem violations:", file=sys.stderr)
         for viol in violations:

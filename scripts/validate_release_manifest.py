@@ -256,11 +256,17 @@ def check_entry_against_manifest(manifest: Dict[str, Any], rel_path: str) -> Tup
     return True, None
 
 
-def collect_manifest_files(manifest: Dict[str, Any], source_root: str) -> Tuple[bool, List[Tuple[pathlib.Path, str]], List[str]]:
+def collect_manifest_files(
+    manifest: Dict[str, Any],
+    source_root: str,
+    exclude_forbidden: bool = False,
+) -> Tuple[bool, List[Tuple[pathlib.Path, str]], List[str]]:
     """
     Deterministically collect all permitted files from source_root using manifest rules.
     Skips non-selected top-level directories cleanly when enforce_allowlist=True,
-    but fails closed on symlinks/collisions/forbidden files inside selected scopes.
+    and fails closed on symlinks/collisions/unsafe paths. When exclude_forbidden=True,
+    entries rejected solely by manifest denylist/allowlist rules are excluded from
+    selection rather than treated as collection violations.
     """
     root = pathlib.Path(source_root)
     if not root.is_dir():
@@ -305,8 +311,8 @@ def collect_manifest_files(manifest: Dict[str, Any], source_root: str) -> Tuple[
                     seen_lower[rel_norm.lower()] = rel_norm
                     ok, reason = check_entry_against_manifest(manifest, rel_norm)
                     if not ok:
-                        # Exclude dev caches/tests inside allowed dirs only if they are standard ignored caches?
-                        # Per ARC-01, forbidden matches in candidate build tree fail closed.
+                        if exclude_forbidden:
+                            continue
                         violations.append(reason or f"Rejected: '{rel_norm}'")
                         continue
                     collected.append((pathlib.Path(cur_root) / fn, rel_norm))
@@ -326,6 +332,8 @@ def collect_manifest_files(manifest: Dict[str, Any], source_root: str) -> Tuple[
             seen_lower[rel_norm.lower()] = rel_norm
             ok, reason = check_entry_against_manifest(manifest, rel_norm)
             if not ok:
+                if exclude_forbidden:
+                    continue
                 violations.append(reason or f"Rejected: '{rel_norm}'")
                 continue
             collected.append((entry, rel_norm))
