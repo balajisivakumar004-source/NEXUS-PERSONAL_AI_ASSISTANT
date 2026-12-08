@@ -16,6 +16,7 @@ import hashlib
 import logging
 import os
 import re
+import threading
 from ctypes import wintypes
 from datetime import datetime, timezone
 from pathlib import Path
@@ -106,29 +107,74 @@ class ProcessMonitor:
         # Key: (pid, round(create_time, 2)) -> ProcessRecord
         self._known_processes: Dict[Tuple[int, float], ProcessRecord] = {}
         self._hash_cache: Dict[str, str] = {}
+        self._state_lock = threading.RLock()
+        self._warmup_lock = threading.Lock()
         self._initialized = False
+        self._initializing = False
 
         if initial_warmup and psutil is not None:
             self._warmup_baseline()
 
-    def _warmup_baseline(self) -> None:
-        """Captures initial process list without emitting false-positive start events on boot."""
-        try:
-            for pid in psutil.pids():
-                if pid <= 4:
-                    continue  # Skip System Idle / System
-                try:
-                    p = psutil.Process(pid)
-                    rec = self._inspect_process(p)
-                    if rec:
-                        key = (rec.pid, round(rec.create_time_raw, 2))
-                        self._known_processes[key] = rec
-                except (psutil.NoSuchProcess, psutil.AccessDenied):
-                    continue
-            self._initialized = True
-            logger.info(f"ProcessMonitor initialized with {len(self._known_processes)} running processes.")
-        except Exception as e:
-            logger.error(f"Failed to warmup process baseline: {e}", exc_info=True)
+    def ensure_initialized(self, stop_event: Optional[threading.Event] = None) -> bool:
+        """Ensures baseline warmup runs at most once per lifecycle; safe for concurrent callers."""
+        with self._state_lock:
+            if self._initialized:
+                return True
+        if psutil is None:
+            return False
+        return self._warmup_baseline(stop_event=stop_event)
+
+    def reset_baseline(self) -> None:
+        """Clears baseline state on service stop/restart so partial/stale baselines are never reused."""
+        with self._warmup_lock:
+            with self._state_lock:
+                self._initialized = False
+                self._initializing = False
+                self._known_processes = {}
+
+    def _warmup_baseline(self, stop_event: Optional[threading.Event] = None) -> bool:
+        """Captures initial process list privately and publishes it atomically without false start events."""
+        if psutil is None:
+            return False
+        with self._warmup_lock:
+            with self._state_lock:
+                if self._initialized:
+                    return True
+                if stop_event is not None and stop_event.is_set():
+                    self._initializing = False
+                    return False
+                self._initializing = True
+            snapshot: Dict[Tuple[int, float], ProcessRecord] = {}
+            try:
+                for pid in psutil.pids():
+                    if stop_event is not None and stop_event.is_set():
+                        with self._state_lock:
+                            self._initializing = False
+                        return False
+                    if pid <= 4:
+                        continue  # Skip System Idle / System
+                    try:
+                        p = psutil.Process(pid)
+                        rec = self._inspect_process(p)
+                        if rec:
+                            key = (rec.pid, round(rec.create_time_raw, 2))
+                            snapshot[key] = rec
+                    except (psutil.NoSuchProcess, psutil.AccessDenied):
+                        continue
+                with self._state_lock:
+                    if stop_event is not None and stop_event.is_set():
+                        self._initializing = False
+                        return False
+                    self._known_processes = snapshot
+                    self._initialized = True
+                    self._initializing = False
+                logger.info(f"ProcessMonitor initialized with {len(snapshot)} running processes.")
+                return True
+            except Exception as e:
+                with self._state_lock:
+                    self._initializing = False
+                logger.error(f"Failed to warmup process baseline: {e}", exc_info=True)
+                raise
 
     def _compute_sha256(self, path: str) -> Optional[str]:
         """Computes SHA-256 hash of executable with (path + mtime + size) caching."""
@@ -137,8 +183,9 @@ class ProcessMonitor:
         try:
             st = os.stat(path)
             cache_key = f"{path}:{st.st_mtime}:{st.st_size}"
-            if cache_key in self._hash_cache:
-                return self._hash_cache[cache_key]
+            with self._state_lock:
+                if cache_key in self._hash_cache:
+                    return self._hash_cache[cache_key]
 
             # Only hash files under 50 MB to prevent CPU spikes
             if st.st_size > self.MAX_FILE_SIZE_HASH:
@@ -149,7 +196,8 @@ class ProcessMonitor:
                 while chunk := f.read(65536):
                     h.update(chunk)
             digest = h.hexdigest()
-            self._hash_cache[cache_key] = digest
+            with self._state_lock:
+                self._hash_cache[cache_key] = digest
             return digest
         except Exception:
             return None
@@ -248,6 +296,14 @@ class ProcessMonitor:
         if psutil is None and mock_pids is None and mock_proc_lookup is None:
             return []
 
+        if mock_pids is None and mock_proc_lookup is None:
+            with self._state_lock:
+                initialized = self._initialized
+            if not initialized:
+                if not self.ensure_initialized():
+                    return []
+                return []
+
         events: List[SecurityEvent] = []
         now_utc = datetime.now(timezone.utc)
 
@@ -269,6 +325,8 @@ class ProcessMonitor:
                         create_time_raw=0.0
                     )
             elif psutil is not None:
+                with self._state_lock:
+                    known_snapshot = dict(self._known_processes)
                 hashes_computed_this_tick = 0
                 for pid in psutil.pids():
                     if pid <= 4:
@@ -278,9 +336,9 @@ class ProcessMonitor:
                         # Check if process is already known with matching create_time
                         ct_raw = float(p.create_time())
                         cand_key = (pid, round(ct_raw, 2))
-                        if cand_key in self._known_processes:
+                        if cand_key in known_snapshot:
                             # Process is already known and unchanged
-                            current_snapshot[cand_key] = self._known_processes[cand_key]
+                            current_snapshot[cand_key] = known_snapshot[cand_key]
                             continue
 
                         # New process candidate: inspect with bounded hashing
@@ -294,21 +352,23 @@ class ProcessMonitor:
                     except (psutil.NoSuchProcess, psutil.AccessDenied):
                         continue
 
-            if not self._initialized:
-                self._initialized = True
-                self._known_processes = current_snapshot
-                return []
+            with self._state_lock:
+                if not self._initialized:
+                    self._initialized = True
+                    self._known_processes = current_snapshot
+                    return []
 
-            known_keys = set(self._known_processes.keys())
-            current_keys = set(current_snapshot.keys())
+                known_keys = set(self._known_processes.keys())
+                current_keys = set(current_snapshot.keys())
 
-            new_keys = current_keys - known_keys
-            stopped_keys = known_keys - current_keys
+                new_keys = current_keys - known_keys
+                stopped_keys = known_keys - current_keys
 
             # 1. Process Starts (PROCESS_STARTED)
             for key in new_keys:
                 rec = current_snapshot[key]
-                self._known_processes[key] = rec
+                with self._state_lock:
+                    self._known_processes[key] = rec
                 sev = EventSeverity.LOW if rec.security_signals else EventSeverity.INFO
                 signals_text = f" | Signals: {', '.join(rec.security_signals)}" if rec.security_signals else ""
                 evt = SecurityEvent.create(
@@ -340,7 +400,8 @@ class ProcessMonitor:
 
             # 2. Process Stops (PROCESS_STOPPED)
             for key in stopped_keys:
-                old_rec = self._known_processes.pop(key, None)
+                with self._state_lock:
+                    old_rec = self._known_processes.pop(key, None)
                 proc_name = old_rec.name if old_rec else f"PID {key[0]}"
                 proc_exe = old_rec.exe if old_rec else None
 
@@ -368,6 +429,7 @@ class ProcessMonitor:
 
     def get_running_processes(self, limit: int = 100) -> List[ProcessRecord]:
         """Returns snapshot of current running processes sorted by name and PID."""
-        procs = list(self._known_processes.values())
+        with self._state_lock:
+            procs = list(self._known_processes.values())
         procs.sort(key=lambda x: (x.name.lower(), x.pid))
         return procs[:limit]
