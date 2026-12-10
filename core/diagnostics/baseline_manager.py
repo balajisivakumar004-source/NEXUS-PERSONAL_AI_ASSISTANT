@@ -14,11 +14,32 @@ class BaselineManager:
     INCIDENTS_FILE = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../data/incidents_history.json"))
 
     @classmethod
+    def _get_diagnostics_dir(cls) -> str:
+        from core.config.test_isolation import resolve_path_for_mode
+        return str(
+            resolve_path_for_mode(
+                os.path.dirname(cls.BASELINE_FILE),
+                "diagnostics",
+                "NEXUS_DIAGNOSTICS_DIR",
+                is_dir=True,
+            )
+        )
+
+    @classmethod
+    def _get_baseline_file(cls) -> str:
+        return os.path.join(cls._get_diagnostics_dir(), "diagnostic_baseline.json")
+
+    @classmethod
+    def _get_incidents_file(cls) -> str:
+        return os.path.join(cls._get_diagnostics_dir(), "incidents_history.json")
+
+    @classmethod
     def create_baseline(cls, full_diagnostic_report: Dict[str, Any], label: str = "Known Good Baseline") -> Dict[str, Any]:
         """
         Extracts a clean, safe diagnostic baseline from a passing full diagnostic run.
         """
-        os.makedirs(os.path.dirname(cls.BASELINE_FILE), exist_ok=True)
+        baseline_file = cls._get_baseline_file()
+        os.makedirs(os.path.dirname(baseline_file), exist_ok=True)
         
         level1 = full_diagnostic_report.get("level1_health", full_diagnostic_report)
         level2 = full_diagnostic_report.get("level2_realworld_qa", {})
@@ -62,7 +83,7 @@ class BaselineManager:
             }
         }
 
-        with open(cls.BASELINE_FILE, "w", encoding="utf-8") as f:
+        with open(baseline_file, "w", encoding="utf-8") as f:
             json.dump(baseline_payload, f, indent=2)
 
         return baseline_payload
@@ -70,9 +91,10 @@ class BaselineManager:
     @classmethod
     def get_baseline(cls) -> Optional[Dict[str, Any]]:
         """Loads existing baseline if present."""
-        if os.path.exists(cls.BASELINE_FILE):
+        baseline_file = cls._get_baseline_file()
+        if os.path.exists(baseline_file):
             try:
-                with open(cls.BASELINE_FILE, "r", encoding="utf-8") as f:
+                with open(baseline_file, "r", encoding="utf-8") as f:
                     return json.load(f)
             except Exception:
                 return None
@@ -81,9 +103,10 @@ class BaselineManager:
     @classmethod
     def delete_baseline(cls) -> bool:
         """Removes existing baseline."""
-        if os.path.exists(cls.BASELINE_FILE):
+        baseline_file = cls._get_baseline_file()
+        if os.path.exists(baseline_file):
             try:
-                os.remove(cls.BASELINE_FILE)
+                os.remove(baseline_file)
                 return True
             except Exception:
                 return False
@@ -93,11 +116,12 @@ class BaselineManager:
     def record_incident(cls, incident: Dict[str, Any]):
         """Persists incident report history (sanitized)."""
         try:
-            os.makedirs(os.path.dirname(cls.INCIDENTS_FILE), exist_ok=True)
+            incidents_file = cls._get_incidents_file()
+            os.makedirs(os.path.dirname(incidents_file), exist_ok=True)
             incidents = []
-            if os.path.exists(cls.INCIDENTS_FILE):
+            if os.path.exists(incidents_file):
                 try:
-                    with open(cls.INCIDENTS_FILE, "r", encoding="utf-8") as f:
+                    with open(incidents_file, "r", encoding="utf-8") as f:
                         incidents = json.load(f)
                 except Exception:
                     incidents = []
@@ -106,7 +130,7 @@ class BaselineManager:
             if len(incidents) > 20:
                 incidents = incidents[-20:]
 
-            with open(cls.INCIDENTS_FILE, "w", encoding="utf-8") as f:
+            with open(incidents_file, "w", encoding="utf-8") as f:
                 json.dump(incidents, f, indent=2)
         except Exception:
             pass
@@ -114,9 +138,10 @@ class BaselineManager:
     @classmethod
     def get_incidents(cls) -> List[Dict[str, Any]]:
         """Returns list of recorded incidents."""
-        if os.path.exists(cls.INCIDENTS_FILE):
+        incidents_file = cls._get_incidents_file()
+        if os.path.exists(incidents_file):
             try:
-                with open(cls.INCIDENTS_FILE, "r", encoding="utf-8") as f:
+                with open(incidents_file, "r", encoding="utf-8") as f:
                     return json.load(f)
             except Exception:
                 return []

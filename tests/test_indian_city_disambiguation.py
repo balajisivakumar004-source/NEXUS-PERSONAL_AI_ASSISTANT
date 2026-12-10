@@ -77,7 +77,7 @@ class TestIndianCityDisambiguation(unittest.TestCase):
         self.assertIn("viewbox=68.1,35.5,97.4,6.5", called_url)
         self.assertIn("bounded=0", called_url)
         self.assertIn("format=json", called_url)
-        self.assertIn("limit=1", called_url)
+        self.assertIn("limit=3", called_url)
         self.assertIn("addressdetails=1", called_url)
 
         # 5. Assert coordinates and location

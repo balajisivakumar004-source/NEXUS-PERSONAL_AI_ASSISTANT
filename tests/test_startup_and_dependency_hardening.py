@@ -7,10 +7,12 @@ secret redaction, PID lifecycle, and DNS rebinding protections.
 """
 
 import unittest
+import json
 import os
 import sys
 import tempfile
 import shutil
+from pathlib import Path
 from unittest.mock import patch
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -161,22 +163,44 @@ class TestStartupAndDependencyHardening(unittest.TestCase):
         self.assertFalse(cfg["server"]["debug"])
 
     def test_08_pid_file_lifecycle_and_stale_detection(self):
-        """Test PID acquisition and cleanup in an isolated test directory."""
-        test_dir = tempfile.mkdtemp(prefix="nexus_pid_test_")
-        test_pid_file = os.path.join(test_dir, "nexus_server.pid")
-        try:
-            with patch("core.utils.startup_validator.PID_FILE", test_pid_file):
-                # Acquire PID
-                self.assertTrue(acquire_pid_file())
-                self.assertTrue(os.path.exists(test_pid_file))
-                with open(test_pid_file, "r") as f:
-                    self.assertEqual(int(f.read().strip()), os.getpid())
+        """Test PID acquisition, schema_version=1 JSON record, fail-closed legacy check, and cleanup in an isolated directory."""
+        from core.utils import startup_validator
 
-                # Release PID
-                remove_pid_file()
-                self.assertFalse(os.path.exists(test_pid_file))
-        finally:
-            shutil.rmtree(test_dir, ignore_errors=True)
+        with tempfile.TemporaryDirectory(prefix="nexus_pid_test_") as test_dir:
+            tmp_path = Path(test_dir)
+            test_pid_file = tmp_path / "nexus_server.pid"
+            malformed_pid_file = tmp_path / "legacy_malformed.pid"
+            malformed_pid_file.write_text("999999", encoding="utf-8")
+
+            with patch.dict(
+                os.environ,
+                {
+                    "NEXUS_TEST_MODE": "1",
+                    "NEXUS_TEST_DATA_DIR": str(tmp_path),
+                    "NEXUS_AUTH_DIR": str(tmp_path / "auth"),
+                },
+                clear=False,
+            ):
+                try:
+                    # Acquire PID using supported override interface
+                    self.assertTrue(acquire_pid_file(pid_file_override=test_pid_file))
+                    self.assertTrue(test_pid_file.exists())
+                    record = json.loads(test_pid_file.read_text(encoding="utf-8"))
+                    self.assertEqual(record["schema_version"], 1)
+                    self.assertEqual(record["pid"], os.getpid())
+                    self.assertTrue(isinstance(record.get("instance_id"), str) and len(record["instance_id"]) > 0)
+                    self.assertTrue((tmp_path / "nexus_server.pid.lock").exists())
+
+                    # Release PID cleanly
+                    remove_pid_file()
+                    self.assertFalse(test_pid_file.exists())
+                    self.assertIsNone(startup_validator._PID_LOCK_FD)
+
+                    # Legacy plain-text/malformed PID record must fail closed
+                    self.assertFalse(acquire_pid_file(pid_file_override=malformed_pid_file))
+                    self.assertIsNone(startup_validator._PID_LOCK_FD)
+                finally:
+                    remove_pid_file()
 
     def test_09_duplicate_instance_detection(self):
         """Test check_port_availability detects when port 3000 is active."""
@@ -184,15 +208,46 @@ class TestStartupAndDependencyHardening(unittest.TestCase):
         self.assertIn(status, ["AVAILABLE", "NEXUS_RUNNING", "PORT_OCCUPIED_OTHER"])
 
     def test_10_legacy_pc_bridge_contained(self):
-        """Test that legacy PC Control endpoints remain decommissioned (401 or 403)."""
-        try:
-            from server.server import app
-        except ImportError:
-            import server
-            app = server.app if hasattr(server, 'app') else server.server.app
-        client = app.test_client()
-        res = client.post("/api/pc/action", json={"action": "click", "x": 100, "y": 100})
-        self.assertIn(res.status_code, [401, 403])
+        """Test that legacy PC Control endpoints remain decommissioned (401 or 403) under isolated test-mode import."""
+        with tempfile.TemporaryDirectory(prefix="nexus_pc_bridge_test_") as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            for sub in ("auth", "logs", "vault", "shield", "schedule", "memory"):
+                (tmp_root / sub).mkdir(parents=True, exist_ok=True)
+            with patch.dict(
+                os.environ,
+                {
+                    "NEXUS_TEST_MODE": "1",
+                    "NEXUS_TEST_DATA_DIR": str(tmp_root),
+                    "NEXUS_AUTH_DIR": str(tmp_root / "auth"),
+                    "NEXUS_LOG_DIR": str(tmp_root / "logs"),
+                    "NEXUS_VAULT_DIR": str(tmp_root / "vault"),
+                    "NEXUS_VAULT_DB": str(tmp_root / "vault" / "vault.db"),
+                    "NEXUS_MEMORY_FILE": str(tmp_root / "memory" / "memory.json"),
+                    "NEXUS_SCHEDULE_DB": str(tmp_root / "schedule" / "schedule.db"),
+                },
+                clear=False,
+            ):
+                from importlib import import_module
+                _sentinel = object()
+                prev_server_mod = sys.modules.get("server.server", _sentinel)
+                prev_server_pkg = sys.modules.get("server", _sentinel)
+                try:
+                    sys.modules.pop("server.server", None)
+                    if prev_server_pkg is not _sentinel and hasattr(prev_server_pkg, "server"):
+                        delattr(prev_server_pkg, "server")
+                    server_mod = import_module("server.server")
+                    client = server_mod.app.test_client()
+                    res = client.post("/api/pc/action", json={"action": "click", "x": 100, "y": 100})
+                    self.assertIn(res.status_code, [401, 403])
+                finally:
+                    if prev_server_mod is _sentinel:
+                        sys.modules.pop("server.server", None)
+                        if prev_server_pkg is not _sentinel and hasattr(prev_server_pkg, "server"):
+                            delattr(prev_server_pkg, "server")
+                    else:
+                        sys.modules["server.server"] = prev_server_mod
+                        if prev_server_pkg is not _sentinel:
+                            setattr(prev_server_pkg, "server", prev_server_mod)
 
 
 if __name__ == "__main__":

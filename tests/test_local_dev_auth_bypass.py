@@ -23,6 +23,7 @@ import shutil
 import json
 import sqlite3
 from pathlib import Path
+from unittest.mock import patch
 
 # Enforce test isolation before any imports
 os.environ["NEXUS_TEST_MODE"] = "1"
@@ -185,25 +186,31 @@ class TestLocalDevAuthBypass(unittest.TestCase):
         self.assertEqual(reason, "DEV_BYPASS_NOT_CONFIGURED")
         self.assertIsNone(princ)
 
-        # Configured, loopback bind -> authorized without request object
-        os.environ["NEXUS_LOCAL_DEV_AUTH_BYPASS"] = "true"
-        ok, reason, princ = evaluate_dev_bypass(None, "127.0.0.1")
-        self.assertTrue(ok)
-        self.assertEqual(reason, "DEV_BYPASS_AUTHORIZED")
-        self.assertIsNotNone(princ)
-        self.assertEqual(princ["role"], "DEVELOPER")
+        # Configured under NEXUS_TEST_MODE=1 -> must fail closed
+        with patch.dict(os.environ, {"NEXUS_TEST_MODE": "1", "NEXUS_LOCAL_DEV_AUTH_BYPASS": "true"}):
+            ok, reason, princ = evaluate_dev_bypass(None, "127.0.0.1")
+            self.assertFalse(ok)
+            self.assertEqual(reason, "DEV_BYPASS_TEST_MODE_REJECTED")
+            self.assertIsNone(princ)
 
-        # Configured, but production env
-        os.environ["NEXUS_ENV"] = "production"
-        ok, reason, princ = evaluate_dev_bypass(None, "127.0.0.1")
-        self.assertFalse(ok)
-        self.assertEqual(reason, "DEV_BYPASS_PROD_REJECTED")
-        os.environ.pop("NEXUS_ENV", None)
+        with patch.dict(os.environ, {"NEXUS_TEST_MODE": "0", "NEXUS_LOCAL_DEV_AUTH_BYPASS": "true"}):
+            # Configured, loopback bind -> authorized without request object
+            ok, reason, princ = evaluate_dev_bypass(None, "127.0.0.1")
+            self.assertTrue(ok)
+            self.assertEqual(reason, "DEV_BYPASS_AUTHORIZED")
+            self.assertIsNotNone(princ)
+            self.assertEqual(princ["role"], "DEVELOPER")
 
-        # Configured, but non-loopback bind
-        ok, reason, princ = evaluate_dev_bypass(None, "0.0.0.0")
-        self.assertFalse(ok)
-        self.assertEqual(reason, "DEV_BYPASS_NON_LOOPBACK_BIND_REJECTED")
+            # Configured, but production env
+            with patch.dict(os.environ, {"NEXUS_ENV": "production"}):
+                ok, reason, princ = evaluate_dev_bypass(None, "127.0.0.1")
+                self.assertFalse(ok)
+                self.assertEqual(reason, "DEV_BYPASS_PROD_REJECTED")
+
+            # Configured, but non-loopback bind
+            ok, reason, princ = evaluate_dev_bypass(None, "0.0.0.0")
+            self.assertFalse(ok)
+            self.assertEqual(reason, "DEV_BYPASS_NON_LOOPBACK_BIND_REJECTED")
 
     def test_07_dev_csrf_token_runtime_unpredictability(self):
         """Token must be dynamically generated via secrets module, not a hardcoded constant."""
@@ -250,29 +257,28 @@ class TestLocalDevAuthBypass(unittest.TestCase):
         self.assertEqual(res.status_code, 401)
 
     def test_11_bypass_enabled_loopback_access_success(self):
-        """When NEXUS_LOCAL_DEV_AUTH_BYPASS=true on loopback, /api/auth/status returns authenticated and protected endpoints succeed."""
-        os.environ["NEXUS_LOCAL_DEV_AUTH_BYPASS"] = "true"
+        """When NEXUS_LOCAL_DEV_AUTH_BYPASS=true on loopback outside test mode, /api/auth/status returns authenticated and protected endpoints succeed."""
+        with patch.dict(os.environ, {"NEXUS_TEST_MODE": "0", "NEXUS_LOCAL_DEV_AUTH_BYPASS": "true"}):
+            resp = self.client.get("/api/auth/status")
+            self.assertEqual(resp.status_code, 200)
+            data = resp.get_json()
+            self.assertTrue(data.get("authenticated"))
+            self.assertTrue(data.get("dev_bypass"))
+            self.assertEqual(data["user"]["username"], "Local Developer")
+            self.assertEqual(data["user"]["role"], "DEVELOPER")
+            self.assertTrue(data.get("csrf_token"))
 
-        resp = self.client.get("/api/auth/status")
-        self.assertEqual(resp.status_code, 200)
-        data = resp.get_json()
-        self.assertTrue(data.get("authenticated"))
-        self.assertTrue(data.get("dev_bypass"))
-        self.assertEqual(data["user"]["username"], "Local Developer")
-        self.assertEqual(data["user"]["role"], "DEVELOPER")
-        self.assertTrue(data.get("csrf_token"))
+            # Protected endpoint should succeed
+            res = self.client.get("/api/tasks")
+            self.assertEqual(res.status_code, 200)
 
-        # Protected endpoint should succeed
-        res = self.client.get("/api/tasks")
-        self.assertEqual(res.status_code, 200)
-
-        # Ephemeral check: sessions.db must NOT contain any rows for dev_bypass
-        conn = sqlite3.connect(str(self.session_db_path))
-        cursor = conn.cursor()
-        cursor.execute("SELECT COUNT(*) FROM sessions WHERE username = 'Local Developer'")
-        count = cursor.fetchone()[0]
-        conn.close()
-        self.assertEqual(count, 0, "Dev bypass must NOT persist ephemeral session to sessions.db")
+            # Ephemeral check: sessions.db must NOT contain any rows for dev_bypass
+            conn = sqlite3.connect(str(self.session_db_path))
+            cursor = conn.cursor()
+            cursor.execute("SELECT COUNT(*) FROM sessions WHERE username = 'Local Developer'")
+            count = cursor.fetchone()[0]
+            conn.close()
+            self.assertEqual(count, 0, "Dev bypass must NOT persist ephemeral session to sessions.db")
 
     def test_12_bypass_rejected_in_production(self):
         """Bypass must fail closed if NEXUS_ENV=production, even if bypass flag is true."""
@@ -334,193 +340,185 @@ class TestLocalDevAuthBypass(unittest.TestCase):
 
     def test_17_admin_endpoints_strictly_forbidden_under_dev_bypass(self):
         """Dev principal (role='DEVELOPER') must receive 403 Forbidden on all administrative endpoints."""
-        os.environ["NEXUS_LOCAL_DEV_AUTH_BYPASS"] = "true"
+        with patch.dict(os.environ, {"NEXUS_TEST_MODE": "0", "NEXUS_LOCAL_DEV_AUTH_BYPASS": "true"}):
+            admin_endpoints = [
+                ("/api/shield/policies", "POST", {"policy_id": "test"}),
+                ("/api/shield/actions", "POST", {"action_id": "test"}),
+                ("/api/shield/mode", "POST", {"mode": "enforcing"}),
+                ("/api/shield/devices/enroll", "POST", {"device_id": "dev-1"}),
+                ("/api/shield/devices/revoke", "POST", {"device_id": "dev-1"}),
+                ("/api/auth/revoke-all", "POST", {}),
+            ]
 
-        admin_endpoints = [
-            ("/api/shield/policies", "POST", {"policy_id": "test"}),
-            ("/api/shield/actions", "POST", {"action_id": "test"}),
-            ("/api/shield/mode", "POST", {"mode": "enforcing"}),
-            ("/api/shield/devices/enroll", "POST", {"device_id": "dev-1"}),
-            ("/api/shield/devices/revoke", "POST", {"device_id": "dev-1"}),
-            ("/api/auth/revoke-all", "POST", {}),
-        ]
-
-        from core.auth.dev_bypass import get_dev_csrf_token
-        valid_token = get_dev_csrf_token()
-        for path, method, payload in admin_endpoints:
-            if method == "POST":
-                res = self.client.post(path, json=payload, headers={"X-CSRF-Token": valid_token})
-                self.assertEqual(res.status_code, 403, f"Expected 403 on admin path {path}, got {res.status_code}")
-                data = res.get_json()
-                self.assertIn("Administrative privileges required", data.get("error", ""))
+            from core.auth.dev_bypass import get_dev_csrf_token
+            valid_token = get_dev_csrf_token()
+            for path, method, payload in admin_endpoints:
+                if method == "POST":
+                    res = self.client.post(path, json=payload, headers={"X-CSRF-Token": valid_token})
+                    self.assertEqual(res.status_code, 403, f"Expected 403 on admin path {path}, got {res.status_code}")
+                    data = res.get_json()
+                    self.assertIn("Administrative privileges required", data.get("error", ""))
 
     def test_18_cross_origin_mutating_requests_rejected_under_dev_bypass(self):
         """Mutating requests with an external Origin or Referer header must be rejected with 403."""
-        os.environ["NEXUS_LOCAL_DEV_AUTH_BYPASS"] = "true"
-
-        headers = {
-            "Origin": "https://attacker.evil.com",
-            "Referer": "https://attacker.evil.com/page",
-        }
-        res = self.client.post("/api/shield/refresh", json={}, headers=headers)
-        self.assertEqual(res.status_code, 403)
-        data = res.get_json()
-        self.assertIn("Untrusted cross-origin request rejected", data.get("error", ""))
+        with patch.dict(os.environ, {"NEXUS_TEST_MODE": "0", "NEXUS_LOCAL_DEV_AUTH_BYPASS": "true"}):
+            headers = {
+                "Origin": "https://attacker.evil.com",
+                "Referer": "https://attacker.evil.com/page",
+            }
+            res = self.client.post("/api/shield/refresh", json={}, headers=headers)
+            self.assertEqual(res.status_code, 403)
+            data = res.get_json()
+            self.assertIn("Untrusted cross-origin request rejected", data.get("error", ""))
 
     def test_19_normal_owner_authentication_unaffected(self):
         """Existing owner login and admin functionality work completely unaffected by dev bypass."""
-        os.environ["NEXUS_LOCAL_DEV_AUTH_BYPASS"] = "true"
+        with patch.dict(os.environ, {"NEXUS_TEST_MODE": "0", "NEXUS_LOCAL_DEV_AUTH_BYPASS": "true"}):
+            # Login as synthetic owner
+            login_resp = self.client.post("/api/auth/login", json={
+                "username": self.owner_user,
+                "password": self.owner_pass,
+            })
+            self.assertEqual(login_resp.status_code, 200)
+            login_data = login_resp.get_json()
+            self.assertTrue(login_data["success"])
+            csrf_token = login_data["csrf_token"]
 
-        # Login as synthetic owner
-        login_resp = self.client.post("/api/auth/login", json={
-            "username": self.owner_user,
-            "password": self.owner_pass,
-        })
-        self.assertEqual(login_resp.status_code, 200)
-        login_data = login_resp.get_json()
-        self.assertTrue(login_data["success"])
-        csrf_token = login_data["csrf_token"]
+            # Status should now report real owner session (not dev bypass)
+            status_resp = self.client.get("/api/auth/status")
+            status_data = status_resp.get_json()
+            self.assertTrue(status_data["authenticated"])
+            self.assertFalse(status_data["dev_bypass"])
+            self.assertEqual(status_data["user"]["username"], self.owner_user)
+            self.assertEqual(status_data["user"]["role"], "ADMIN")
 
-        # Status should now report real owner session (not dev bypass)
-        status_resp = self.client.get("/api/auth/status")
-        status_data = status_resp.get_json()
-        self.assertTrue(status_data["authenticated"])
-        self.assertFalse(status_data["dev_bypass"])
-        self.assertEqual(status_data["user"]["username"], self.owner_user)
-        self.assertEqual(status_data["user"]["role"], "ADMIN")
+            # Admin operation should succeed for real owner
+            admin_res = self.client.post(
+                "/api/shield/mode",
+                json={"mode": "permissive"},
+                headers={"X-CSRF-Token": csrf_token}
+            )
+            self.assertIn(admin_res.status_code, (200, 400))  # 200 or mode validation, not 403
 
-        # Admin operation should succeed for real owner
-        admin_res = self.client.post(
-            "/api/shield/mode",
-            json={"mode": "permissive"},
-            headers={"X-CSRF-Token": csrf_token}
-        )
-        self.assertIn(admin_res.status_code, (200, 400))  # 200 or mode validation, not 403
+            # Logout works
+            logout_resp = self.client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf_token})
+            self.assertEqual(logout_resp.status_code, 200)
 
-        # Logout works
-        logout_resp = self.client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf_token})
-        self.assertEqual(logout_resp.status_code, 200)
-
-        # After logout, falls back to dev bypass
-        fallback_resp = self.client.get("/api/auth/status")
-        fallback_data = fallback_resp.get_json()
-        self.assertTrue(fallback_data["authenticated"])
-        self.assertTrue(fallback_data["dev_bypass"])
+            # After logout, falls back to dev bypass
+            fallback_resp = self.client.get("/api/auth/status")
+            fallback_data = fallback_resp.get_json()
+            self.assertTrue(fallback_data["authenticated"])
+            self.assertTrue(fallback_data["dev_bypass"])
 
     def test_20_audit_logging_under_dev_bypass(self):
         """Bypass activity is logged into auth audit without leaking credentials."""
-        os.environ["NEXUS_LOCAL_DEV_AUTH_BYPASS"] = "true"
+        with patch.dict(os.environ, {"NEXUS_TEST_MODE": "0", "NEXUS_LOCAL_DEV_AUTH_BYPASS": "true"}):
+            # Make status and protected calls
+            self.client.get("/api/auth/status")
+            self.client.get("/api/tasks")
 
-        # Make status and protected calls
-        self.client.get("/api/auth/status")
-        self.client.get("/api/tasks")
+            # Check log file
+            self.assertTrue(self.audit_log_path.exists())
+            with open(self.audit_log_path, "r", encoding="utf-8") as f:
+                log_contents = f.read()
 
-        # Check log file
-        self.assertTrue(self.audit_log_path.exists())
-        with open(self.audit_log_path, "r", encoding="utf-8") as f:
-            log_contents = f.read()
-
-        self.assertIn("LOCAL_DEV_AUTH_BYPASS", log_contents)
-        self.assertIn("Local Developer", log_contents)
-        # Verify no sensitive password leaked
-        self.assertNotIn(self.owner_pass, log_contents)
+            self.assertIn("LOCAL_DEV_AUTH_BYPASS", log_contents)
+            self.assertIn("Local Developer", log_contents)
+            # Verify no sensitive password leaked
+            self.assertNotIn(self.owner_pass, log_contents)
 
     def test_21_dev_bypass_mutating_requests_require_valid_csrf(self):
         """Mutating requests under dev bypass must strictly validate X-CSRF-Token."""
         from core.auth.dev_bypass import get_dev_csrf_token
-        os.environ["NEXUS_LOCAL_DEV_AUTH_BYPASS"] = "true"
+        with patch.dict(os.environ, {"NEXUS_TEST_MODE": "0", "NEXUS_LOCAL_DEV_AUTH_BYPASS": "true"}):
+            valid_token = get_dev_csrf_token()
 
-        valid_token = get_dev_csrf_token()
+            # 1. Missing token must be rejected with 403
+            res_missing = self.client.post("/api/shield/refresh", json={})
+            self.assertEqual(res_missing.status_code, 403)
+            self.assertIn("CSRF verification failed", res_missing.get_json().get("error", ""))
 
-        # 1. Missing token must be rejected with 403
-        res_missing = self.client.post("/api/shield/refresh", json={})
-        self.assertEqual(res_missing.status_code, 403)
-        self.assertIn("CSRF verification failed", res_missing.get_json().get("error", ""))
+            # 2. Invalid/bogus token must be rejected with 403
+            res_invalid = self.client.post(
+                "/api/shield/refresh",
+                json={},
+                headers={"X-CSRF-Token": "invalid_bogus_token"}
+            )
+            self.assertEqual(res_invalid.status_code, 403)
+            self.assertIn("CSRF verification failed", res_invalid.get_json().get("error", ""))
 
-        # 2. Invalid/bogus token must be rejected with 403
-        res_invalid = self.client.post(
-            "/api/shield/refresh",
-            json={},
-            headers={"X-CSRF-Token": "invalid_bogus_token"}
-        )
-        self.assertEqual(res_invalid.status_code, 403)
-        self.assertIn("CSRF verification failed", res_invalid.get_json().get("error", ""))
+            # 3. Mismatched token must be rejected with 403
+            mismatched_token = valid_token[:-1] + ("A" if valid_token[-1] != "A" else "B")
+            res_mismatched = self.client.post(
+                "/api/shield/refresh",
+                json={},
+                headers={"X-CSRF-Token": mismatched_token}
+            )
+            self.assertEqual(res_mismatched.status_code, 403)
+            self.assertIn("CSRF verification failed", res_mismatched.get_json().get("error", ""))
 
-        # 3. Mismatched token must be rejected with 403
-        mismatched_token = valid_token[:-1] + ("A" if valid_token[-1] != "A" else "B")
-        res_mismatched = self.client.post(
-            "/api/shield/refresh",
-            json={},
-            headers={"X-CSRF-Token": mismatched_token}
-        )
-        self.assertEqual(res_mismatched.status_code, 403)
-        self.assertIn("CSRF verification failed", res_mismatched.get_json().get("error", ""))
-
-        # 4. Valid runtime token must succeed with 200
-        res_valid = self.client.post(
-            "/api/shield/refresh",
-            json={},
-            headers={"X-CSRF-Token": valid_token}
-        )
-        self.assertEqual(res_valid.status_code, 200)
+            # 4. Valid runtime token must succeed with 200
+            res_valid = self.client.post(
+                "/api/shield/refresh",
+                json={},
+                headers={"X-CSRF-Token": valid_token}
+            )
+            self.assertEqual(res_valid.status_code, 200)
 
     def test_22_dev_bypass_missing_origin_and_referer_requires_csrf(self):
         """Omitting Origin and Referer must NOT bypass CSRF token validation."""
         from core.auth.dev_bypass import get_dev_csrf_token
-        os.environ["NEXUS_LOCAL_DEV_AUTH_BYPASS"] = "true"
+        with patch.dict(os.environ, {"NEXUS_TEST_MODE": "0", "NEXUS_LOCAL_DEV_AUTH_BYPASS": "true"}):
+            valid_token = get_dev_csrf_token()
 
-        valid_token = get_dev_csrf_token()
+            # Explicitly ensure no Origin or Referer
+            res_no_headers = self.client.post(
+                "/api/shield/refresh",
+                json={},
+                environ_overrides={"HTTP_ORIGIN": "", "HTTP_REFERER": ""}
+            )
+            self.assertEqual(res_no_headers.status_code, 403, "Missing Origin/Referer must not bypass CSRF check")
 
-        # Explicitly ensure no Origin or Referer
-        res_no_headers = self.client.post(
-            "/api/shield/refresh",
-            json={},
-            environ_overrides={"HTTP_ORIGIN": "", "HTTP_REFERER": ""}
-        )
-        self.assertEqual(res_no_headers.status_code, 403, "Missing Origin/Referer must not bypass CSRF check")
-
-        # Supplying valid token without Origin/Referer succeeds
-        res_with_token = self.client.post(
-            "/api/shield/refresh",
-            json={},
-            headers={"X-CSRF-Token": valid_token},
-            environ_overrides={"HTTP_ORIGIN": "", "HTTP_REFERER": ""}
-        )
-        self.assertEqual(res_with_token.status_code, 200)
+            # Supplying valid token without Origin/Referer succeeds
+            res_with_token = self.client.post(
+                "/api/shield/refresh",
+                json={},
+                headers={"X-CSRF-Token": valid_token},
+                environ_overrides={"HTTP_ORIGIN": "", "HTTP_REFERER": ""}
+            )
+            self.assertEqual(res_with_token.status_code, 200)
 
     def test_23_dev_bypass_external_origin_rejected_even_with_valid_token(self):
         """Cross-origin requests from external origin must be rejected with 403 even if token is present."""
         from core.auth.dev_bypass import get_dev_csrf_token
-        os.environ["NEXUS_LOCAL_DEV_AUTH_BYPASS"] = "true"
-
-        valid_token = get_dev_csrf_token()
-        res = self.client.post(
-            "/api/shield/refresh",
-            json={},
-            headers={
-                "Origin": "https://malicious-website.com",
-                "X-CSRF-Token": valid_token
-            }
-        )
-        self.assertEqual(res.status_code, 403)
-        self.assertIn("Untrusted cross-origin request rejected", res.get_json().get("error", ""))
+        with patch.dict(os.environ, {"NEXUS_TEST_MODE": "0", "NEXUS_LOCAL_DEV_AUTH_BYPASS": "true"}):
+            valid_token = get_dev_csrf_token()
+            res = self.client.post(
+                "/api/shield/refresh",
+                json={},
+                headers={
+                    "Origin": "https://malicious-website.com",
+                    "X-CSRF-Token": valid_token
+                }
+            )
+            self.assertEqual(res.status_code, 403)
+            self.assertIn("Untrusted cross-origin request rejected", res.get_json().get("error", ""))
 
     def test_24_dev_bypass_valid_local_origin_with_token_succeeds(self):
         """Valid local application request with loopback Origin and valid token succeeds."""
         from core.auth.dev_bypass import get_dev_csrf_token
-        os.environ["NEXUS_LOCAL_DEV_AUTH_BYPASS"] = "true"
-
-        valid_token = get_dev_csrf_token()
-        res = self.client.post(
-            "/api/shield/refresh",
-            json={},
-            headers={
-                "Origin": "http://127.0.0.1:3000",
-                "Referer": "http://127.0.0.1:3000/",
-                "X-CSRF-Token": valid_token
-            }
-        )
-        self.assertEqual(res.status_code, 200)
+        with patch.dict(os.environ, {"NEXUS_TEST_MODE": "0", "NEXUS_LOCAL_DEV_AUTH_BYPASS": "true"}):
+            valid_token = get_dev_csrf_token()
+            res = self.client.post(
+                "/api/shield/refresh",
+                json={},
+                headers={
+                    "Origin": "http://127.0.0.1:3000",
+                    "Referer": "http://127.0.0.1:3000/",
+                    "X-CSRF-Token": valid_token
+                }
+            )
+            self.assertEqual(res.status_code, 200)
 
     def test_25_dev_bypass_rejected_for_reverse_proxy_forwarded_for(self):
         """Bypass must reject requests with non-loopback X-Forwarded-For reverse proxy header."""
@@ -553,6 +551,18 @@ class TestLocalDevAuthBypass(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertIn(b"<!DOCTYPE html>", resp.data)
         self.assertIn(b"nexus-auth-overlay", resp.data)
+
+    def test_28_test_mode_always_rejects_dev_bypass(self):
+        """NEXUS_TEST_MODE=1 must fail closed even when NEXUS_LOCAL_DEV_AUTH_BYPASS=true."""
+        with patch.dict(os.environ, {"NEXUS_TEST_MODE": "1", "NEXUS_LOCAL_DEV_AUTH_BYPASS": "true"}):
+            resp = self.client.get("/api/auth/status")
+            self.assertEqual(resp.status_code, 200)
+            data = resp.get_json()
+            self.assertFalse(data.get("authenticated"))
+            self.assertFalse(data.get("dev_bypass", False))
+
+            res = self.client.get("/api/tasks")
+            self.assertEqual(res.status_code, 401)
 
 
 if __name__ == "__main__":

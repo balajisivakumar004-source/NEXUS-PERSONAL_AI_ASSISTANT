@@ -52,6 +52,7 @@ class ScheduleDatabase:
             return self._mem_conn
         conn = sqlite3.connect(self.db_path, check_same_thread=False, timeout=10.0)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout = 10000;")
         conn.execute("PRAGMA foreign_keys = ON;")
         return conn
 
@@ -77,6 +78,11 @@ class ScheduleDatabase:
                     """)
                     row = conn.execute("SELECT MAX(version) as max_v FROM schema_version;").fetchone()
                     current_version = row["max_v"] if (row and row["max_v"] is not None) else 0
+
+                    if current_version > SCHEMA_VERSION:
+                        raise RuntimeError(
+                            f"Unsupported future schedule.db schema_version v{current_version} > v{SCHEMA_VERSION}"
+                        )
 
                     if current_version < 1:
                         # Migration 1: Base canonical tables

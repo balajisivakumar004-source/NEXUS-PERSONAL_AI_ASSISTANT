@@ -235,6 +235,15 @@ def handle_server_error(e):
         "code": 500
     }), 500
 
+
+@app.after_request
+def apply_security_response_headers(response):
+    """Apply baseline HTTP security response headers without overwriting explicit values."""
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    return response
+
 # ==============================================================================
 # SECURE AUTHENTICATION, AUTHORIZATION & CSRF FILTER (Sub-Phase 1.4)
 # ==============================================================================

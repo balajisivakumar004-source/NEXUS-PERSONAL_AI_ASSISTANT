@@ -99,30 +99,6 @@ class MainActivity : FlutterActivity() {
         return digits
     }
 
-    private fun isAccessibilityServiceEnabled(): Boolean {
-        try {
-            val expectedComponentName = ComponentName(this, NexusAccessibilityService::class.java)
-            val enabledServicesSetting = Settings.Secure.getString(
-                contentResolver,
-                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-            ) ?: return false
-
-            val colonSplitter = TextUtils.SimpleStringSplitter(':')
-            colonSplitter.setString(enabledServicesSetting)
-
-            while (colonSplitter.hasNext()) {
-                val componentNameString = colonSplitter.next()
-                val enabledService = ComponentName.unflattenFromString(componentNameString)
-                if (enabledService != null && enabledService == expectedComponentName) {
-                    return true
-                }
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-        return false
-    }
-
     private fun executeAndroidAction(type: String, target: String, parameters: Map<String, Any> = emptyMap()): Boolean {
         return try {
             val lowerTarget = target.lowercase()
@@ -340,15 +316,6 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "SEND_WHATSAPP_MESSAGE", "WHATSAPP_MESSAGE" -> {
-                    NexusAccessibilityService.requestAutoSend()
-                    if (!isAccessibilityServiceEnabled()) {
-                        try {
-                            val accIntent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                            }
-                            startActivity(accIntent)
-                        } catch (_: Exception) {}
-                    }
                     var message = parameters["message"] as? String ?: target
                     val contact = parameters["contact"] as? String ?: ""
 
@@ -413,13 +380,6 @@ class MainActivity : FlutterActivity() {
                 "OPEN_URL", "BROWSE" -> {
                     val url = if (target.startsWith("http")) target else "https://$target"
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                    startActivity(intent)
-                    true
-                }
-                "OPEN_ACCESSIBILITY_SETTINGS" -> {
-                    val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                    }
                     startActivity(intent)
                     true
                 }

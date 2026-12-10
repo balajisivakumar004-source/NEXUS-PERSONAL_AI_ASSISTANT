@@ -133,15 +133,68 @@ def perform_selective_recovery(
             print(f"  Backup SHA-256:  {src_hash}")
             print(f"  Current SHA-256: {dest_hash}")
 
-            if dry_run:
-                print(f"  [DRY-RUN] Would overwrite {dest_path} with {src_path}")
+            is_conv = (rel_path == "data/conversations.json" or rel_path.endswith("conversations.json"))
+            if is_conv:
+                # D7 & Safeguard 4: Tombstone preservation under shared cross-process lock
+                from server.sync_manager import _conversations_lock
+                with _conversations_lock:
+                    live_tombstones = {}
+                    if os.path.exists(dest_path):
+                        try:
+                            with open(dest_path, "r", encoding="utf-8") as lf:
+                                live_data = json.load(lf)
+                                if isinstance(live_data, dict):
+                                    live_tombstones = live_data.get("__tombstones__", {})
+                        except Exception as e:
+                            print(f"  [WARN] Could not parse live tombstones: {e}")
+                            corrupt_backup = f"{dest_path}.corrupt.{int(time.time()*1000)}"
+                            try:
+                                shutil.copy2(dest_path, corrupt_backup)
+                                print(f"  [NOTICE] Preserved corrupt datastore to {corrupt_backup}")
+                            except Exception:
+                                pass
+
+                    with open(src_path, "r", encoding="utf-8") as sf:
+                        backup_data = json.load(sf)
+
+                    if not isinstance(backup_data, dict):
+                        raise ValueError("Invalid backup conversation datastore schema")
+
+                    # Strip restored backup sessions whose IDs are present in live tombstones
+                    stripped_count = 0
+                    restored_tombstones = backup_data.get("__tombstones__", {})
+                    merged_tombstones = {**restored_tombstones, **live_tombstones}
+                    backup_data["__tombstones__"] = merged_tombstones
+
+                    for tomb_id in list(merged_tombstones.keys()):
+                        if tomb_id in backup_data and tomb_id != "__tombstones__":
+                            del backup_data[tomb_id]
+                            stripped_count += 1
+
+                    if stripped_count > 0:
+                        print(f"  [TOMBSTONE] Pruned {stripped_count} deleted session(s) from restored backup payload.")
+
+                    if dry_run:
+                        print(f"  [DRY-RUN] Would atomically restore {dest_path} preserving {len(merged_tombstones)} tombstone(s)")
+                    else:
+                        os.makedirs(os.path.dirname(dest_path), exist_ok=True)
+                        temp_dest = f"{dest_path}.tmp_restore_{int(time.time()*1000)}"
+                        with open(temp_dest, "w", encoding="utf-8") as tf:
+                            json.dump(backup_data, tf, indent=4)
+                            tf.flush()
+                            os.fsync(tf.fileno())
+                        os.replace(temp_dest, dest_path)
+                        print(f"  [RESTORED] Successfully updated {dest_path} with live tombstones preserved.")
             else:
-                os.makedirs(os.path.dirname(dest_path), exist_ok=True)
-                # Atomic copy
-                temp_dest = f"{dest_path}.tmp_restore_{int(time.time()*1000)}"
-                shutil.copy2(src_path, temp_dest)
-                os.replace(temp_dest, dest_path)
-                print(f"  [RESTORED] Successfully updated {dest_path}")
+                if dry_run:
+                    print(f"  [DRY-RUN] Would overwrite {dest_path} with {src_path}")
+                else:
+                    os.makedirs(os.path.dirname(dest_path), exist_ok=True)
+                    # Atomic copy
+                    temp_dest = f"{dest_path}.tmp_restore_{int(time.time()*1000)}"
+                    shutil.copy2(src_path, temp_dest)
+                    os.replace(temp_dest, dest_path)
+                    print(f"  [RESTORED] Successfully updated {dest_path}")
             restored_items.append(rel_path)
 
         elif os.path.isdir(src_path):

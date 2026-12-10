@@ -1,88 +1,153 @@
 import 'nexus_intent_router.dart';
 import 'phone_task_engine.dart';
-import '../models/phone_task.dart';
 import 'tavily_search_service.dart';
 import 'dart:convert';
-import 'package:http/http.dart' as http;
-import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/message.dart';
 import '../models/schedule.dart';
 import 'auth_service.dart';
-import 'action_manager.dart';
+import 'secure_http_client.dart';
 
 class ApiService {
-  final AuthService _authService = AuthService();
+  final AuthService _authService;
+  final SecureHttpClient _httpClient;
 
-  Future<Map<String, dynamic>> pairDevice(String ip, String port, String code) async {
-    final url = Uri.parse('http://$ip:$port/pair');
-    final response = await http.post(
+  ApiService({
+    AuthService? authService,
+    SecureHttpClient? httpClient,
+  })  : _authService = authService ?? AuthService(),
+        _httpClient = httpClient ??
+            SecureHttpClient(
+              loadTrustedCa: (authService ?? AuthService()).getTrustedCa,
+            );
+
+  Uri _buildHttpsUri(String ip, String port, String path,
+      [Map<String, String>? queryParameters]) {
+    return Uri(
+      scheme: 'https',
+      host: ip.trim(),
+      port: int.parse(port.trim()),
+      path: path,
+      queryParameters: queryParameters,
+    );
+  }
+
+  Future<void> _ensureSuccessOrThrow(
+    SecureHttpResponse response, {
+    required String errorContext,
+    bool clearTokenOn401 = true,
+  }) async {
+    if (response.statusCode == 200) {
+      return;
+    }
+    if (response.statusCode == 401) {
+      if (clearTokenOn401) {
+        await _authService.clearAuthToken();
+      }
+      throw const AuthUnauthorizedException(
+        'Session unauthorized or expired; please re-pair.',
+      );
+    }
+    throw ServerErrorException(
+      '$errorContext (status ${response.statusCode}).',
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<Map<String, dynamic>> pairDevice(
+    String ip,
+    String port,
+    String code, {
+    TrustedCaConfig? overrideCa,
+  }) async {
+    final url = _buildHttpsUri(ip, port, '/pair');
+    final response = await _httpClient.post(
       url,
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'code': code}),
-    ).timeout(const Duration(seconds: 5));
+      timeout: const Duration(seconds: 5),
+      overrideCa: overrideCa,
+    );
 
     if (response.statusCode == 200) {
-      return jsonDecode(response.body);
-    } else {
-      throw Exception(response.body.isNotEmpty ? jsonDecode(response.body)['error'] ?? 'Pairing failed' : 'Pairing failed');
+      return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
     }
+    String message = 'Pairing failed';
+    if (response.body.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map && decoded['error'] != null) {
+          message = decoded['error'].toString();
+        }
+      } catch (_) {}
+    }
+    throw ServerErrorException(message, statusCode: response.statusCode);
   }
 
   Future<Map<String, dynamic>> fetchStatus() async {
     final ip = await _authService.getPairedIp();
-    final port = await _authService.getPairedPort();
+    final port = await _authService.getBridgePort();
     final token = await _authService.getAuthToken();
 
-    if (ip == null || token == null) throw Exception("Device not paired");
+    if (ip == null || token == null) {
+      throw const AuthUnauthorizedException('Device not paired.');
+    }
 
-    final url = Uri.parse('http://$ip:$port/status');
-    final response = await http.get(
+    final url = _buildHttpsUri(ip, port, '/status');
+    final response = await _httpClient.get(
       url,
       headers: {'Authorization': 'Bearer $token'},
-    ).timeout(const Duration(seconds: 4));
+      timeout: const Duration(seconds: 4),
+    );
 
-    if (response.statusCode == 200) {
-      return jsonDecode(response.body);
-    } else if (response.statusCode == 401) {
-      throw Exception("Unauthorized");
-    } else {
-      throw Exception("Failed to load status");
-    }
+    await _ensureSuccessOrThrow(response, errorContext: 'Failed to load status');
+    return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
   }
 
   Future<Map<String, dynamic>> turnOn() async {
     final ip = await _authService.getPairedIp();
-    final port = await _authService.getPairedPort();
+    final port = await _authService.getBridgePort();
     final token = await _authService.getAuthToken();
 
-    final url = Uri.parse('http://$ip:$port/start');
-    final response = await http.post(
+    if (ip == null || token == null) {
+      throw const AuthUnauthorizedException('Device not paired.');
+    }
+
+    final url = _buildHttpsUri(ip, port, '/start');
+    final response = await _httpClient.post(
       url,
       headers: {
         'Content-Type': 'application/json',
         'Authorization': 'Bearer $token',
       },
-    ).timeout(const Duration(seconds: 5));
+      timeout: const Duration(seconds: 5),
+    );
 
-    return jsonDecode(response.body);
+    await _ensureSuccessOrThrow(response, errorContext: 'Bridge start request failed');
+    return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
   }
 
   Future<Map<String, dynamic>> turnOff() async {
     final ip = await _authService.getPairedIp();
-    final port = await _authService.getPairedPort();
+    final port = await _authService.getBridgePort();
     final token = await _authService.getAuthToken();
 
-    final url = Uri.parse('http://$ip:$port/stop');
-    final response = await http.post(
+    if (ip == null || token == null) {
+      throw const AuthUnauthorizedException('Device not paired.');
+    }
+
+    final url = _buildHttpsUri(ip, port, '/stop');
+    final response = await _httpClient.post(
       url,
       headers: {
         'Content-Type': 'application/json',
         'Authorization': 'Bearer $token',
       },
-    ).timeout(const Duration(seconds: 5));
+      timeout: const Duration(seconds: 5),
+    );
 
-    return jsonDecode(response.body);
+    await _ensureSuccessOrThrow(response, errorContext: 'Bridge stop request failed');
+    return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
   }
 
   Future<void> _saveLocalHistory(String sessionId, List<Message> history) async {
@@ -112,165 +177,128 @@ class ApiService {
   Future<List<Message>> fetchHistory({String sessionId = 'default_session'}) async {
     try {
       final ip = await _authService.getPairedIp();
-      final port = await _authService.getPairedPort();
+      final port = await _authService.getApiPort();
       final token = await _authService.getAuthToken();
 
       if (ip != null && token != null) {
         final gmail = await _authService.getGmailEmail() ?? 'guest';
-        final url = Uri.parse('http://$ip:$port/api/sync/history?sessionId=$sessionId&gmail=$gmail');
-        final response = await http.get(
+        final url = _buildHttpsUri(ip, port, '/api/sync/history', {
+          'sessionId': sessionId,
+          'gmail': gmail,
+        });
+        final response = await _httpClient.get(
           url,
           headers: {
             'Authorization': 'Bearer $token',
             'x-gmail-user': gmail,
           },
-        ).timeout(const Duration(seconds: 3));
+          timeout: const Duration(seconds: 3),
+        );
 
-        if (response.statusCode == 200) {
-          final List<dynamic> list = jsonDecode(response.body);
-          final pcMsgs = list.map((x) => Message.fromJson(x)).toList();
-          await _saveLocalHistory(sessionId, pcMsgs);
-          return pcMsgs;
-        }
+        await _ensureSuccessOrThrow(
+          response,
+          errorContext: 'Failed to fetch history',
+        );
+        final List<dynamic> list = jsonDecode(response.body) as List<dynamic>;
+        final pcMsgs = list.map((x) => Message.fromJson(x)).toList();
+        await _saveLocalHistory(sessionId, pcMsgs);
+        return pcMsgs;
       }
+    } on AuthUnauthorizedException {
+      rethrow;
+    } on TlsVerificationException {
+      rethrow;
+    } on InsecureTransportException {
+      rethrow;
+    } on RedirectBlockedException {
+      rethrow;
+    } on TokenMigrationException {
+      rethrow;
     } catch (_) {
       // PC offline: load from local phone storage
     }
     return await _getLocalHistory(sessionId);
   }
 
-  Future<String> _generateGeminiResponse(String text, {List<Message>? conversationHistory}) async {
-    // 1. If paired with NEXUS Backend, route through centralized backend LLM provider
-    try {
-      final ip = await _authService.getPairedIp();
-      final port = await _authService.getPairedPort();
-      if (ip != null && port != null) {
-        final backendUrl = Uri.parse('http://$ip:$port/api/chat');
-        final historyPayload = (conversationHistory ?? []).map((m) => {
-          'role': m.sender == 'user' ? 'user' : 'assistant',
-          'content': m.content
-        }).toList();
-        historyPayload.add({'role': 'user', 'content': text});
+  Future<String> _generateBackendChatResponse(
+    String text, {
+    List<Message>? conversationHistory,
+  }) async {
+    final ip = await _authService.getPairedIp();
+    final port = await _authService.getApiPort();
+    final token = await _authService.getAuthToken();
 
-        final response = await http.post(
-          backendUrl,
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'message': text,
-            'messages': historyPayload,
-            'page': 'chat'
-          }),
-        ).timeout(const Duration(seconds: 12));
-
-        if (response.statusCode == 200) {
-          final data = jsonDecode(response.body);
-          final reply = data['reply'] ?? data['response'] ?? '';
-          if (reply.toString().isNotEmpty) {
-            return reply.toString();
-          }
-        }
-      }
-    } catch (_) {
-      // Fallback to standalone client if backend is temporarily unreachable
+    if (ip == null || ip.isEmpty || token == null || token.isEmpty) {
+      throw const AuthUnauthorizedException(
+        'Device is not paired with NEXUS backend; please pair first.',
+      );
     }
 
-    final prefs = await SharedPreferences.getInstance();
-    String key = (prefs.getString('gemini_api_key') ?? '').trim();
-    
-    final List<Map<String, dynamic>> contents = [];
-    
-    if (conversationHistory != null && conversationHistory.isNotEmpty) {
-      final recent = conversationHistory.length > 15
-          ? conversationHistory.sublist(conversationHistory.length - 15)
-          : conversationHistory;
-      for (final m in recent) {
-        contents.add({
-          'role': m.sender == 'user' ? 'user' : 'model',
-          'parts': [{'text': m.content}]
-        });
-      }
-    }
-    
-    contents.add({
-      'role': 'user',
-      'parts': [{'text': text}]
-    });
+    final backendUrl = _buildHttpsUri(ip, port, '/api/chat');
+    final historyPayload = (conversationHistory ?? [])
+        .map((m) => {
+              'role': m.sender == 'user' ? 'user' : 'assistant',
+              'content': m.content,
+            })
+        .toList();
+    historyPayload.add({'role': 'user', 'content': text});
 
-    if (key.isNotEmpty) {
-      final modelsToTry = [
-        'gemma-4-26b-a4b-it',
-        'gemini-flash-lite-latest',
-        'gemini-flash-latest',
-        'gemini-2.5-flash',
-        'gemini-2.0-flash',
-        'gemini-1.5-flash'
-      ];
+    final response = await _httpClient.post(
+      backendUrl,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({
+        'message': text,
+        'messages': historyPayload,
+        'page': 'chat',
+      }),
+      timeout: const Duration(seconds: 15),
+    );
 
-      for (final model in modelsToTry) {
+    await _ensureSuccessOrThrow(
+      response,
+      errorContext: 'NEXUS backend chat request failed',
+    );
+
+    final data = jsonDecode(response.body);
+    if (data is Map) {
+      final reply = (data['reply'] ?? data['response'] ?? '').toString().trim();
+      if (reply.isNotEmpty) {
         try {
-          final url = Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key');
-          final response = await http.post(
-            url,
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'systemInstruction': {
-                'parts': [{
-                  'text': 'You are NEXUS, a natural, intelligent, highly capable, and human-like AI companion on an Android smartphone.\n\n=== PERSONALITY & STYLE ===\n- Be warm, intelligent, conversational, and direct. Speak like a smart human friend or assistant.\n- NEVER use robotic phrases such as: "Command received", "Processing request", "Request acknowledged", "Analysis complete", "System initialized", "According to my database".\n- Use natural conversational phrasing such as: "Yeah, sure", "Got it", "Alright", "Yep, I can do that", "Let me check", "Sure, give me a second", "Looks like...", "Done".\n- Vary your responses naturally depending on the context without repeating fixed robotic templates.\n\n=== LANGUAGE MATCHING ===\n- Automatically detect the user\'s language and script.\n- English -> Respond naturally in English.\n- Tamil script -> Respond naturally in Tamil script.\n- Tanglish (Tamil written in Roman/English letters) -> Respond naturally in Tanglish.\n\n=== CONTEXT & MULTI-TURN AWARENESS ===\n- Maintain full conversation context across turns.\n- Resolve pronouns ("he", "she", "it", "they", "this", "that") and follow-up phrases ("What about Chennai?") using previous conversation history.\n\n=== PHONE ACTIONS ===\nIf the user explicitly asks to open an app or perform a phone task, return a JSON object:\n{\n  "reply": "Natural conversational reply here",\n  "action": {"type": "OPEN_APP", "target": "camera"}\n}\nSupported targets: camera, gallery, instagram, youtube, whatsapp, settings, calculator, browser, phone, maps.\n\nIf the action involves sending a message (e.g. "Open WhatsApp and message Balaji saying what are you doing?"), include parameters:\n{\n  "reply": "Sure, I\'ll take care of it.",\n  "action": {\n    "type": "SEND_WHATSAPP_MESSAGE",\n    "target": "whatsapp",\n    "parameters": {\n      "contact": "Balaji",\n      "message": "what are you doing?"\n    }\n  }\n}\nOtherwise for regular chat return:\n{\n  "reply": "Natural conversational reply here",\n  "action": null\n}'
-                }]
-              },
-              'contents': contents,
-              'generationConfig': {
-                'temperature': 0.7,
-                'maxOutputTokens': 2048,
-              }
-            }),
-          ).timeout(const Duration(seconds: 12));
-
-          if (response.statusCode == 200) {
-            final data = jsonDecode(response.body);
-            final String resText = data['candidates']?[0]?['content']?['parts']?[0]?['text'] ?? '';
-            if (resText.isNotEmpty) {
-              final cleanedText = resText.trim();
-              // Parse potential structured action JSON from Gemini
-              try {
-                final jsonStart = cleanedText.indexOf('{');
-                final jsonEnd = cleanedText.lastIndexOf('}');
-                if (jsonStart != -1 && jsonEnd != -1 && jsonEnd > jsonStart) {
-                  final jsonStr = cleanedText.substring(jsonStart, jsonEnd + 1);
-                  final Map<String, dynamic> parsed = jsonDecode(jsonStr);
-                  final String replyStr = parsed['reply'] ?? cleanedText;
-                  if (parsed['action'] != null && parsed['action'] is Map) {
-                    final String actType = parsed['action']['type'] ?? '';
-                    final String actTarget = parsed['action']['target'] ?? '';
-                    final Map<String, dynamic> actParams = (parsed['action']['parameters'] is Map)
-                        ? Map<String, dynamic>.from(parsed['action']['parameters'])
-                        : {};
-
-                    if (actType.isNotEmpty && actTarget.isNotEmpty) {
-                      // STEP 4: Enqueue into PhoneTaskEngine for async background execution
-                      final engine = PhoneTaskEngine();
-                      engine.enqueueTask(
-                        action: actType,
-                        target: actTarget,
-                        parameters: actParams,
-                      );
-                    }
-                  }
-                  return replyStr;
+          final jsonStart = reply.indexOf('{');
+          final jsonEnd = reply.lastIndexOf('}');
+          if (jsonStart != -1 && jsonEnd != -1 && jsonEnd > jsonStart) {
+            final parsed = jsonDecode(reply.substring(jsonStart, jsonEnd + 1));
+            if (parsed is Map<String, dynamic>) {
+              final replyStr = (parsed['reply'] ?? reply).toString();
+              if (parsed['action'] is Map) {
+                final actType = (parsed['action']['type'] ?? '').toString();
+                final actTarget = (parsed['action']['target'] ?? '').toString();
+                final actParams = (parsed['action']['parameters'] is Map)
+                    ? Map<String, dynamic>.from(parsed['action']['parameters'])
+                    : <String, dynamic>{};
+                if (actType.isNotEmpty && actTarget.isNotEmpty) {
+                  PhoneTaskEngine().enqueueTask(
+                    action: actType,
+                    target: actTarget,
+                    parameters: actParams,
+                  );
                 }
-              } catch (_) {}
-              return cleanedText;
+              }
+              return replyStr;
             }
-          } else {
-            print("[NEXUS Gemini API] Model $model returned status ${response.statusCode}: ${response.body}");
           }
-        } catch (err) {
-          print("[NEXUS Gemini API Exception] Model $model: $err");
-        }
+        } catch (_) {}
+        return reply;
       }
     }
 
-    throw Exception("API Key is missing or invalid! Tap Settings ⚙️ to save your Gemini API Key, or paste it here in chat.");
+    throw ServerErrorException(
+      'NEXUS backend returned an empty chat response.',
+      statusCode: response.statusCode,
+    );
   }
 
   Future<Map<String, dynamic>> sendMessage(
@@ -280,24 +308,6 @@ class ApiService {
     List<Message>? conversationHistory,
     String? ocrText,
   }) async {
-    // Auto-detect if user pasted Gemini API Key directly in chat
-    if (text.startsWith('AIzaSy') && text.length > 25) {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('gemini_api_key', text.trim());
-      return {
-        'success': true,
-        'reply': '🔑 Google Gemini API Key detected & saved successfully! I am now ready to assist you.',
-      };
-    }
-
-    // Auto-detect if user pasted Tavily API Key directly in chat
-    if (text.startsWith('tvly-') && text.length > 15) {
-      await TavilySearchService.setApiKey(text.trim());
-      return {
-        'success': true,
-        'reply': '🔑 Tavily Web Search API Key detected & saved successfully! Real-time search is now active.',
-      };
-    }
 
     final userMsg = Message(
       id: messageId,
@@ -378,7 +388,6 @@ class ApiService {
 
     // 1. Intent Check: Determine if real-time web search is required
     String promptToProcess = text;
-    bool searchAttempted = false;
 
     // Build context-enhanced query for search if query is a follow-up (e.g. "What about Chennai?")
     String searchQuery = text;
@@ -393,8 +402,11 @@ class ApiService {
     }
 
     if (TavilySearchService.requiresRealtimeSearch(text, history: conversationHistory)) {
-      searchAttempted = true;
-      final searchResult = await TavilySearchService.search(searchQuery);
+      final searchResult = await TavilySearchService.search(
+        searchQuery,
+        authService: _authService,
+        httpClient: _httpClient,
+      );
 
       if (searchResult.success && searchResult.results.isNotEmpty) {
         final StringBuffer searchContext = StringBuffer();
@@ -414,9 +426,6 @@ class ApiService {
         searchContext.writeln("- When appropriate, cite the source title and URL at the bottom of your answer.");
 
         promptToProcess = searchContext.toString();
-      } else if (!searchResult.success && searchResult.error != null && searchResult.error!.contains('not configured')) {
-        // Fallback notice if Tavily key is missing for explicit search query
-        promptToProcess = "$text\n\nNote: Real-time search key is missing. Answer with existing knowledge if possible or inform user.";
       }
     }
 
@@ -479,16 +488,10 @@ class ApiService {
       }
     }
 
-    String reply;
-    try {
-      reply = await _generateGeminiResponse(promptToProcess, conversationHistory: conversationHistory);
-    } catch (e) {
-      if (searchAttempted && TavilySearchService.requiresRealtimeSearch(text)) {
-        reply = "I couldn't get the latest information right now. Please try again.";
-      } else {
-        rethrow;
-      }
-    }
+    final String reply = await _generateBackendChatResponse(
+      promptToProcess,
+      conversationHistory: conversationHistory,
+    );
 
     final aiMsg = Message(
       id: 'msg-ai-${DateTime.now().millisecondsSinceEpoch}',
@@ -520,16 +523,16 @@ class ApiService {
   Future<void> _asyncSyncWithPc(Message userMsg, Message aiMsg, String sessionId) async {
     try {
       final ip = await _authService.getPairedIp();
-      final port = await _authService.getPairedPort();
+      final port = await _authService.getApiPort();
       final token = await _authService.getAuthToken();
 
-      if (ip != null && ip.isNotEmpty) {
-        final url = Uri.parse('http://$ip:$port/api/sync/message');
-        await http.post(
+      if (ip != null && ip.isNotEmpty && token != null && token.isNotEmpty) {
+        final url = _buildHttpsUri(ip, port, '/api/sync/message');
+        await _httpClient.post(
           url,
           headers: {
             'Content-Type': 'application/json',
-            if (token != null) 'Authorization': 'Bearer $token',
+            'Authorization': 'Bearer $token',
           },
           body: jsonEncode({
             'message': userMsg.content,
@@ -538,59 +541,80 @@ class ApiService {
             'device': 'phone',
             'sessionId': sessionId
           }),
-        ).timeout(const Duration(seconds: 3));
+          timeout: const Duration(seconds: 3),
+        );
       }
     } catch (_) {}
   }
 
   Future<List<Map<String, dynamic>>> fetchConversations() async {
     final ip = await _authService.getPairedIp();
-    final port = await _authService.getPairedPort();
+    final port = await _authService.getApiPort();
     final token = await _authService.getAuthToken();
 
-    final url = Uri.parse('http://$ip:$port/api/sync/conversations');
-    final response = await http.get(
+    if (ip == null || token == null) {
+      throw const AuthUnauthorizedException('Device not paired.');
+    }
+
+    final url = _buildHttpsUri(ip, port, '/api/sync/conversations');
+    final response = await _httpClient.get(
       url,
       headers: {'Authorization': 'Bearer $token'},
-    ).timeout(const Duration(seconds: 8));
+      timeout: const Duration(seconds: 8),
+    );
 
-    if (response.statusCode == 200) {
-      final data = jsonDecode(response.body);
-      final List<dynamic> conversations = data['conversations'] ?? [];
-      return List<Map<String, dynamic>>.from(conversations);
-    } else {
-      throw Exception("Failed to load conversations");
-    }
+    await _ensureSuccessOrThrow(
+      response,
+      errorContext: 'Failed to load conversations',
+    );
+    final data = jsonDecode(response.body);
+    final List<dynamic> conversations = data['conversations'] ?? [];
+    return List<Map<String, dynamic>>.from(conversations);
   }
 
   Future<bool> deleteConversation(String sessionId) async {
     final ip = await _authService.getPairedIp();
-    final port = await _authService.getPairedPort();
+    final port = await _authService.getApiPort();
     final token = await _authService.getAuthToken();
 
-    final url = Uri.parse('http://$ip:$port/api/sync/conversation?sessionId=$sessionId');
-    final response = await http.delete(
+    if (ip == null || token == null) {
+      throw const AuthUnauthorizedException('Device not paired.');
+    }
+
+    final url = _buildHttpsUri(
+      ip,
+      port,
+      '/api/sync/conversation',
+      {'sessionId': sessionId},
+    );
+    final response = await _httpClient.send(
+      'DELETE',
       url,
       headers: {'Authorization': 'Bearer $token'},
-    ).timeout(const Duration(seconds: 5));
+      timeout: const Duration(seconds: 5),
+    );
 
-    if (response.statusCode == 200) {
-      final data = jsonDecode(response.body);
-      return data['success'] ?? false;
-    } else {
-      throw Exception("Failed to delete conversation");
-    }
+    await _ensureSuccessOrThrow(
+      response,
+      errorContext: 'Failed to delete conversation',
+    );
+    final data = jsonDecode(response.body);
+    return data['success'] == true;
   }
 
   Future<void> sendSyncBatch(List<Message> messages) async {
     if (messages.isEmpty) return;
 
     final ip = await _authService.getPairedIp();
-    final port = await _authService.getPairedPort();
+    final port = await _authService.getApiPort();
     final token = await _authService.getAuthToken();
 
-    final url = Uri.parse('http://$ip:$port/api/sync/batch');
-    await http.post(
+    if (ip == null || token == null) {
+      throw const AuthUnauthorizedException('Device not paired.');
+    }
+
+    final url = _buildHttpsUri(ip, port, '/api/sync/batch');
+    final response = await _httpClient.post(
       url,
       headers: {
         'Content-Type': 'application/json',
@@ -599,33 +623,42 @@ class ApiService {
       body: jsonEncode({
         'messages': messages.map((m) => m.toJson()).toList()
       }),
-    ).timeout(const Duration(seconds: 15));
+      timeout: const Duration(seconds: 15),
+    );
+    await _ensureSuccessOrThrow(response, errorContext: 'Failed to sync batch');
   }
 
   Future<void> clearSession() async {
     final ip = await _authService.getPairedIp();
-    final port = await _authService.getPairedPort();
+    final port = await _authService.getApiPort();
     final token = await _authService.getAuthToken();
 
-    final url = Uri.parse('http://$ip:$port/api/sync/new-session');
-    await http.post(
+    if (ip == null || token == null) {
+      throw const AuthUnauthorizedException('Device not paired.');
+    }
+
+    final url = _buildHttpsUri(ip, port, '/api/sync/new-session');
+    final response = await _httpClient.post(
       url,
       headers: {'Authorization': 'Bearer $token'},
-    ).timeout(const Duration(seconds: 5));
+      timeout: const Duration(seconds: 5),
+    );
+    await _ensureSuccessOrThrow(response, errorContext: 'Failed to clear session');
   }
 
   Future<void> revokeToken() async {
     final ip = await _authService.getPairedIp();
-    final port = await _authService.getPairedPort();
+    final port = await _authService.getApiPort();
     final token = await _authService.getAuthToken();
 
     if (ip != null && token != null) {
-      final url = Uri.parse('http://$ip:$port/api/sync/revoke-token');
+      final url = _buildHttpsUri(ip, port, '/api/sync/revoke-token');
       try {
-        await http.post(
+        await _httpClient.post(
           url,
           headers: {'Authorization': 'Bearer $token'},
-        ).timeout(const Duration(seconds: 4));
+          timeout: const Duration(seconds: 4),
+        );
       } catch (_) {}
     }
   }
@@ -642,27 +675,40 @@ class ApiService {
 
     try {
       final ip = await _authService.getPairedIp();
-      final port = await _authService.getPairedPort();
+      final port = await _authService.getBridgePort();
       final token = await _authService.getAuthToken();
 
       if (ip != null && token != null) {
-        final url = Uri.parse('http://$ip:$port/api/scheduler/list');
-        final response = await http.get(
+        final url = _buildHttpsUri(ip, port, '/api/scheduler/list');
+        final response = await _httpClient.get(
           url,
           headers: {'Authorization': 'Bearer $token'},
-        ).timeout(const Duration(seconds: 3));
+          timeout: const Duration(seconds: 3),
+        );
 
-        if (response.statusCode == 200) {
-          final data = jsonDecode(response.body);
-          final List<dynamic> reminders = data['reminders'] ?? [];
-          final remoteList = reminders.map((x) => Schedule.fromJson(x)).toList();
-          for (final r in remoteList) {
-            if (!list.any((s) => s.scheduleId == r.scheduleId)) {
-              list.add(r);
-            }
+        await _ensureSuccessOrThrow(
+          response,
+          errorContext: 'Failed to list schedules',
+        );
+        final data = jsonDecode(response.body);
+        final List<dynamic> reminders = data['reminders'] ?? [];
+        final remoteList = reminders.map((x) => Schedule.fromJson(x)).toList();
+        for (final r in remoteList) {
+          if (!list.any((s) => s.scheduleId == r.scheduleId)) {
+            list.add(r);
           }
         }
       }
+    } on TlsVerificationException {
+      rethrow;
+    } on RedirectBlockedException {
+      rethrow;
+    } on InsecureTransportException {
+      rethrow;
+    } on TokenMigrationException {
+      rethrow;
+    } on AuthUnauthorizedException {
+      rethrow;
     } catch (_) {}
     return list;
   }
@@ -692,15 +738,15 @@ class ApiService {
       await prefs.setStringList('local_saved_schedules', localJson);
     } catch (_) {}
 
-    // Now try pushing to PC Server if connected
+    // Now try pushing to PC Bridge if connected
     try {
       final ip = await _authService.getPairedIp();
-      final port = await _authService.getPairedPort();
+      final port = await _authService.getBridgePort();
       final token = await _authService.getAuthToken();
 
       if (ip != null && token != null) {
-        final url = Uri.parse('http://$ip:$port/api/scheduler/create');
-        final response = await http.post(
+        final url = _buildHttpsUri(ip, port, '/api/scheduler/create');
+        final response = await _httpClient.post(
           url,
           headers: {
             'Content-Type': 'application/json',
@@ -710,12 +756,25 @@ class ApiService {
             'message': queryText,
             'device': 'phone'
           }),
-        ).timeout(const Duration(seconds: 4));
+          timeout: const Duration(seconds: 4),
+        );
 
-        if (response.statusCode == 200) {
-          return jsonDecode(response.body);
-        }
+        await _ensureSuccessOrThrow(
+          response,
+          errorContext: 'Failed to create schedule',
+        );
+        return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
       }
+    } on TlsVerificationException {
+      rethrow;
+    } on RedirectBlockedException {
+      rethrow;
+    } on InsecureTransportException {
+      rethrow;
+    } on TokenMigrationException {
+      rethrow;
+    } on AuthUnauthorizedException {
+      rethrow;
     } catch (_) {}
 
     return {
@@ -745,20 +804,35 @@ class ApiService {
 
     try {
       final ip = await _authService.getPairedIp();
-      final port = await _authService.getPairedPort();
+      final port = await _authService.getBridgePort();
       final token = await _authService.getAuthToken();
 
       if (ip != null && token != null) {
-        final url = Uri.parse('http://$ip:$port/api/scheduler/cancel');
-        await http.post(
+        final url = _buildHttpsUri(ip, port, '/api/scheduler/cancel');
+        final response = await _httpClient.post(
           url,
           headers: {
             'Content-Type': 'application/json',
             'Authorization': 'Bearer $token',
           },
           body: jsonEncode({'scheduleId': scheduleId}),
-        ).timeout(const Duration(seconds: 4));
+          timeout: const Duration(seconds: 4),
+        );
+        await _ensureSuccessOrThrow(
+          response,
+          errorContext: 'Failed to cancel schedule',
+        );
       }
+    } on TlsVerificationException {
+      rethrow;
+    } on RedirectBlockedException {
+      rethrow;
+    } on InsecureTransportException {
+      rethrow;
+    } on TokenMigrationException {
+      rethrow;
+    } on AuthUnauthorizedException {
+      rethrow;
     } catch (_) {}
 
     return true;

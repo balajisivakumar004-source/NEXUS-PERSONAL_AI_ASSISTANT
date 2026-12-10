@@ -140,5 +140,121 @@ def create_secure_backup(project_root=None, backup_dir_name=None):
     print(f"[BACKUP] Backup completed successfully at: {dest_dir}")
     return dest_dir, manifest
 
+
+def create_pre_migration_snapshot(db_paths, snapshot_dir=None):
+    """Create and verify WAL-consistent online pre-migration SQLite snapshots (DB-01 Decision B)."""
+    resolved_paths = [os.path.abspath(str(p)) for p in db_paths]
+    if not resolved_paths:
+        raise ValueError("create_pre_migration_snapshot requires at least one database path")
+
+    in_test = os.environ.get("NEXUS_TEST_MODE", "").strip() == "1"
+    timestamp_str = time.strftime("%Y%m%d_%H%M%S")
+
+    if snapshot_dir is None:
+        if in_test:
+            test_root = os.environ.get("NEXUS_TEST_DATA_DIR", "").strip()
+            if not test_root:
+                raise RuntimeError("NEXUS_TEST_MODE=1 requires NEXUS_TEST_DATA_DIR for pre-migration snapshots.")
+            base_dir = os.path.abspath(test_root)
+        else:
+            base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+        snapshot_dir = os.path.join(base_dir, "backups", f"pre_migration_{timestamp_str}")
+    else:
+        snapshot_dir = os.path.abspath(str(snapshot_dir))
+
+    if in_test:
+        test_root = os.path.abspath(os.environ.get("NEXUS_TEST_DATA_DIR", "").strip() or "")
+        if not test_root:
+            raise RuntimeError("NEXUS_TEST_MODE=1 requires NEXUS_TEST_DATA_DIR for pre-migration snapshots.")
+        if os.path.commonpath([test_root, snapshot_dir]) != test_root:
+            raise RuntimeError(f"Snapshot directory {snapshot_dir} escapes NEXUS_TEST_DATA_DIR {test_root}")
+        for p in resolved_paths:
+            if os.path.commonpath([test_root, p]) != test_root:
+                raise RuntimeError(f"Source DB {p} escapes NEXUS_TEST_DATA_DIR {test_root}")
+
+    os.makedirs(snapshot_dir, exist_ok=True)
+    manifest = {
+        "timestamp": timestamp_str,
+        "snapshot_dir": snapshot_dir,
+        "files": {},
+    }
+
+    for idx, src_abs in enumerate(resolved_paths):
+        if not os.path.isfile(src_abs):
+            raise FileNotFoundError(f"Database file not found for snapshot: {src_abs}")
+
+        base_name = os.path.basename(src_abs)
+        dest_name = base_name if base_name not in manifest["files"] else f"{idx}_{base_name}"
+        dest_path = os.path.join(snapshot_dir, dest_name)
+
+        src_conn = None
+        dst_conn = None
+        try:
+            src_conn = sqlite3.connect(f"file:{src_abs}?mode=ro", uri=True, timeout=10.0)
+            dst_conn = sqlite3.connect(dest_path, timeout=10.0)
+            with dst_conn:
+                src_conn.backup(dst_conn, pages=100)
+        finally:
+            if src_conn is not None:
+                try:
+                    src_conn.close()
+                except Exception:
+                    pass
+            if dst_conn is not None:
+                try:
+                    dst_conn.close()
+                except Exception:
+                    pass
+
+        if not os.path.isfile(dest_path) or os.path.getsize(dest_path) <= 0:
+            raise RuntimeError(f"Snapshot verification failed (missing or empty): {dest_path}")
+
+        recorded_sha = compute_sha256(dest_path)
+        manifest["files"][dest_name] = {
+            "source_path": src_abs,
+            "snapshot_path": dest_path,
+            "size_bytes": os.path.getsize(dest_path),
+            "sha256": recorded_sha,
+        }
+
+    manifest_path = os.path.join(snapshot_dir, "backup_manifest.json")
+    with open(manifest_path, 'w', encoding='utf-8') as mf:
+        json.dump(manifest, mf, indent=2)
+
+    # Mandatory verification gate: recompute SHA-256 and run PRAGMA integrity_check read-only.
+    for name, meta in manifest["files"].items():
+        snap_path = meta["snapshot_path"]
+        actual_sha = compute_sha256(snap_path)
+        if actual_sha != meta["sha256"]:
+            raise RuntimeError(f"Snapshot SHA-256 mismatch for {name}")
+        ro_conn = None
+        try:
+            ro_conn = sqlite3.connect(f"file:{snap_path}?mode=ro", uri=True, timeout=10.0)
+            rows = ro_conn.execute("PRAGMA integrity_check;").fetchall()
+            if rows != [("ok",)]:
+                raise RuntimeError(f"Snapshot PRAGMA integrity_check failed for {name}: {rows}")
+        finally:
+            if ro_conn is not None:
+                try:
+                    ro_conn.close()
+                except Exception:
+                    pass
+
+    return {"snapshot_dir": snapshot_dir, "manifest_path": manifest_path, "files": manifest["files"]}
+
+
 if __name__ == '__main__':
-    create_secure_backup()
+    if "--pre-migration-snapshot" in sys.argv[1:]:
+        proj_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+        db_candidates = [
+            os.path.join(proj_root, "data", "auth", "sessions.db"),
+            os.path.join(proj_root, "data", "shield_events.db"),
+            os.path.join(proj_root, "data", "shield", "shield_actions.db"),
+            os.path.join(proj_root, "data", "shield_threats.db"),
+            os.path.join(proj_root, "data", "nexus_shield.db"),
+        ]
+        existing = [p for p in db_candidates if os.path.isfile(p)]
+        res = create_pre_migration_snapshot(existing)
+        print(json.dumps(res, indent=2))
+    else:
+        create_secure_backup()

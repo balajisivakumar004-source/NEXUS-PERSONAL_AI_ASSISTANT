@@ -3688,8 +3688,7 @@ table {
                                     <!-- Layer 2: Master Stationary Hologram Artwork (Exact PNG, z-index: 2) -->
 
                                     <picture id="nexus-master-hologram-picture">
-                                        <source srcset="/nexus-ai-core-final.webp" type="image/webp">
-                                        <img id="nexus-master-hologram-img" class="nexus-master-hologram-img nexus-hero-hologram-image" src="/nexus-ai-core-final.png" alt="NEXUS AI Core" width="390" height="363" decoding="async">
+                                        <img id="nexus-master-hologram-img" class="nexus-master-hologram-img nexus-hero-hologram-image" src="/nexus_hero_orb_reference_exact.png?v=final-orb" alt="NEXUS AI Core" width="390" height="363" decoding="async">
                                     </picture>
 
 
@@ -7865,13 +7864,17 @@ table {
 
     <script>
 
-        // --- NEXUS SECURE AUTHENTICATION & CSRF INTERCEPTOR (Sub-Phase 1.4 Hardened) ---
+        // --- NEXUS SECURE AUTHENTICATION & CSRF INTERCEPTOR (Sub-Phase 1.4 Hardened / CHAT-CSRF-01) ---
 
         let nexusCsrfToken = '';
 
         let nexusIsSetupPending = false;
 
         let nexusAuthStatusPromise = null;
+
+        let nexusCsrfRefreshPromise = null;
+
+        let nexusCsrfForcedRefreshPromise = null;
 
 
 
@@ -7881,17 +7884,31 @@ table {
 
             if (!nexusAuthStatusPromise || force) {
 
-                nexusAuthStatusPromise = originalFetch('/api/auth/status', { credentials: 'same-origin' })
+                const pending = originalFetch('/api/auth/status', { credentials: 'same-origin' })
 
-                    .then(res => res.json())
+                    .then(res => {
 
-                    .catch(err => {
+                        if (!res.ok) {
 
-                        nexusAuthStatusPromise = null;
+                            throw new Error(`Auth status HTTP ${res.status}`);
 
-                        throw err;
+                        }
+
+                        return res.json();
+
+                    })
+
+                    .finally(() => {
+
+                        if (nexusAuthStatusPromise === pending) {
+
+                            nexusAuthStatusPromise = null;
+
+                        }
 
                     });
+
+                nexusAuthStatusPromise = pending;
 
             }
 
@@ -7901,98 +7918,441 @@ table {
 
 
 
-        window.fetch = async function(url, options = {}) {
+        function isValidCsrfTokenValue(token) {
 
-            options = options || {};
+            return typeof token === 'string' && token.trim().length > 0;
 
-            options.headers = options.headers || {};
+        }
 
-            
 
-            if (!options.credentials) {
 
-                options.credentials = 'same-origin';
+        function extractRequestUrlString(input) {
+
+            if (typeof input === 'string') return input;
+
+            if (input && typeof input.url === 'string') return input.url;
+
+            return '';
+
+        }
+
+
+
+        function isAuthBootstrapEndpoint(urlStr) {
+
+            if (!urlStr) return false;
+
+            try {
+
+                const parsed = new URL(urlStr, (typeof window !== 'undefined' && window.location && window.location.origin) ? window.location.origin : 'https://localhost');
+
+                return /^\/api\/auth\/(login|setup|status)$/.test(parsed.pathname);
+
+            } catch (e) {
+
+                return /^\/api\/auth\/(login|setup|status)(?:[?#]|$)/.test(urlStr);
 
             }
 
-            
+        }
 
-            const method = (options.method || 'GET').toUpperCase();
 
-            if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(method) && nexusCsrfToken) {
 
-                if (options.headers instanceof Headers) {
+        function cloneHeadersWithCsrf(existingHeaders, token) {
 
-                    if (!options.headers.has('X-CSRF-Token')) {
+            if (typeof Headers !== 'undefined' && existingHeaders instanceof Headers) {
 
-                        options.headers.set('X-CSRF-Token', nexusCsrfToken);
+                const cloned = new Headers(existingHeaders);
 
-                    }
+                cloned.set('X-CSRF-Token', token);
 
-                } else if (Array.isArray(options.headers)) {
+                return cloned;
 
-                    let found = false;
+            }
 
-                    for (let pair of options.headers) {
+            if (Array.isArray(existingHeaders)) {
 
-                        if (pair[0].toLowerCase() === 'x-csrf-token') { found = true; break; }
+                const cloned = existingHeaders.filter(pair => !(Array.isArray(pair) && String(pair[0]).toLowerCase() === 'x-csrf-token'));
 
-                    }
+                cloned.push(['X-CSRF-Token', token]);
 
-                    if (!found) options.headers.push(['X-CSRF-Token', nexusCsrfToken]);
+                return cloned;
 
-                } else {
+            }
 
-                    if (!options.headers['X-CSRF-Token']) {
+            const cloned = Object.assign({}, existingHeaders || {});
 
-                        options.headers['X-CSRF-Token'] = nexusCsrfToken;
+            for (const key of Object.keys(cloned)) {
 
-                    }
+                if (key.toLowerCase() === 'x-csrf-token') {
+
+                    delete cloned[key];
 
                 }
 
             }
 
-            
+            cloned['X-CSRF-Token'] = token;
 
-            const response = await originalFetch(url, options);
+            return cloned;
 
-            if (response.status === 401 && typeof url === 'string' && !url.includes('/api/auth/')) {
+        }
 
-                fetchNexusAuthStatus().then(data => {
+
+
+        async function _performCsrfTokenRefresh(forceFetch) {
+
+            try {
+
+                const data = await fetchNexusAuthStatus(forceFetch);
+
+                if (data && typeof data.configured === 'boolean') {
 
                     nexusIsSetupPending = !data.configured;
 
+                }
+
+                if (data && data.authenticated && isValidCsrfTokenValue(data.csrf_token)) {
+
+                    nexusCsrfToken = data.csrf_token.trim();
+
+                    if (typeof window !== 'undefined') {
+
+                        window._nexusAuthenticated = true;
+
+                    }
+
+                    return nexusCsrfToken;
+
+                }
+
+                nexusCsrfToken = '';
+
+                if (typeof window !== 'undefined') {
+
+                    window._nexusAuthenticated = false;
+
+                }
+
+                if (typeof showNexusAuthModal === 'function') {
+
                     showNexusAuthModal(nexusIsSetupPending);
+
+                }
+
+                return '';
+
+            } catch (err) {
+
+                console.warn('[NEXUS AUTH] CSRF token readiness check failed:', err);
+
+                return '';
+
+            }
+
+        }
+
+
+
+        async function ensureNexusCsrfToken(forceRefresh = false) {
+
+            if (!forceRefresh && isValidCsrfTokenValue(nexusCsrfToken)) {
+
+                return nexusCsrfToken.trim();
+
+            }
+
+            if (forceRefresh) {
+
+                if (nexusCsrfForcedRefreshPromise) {
+
+                    return nexusCsrfForcedRefreshPromise;
+
+                }
+
+                const pendingOrdinary = nexusCsrfRefreshPromise;
+
+                nexusCsrfForcedRefreshPromise = (async () => {
+
+                    try {
+
+                        if (pendingOrdinary) {
+
+                            try {
+
+                                await pendingOrdinary;
+
+                            } catch (e) {}
+
+                        }
+
+                        return await _performCsrfTokenRefresh(true);
+
+                    } finally {
+
+                        nexusCsrfForcedRefreshPromise = null;
+
+                    }
+
+                })();
+
+                return nexusCsrfForcedRefreshPromise;
+
+            }
+
+            if (nexusCsrfForcedRefreshPromise) {
+
+                return nexusCsrfForcedRefreshPromise;
+
+            }
+
+            if (nexusCsrfRefreshPromise) {
+
+                return nexusCsrfRefreshPromise;
+
+            }
+
+
+
+            nexusCsrfRefreshPromise = (async () => {
+
+                try {
+
+                    return await _performCsrfTokenRefresh(false);
+
+                } finally {
+
+                    nexusCsrfRefreshPromise = null;
+
+                }
+
+            })();
+
+
+
+            return nexusCsrfRefreshPromise;
+
+        }
+
+
+
+        function notifyCsrfOrAccessError(response, urlStr) {
+
+            const nowTs = Date.now();
+
+            if (!window._last403ToastAt || (nowTs - window._last403ToastAt) > 1500) {
+
+                window._last403ToastAt = nowTs;
+
+                response.clone().json().then(errData => {
+
+                    const msg = (errData && typeof errData.error === 'string') ? errData.error : '';
+
+                    const isCsrf = /csrf/i.test(msg);
+
+                    const friendly = isCsrf
+
+                        ? 'Security token check failed. Refresh or log in again.'
+
+                        : 'Permission denied. Owner authorization is required for this action.';
+
+                    if (typeof showHUDToast === 'function') {
+
+                        showHUDToast('ACCESS DENIED', friendly);
+
+                    }
 
                 }).catch(() => {
 
-                    showNexusAuthModal(nexusIsSetupPending);
+                    if (typeof showHUDToast === 'function') {
+
+                        showHUDToast('ACCESS DENIED', 'Permission denied for this request.');
+
+                    }
 
                 });
 
-            } else if (response.status === 403 && typeof url === 'string' && !url.includes('/api/auth/')) {
+            }
 
-                const nowTs = Date.now();
-                if (!window._last403ToastAt || (nowTs - window._last403ToastAt) > 1500) {
-                    window._last403ToastAt = nowTs;
-                    response.clone().json().then(errData => {
-                        const msg = (errData && typeof errData.error === 'string') ? errData.error : '';
-                        const isCsrf = /csrf/i.test(msg);
-                        const friendly = isCsrf
-                            ? 'Security token check failed. Refresh or log in again.'
-                            : 'Permission denied. Owner authorization is required for this action.';
-                        if (typeof showHUDToast === 'function') {
-                            showHUDToast('ACCESS DENIED', friendly);
-                        }
-                    }).catch(() => {
-                        if (typeof showHUDToast === 'function') {
-                            showHUDToast('ACCESS DENIED', 'Permission denied for this request.');
-                        }
-                    });
-                }
+        }
+
+
+
+        window.fetch = async function(url, options = {}) {
+
+            const reqOptions = Object.assign({}, options || {});
+
+            const urlStr = extractRequestUrlString(url);
+
+            const isRequestObj = (typeof Request !== 'undefined' && url instanceof Request);
+
+            const method = (reqOptions.method || (isRequestObj ? url.method : 'GET') || 'GET').toUpperCase();
+
+            const isMutating = ['POST', 'PUT', 'DELETE', 'PATCH'].includes(method);
+
+            const isBootstrap = isAuthBootstrapEndpoint(urlStr);
+
+
+
+            if (!reqOptions.credentials && !(isRequestObj && url.credentials)) {
+
+                reqOptions.credentials = 'same-origin';
 
             }
+
+
+
+            if (isMutating && !isBootstrap) {
+
+                const token = await ensureNexusCsrfToken(false);
+
+                if (!isValidCsrfTokenValue(token)) {
+
+                    if (typeof showHUDToast === 'function') {
+
+                        showHUDToast('AUTHENTICATION REQUIRED', 'Security token unavailable. Please log in or refresh.');
+
+                    }
+
+                    if (typeof showNexusAuthModal === 'function') {
+
+                        showNexusAuthModal(nexusIsSetupPending);
+
+                    }
+
+                    return new Response(JSON.stringify({
+
+                        success: false,
+
+                        error: 'Authentication required. Please log in or refresh to obtain a valid security token.',
+
+                        code: 401
+
+                    }), {
+
+                        status: 401,
+
+                        headers: { 'Content-Type': 'application/json' }
+
+                    });
+
+                }
+
+                reqOptions.headers = cloneHeadersWithCsrf(
+
+                    reqOptions.headers || (isRequestObj ? url.headers : {}),
+
+                    token
+
+                );
+
+            }
+
+
+
+            const isReadableStreamBody = (typeof ReadableStream !== 'undefined' && reqOptions.body instanceof ReadableStream);
+
+            const canReplay = isMutating && !isBootstrap && !isReadableStreamBody && !(isRequestObj && url.bodyUsed);
+
+            const retryRequestClone = (canReplay && isRequestObj) ? url.clone() : null;
+
+
+
+            const response = await originalFetch(url, reqOptions);
+
+
+
+            if (response.status === 401 && urlStr && !urlStr.includes('/api/auth/')) {
+
+                fetchNexusAuthStatus(true).then(data => {
+
+                    nexusIsSetupPending = !data.configured;
+
+                    if (!data.authenticated || !isValidCsrfTokenValue(data.csrf_token)) {
+
+                        nexusCsrfToken = '';
+
+                    }
+
+                    if (typeof showNexusAuthModal === 'function') {
+
+                        showNexusAuthModal(nexusIsSetupPending);
+
+                    }
+
+                }).catch(() => {
+
+                    if (typeof showNexusAuthModal === 'function') {
+
+                        showNexusAuthModal(nexusIsSetupPending);
+
+                    }
+
+                });
+
+            } else if (response.status === 403 && urlStr && !isBootstrap) {
+
+                if (canReplay) {
+
+                    let errData = null;
+
+                    try {
+
+                        errData = await response.clone().json();
+
+                    } catch (e) {
+
+                        errData = null;
+
+                    }
+
+                    const errMsg = (errData && typeof errData.error === 'string') ? errData.error : '';
+
+                    const isCsrfFailure = /csrf/i.test(errMsg);
+
+                    if (isCsrfFailure) {
+
+                        nexusCsrfToken = '';
+
+                        const refreshedToken = await ensureNexusCsrfToken(true);
+
+                        if (isValidCsrfTokenValue(refreshedToken)) {
+
+                            const retryTarget = retryRequestClone || url;
+
+                            const retryOptions = Object.assign({}, reqOptions, {
+
+                                headers: cloneHeadersWithCsrf(
+
+                                    reqOptions.headers || (retryRequestClone ? retryRequestClone.headers : {}),
+
+                                    refreshedToken
+
+                                )
+
+                            });
+
+                            const retryResponse = await originalFetch(retryTarget, retryOptions);
+
+                            if (retryResponse.status === 403) {
+
+                                notifyCsrfOrAccessError(retryResponse, urlStr);
+
+                            }
+
+                            return retryResponse;
+
+                        }
+
+                    }
+
+                }
+
+                notifyCsrfOrAccessError(response, urlStr);
+
+            }
+
+
 
             return response;
 
@@ -8029,8 +8389,8 @@ table {
                 const data = await fetchNexusAuthStatus(true);
                 nexusIsSetupPending = !data.configured;
                 const isExplicitLoginRoute = window.location.pathname === '/login' || (new URLSearchParams(window.location.search)).has('login');
-                if (data.authenticated && data.csrf_token) {
-                    nexusCsrfToken = data.csrf_token;
+                if (data.authenticated && isValidCsrfTokenValue(data.csrf_token)) {
+                    nexusCsrfToken = data.csrf_token.trim();
                     window._nexusAuthenticated = true;
                     if (data.dev_bypass) {
                         window._nexusDevBypassActive = true;
@@ -8040,15 +8400,20 @@ table {
                         renderNexusDevBypassIndicator(false);
                     }
                     if (isExplicitLoginRoute) {
-                        showNexusAuthModal(nexusIsSetupPending);
+                        showNexusAuthModal(nexusIsSetupPending, { explicit: true });
                     } else {
                         hideNexusAuthModal();
                     }
                 } else {
+                    nexusCsrfToken = '';
                     window._nexusAuthenticated = false;
                     window._nexusDevBypassActive = false;
                     renderNexusDevBypassIndicator(false);
-                    showNexusAuthModal(nexusIsSetupPending);
+                    if (isExplicitLoginRoute) {
+                        showNexusAuthModal(nexusIsSetupPending, { explicit: true });
+                    } else {
+                        hideNexusAuthModal();
+                    }
                 }
                 return data;
             } catch (e) {
@@ -8960,8 +9325,7 @@ table {
                 fetch('/api/chat/cancel', {
                     method: 'POST',
                     headers: {
-                        'Content-Type': 'application/json',
-                        'X-CSRF-Token': (typeof nexusCsrfToken !== 'undefined' ? nexusCsrfToken : '') || ''
+                        'Content-Type': 'application/json'
                     },
                     body: JSON.stringify({ requestId: activeReqId })
                 }).catch(e => console.log('[NEXUS CHAT] Cancel notify note:', e));
@@ -12481,7 +12845,7 @@ table {
                     window._canceledRequestIds.add(window._latestActiveRequestId);
                     fetch('/api/chat/cancel', {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': (typeof nexusCsrfToken !== 'undefined' ? nexusCsrfToken : '') || '' },
+                        headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ requestId: window._latestActiveRequestId })
                     }).catch(e => {});
                 }
@@ -12614,8 +12978,7 @@ table {
                 const res = await fetch(endpoint, {
                     method: 'POST',
                     headers: { 
-                        'Content-Type': 'application/json',
-                        'X-CSRF-Token': nexusCsrfToken || ''
+                        'Content-Type': 'application/json'
                     },
                     body: JSON.stringify(payload),
                     signal: abortController.signal
@@ -21416,7 +21779,12 @@ table {
 </div>
 
 <script>
-function showNexusAuthModal(isSetup = false) {
+function showNexusAuthModal(isSetup = false, options = {}) {
+    const isExplicitLoginRoute = window.location.pathname === '/login' || (new URLSearchParams(window.location.search)).has('login');
+    const isManualOrExplicit = Boolean(options && options.explicit) || isExplicitLoginRoute;
+    if (!isManualOrExplicit) {
+        return;
+    }
     const overlay = document.getElementById('nexus-auth-overlay');
     if (!overlay) return;
     overlay.style.display = 'flex';
@@ -21432,7 +21800,6 @@ function showNexusAuthModal(isSetup = false) {
     const returnBtn = document.getElementById('nexus-auth-return-btn');
     if (err) err.style.display = 'none';
 
-    const isExplicitLoginRoute = window.location.pathname === '/login' || (new URLSearchParams(window.location.search)).has('login');
     if (returnBtn) {
         if (isExplicitLoginRoute || window._nexusDevBypassActive || window._nexusAuthenticated) {
             returnBtn.style.display = 'block';

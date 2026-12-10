@@ -50,8 +50,12 @@ from core.providers.base import mask_credential, assert_network_egress_allowed
 from tests.datastore_guard import (
     capture_pre_test_baseline,
     verify_post_test_integrity,
+    compute_file_hash,
     InterceptedProductionWriteGuard,
     PROTECTED_DATASTORES,
+    STATIC_PROTECTED_DATASTORES,
+    VOLATILE_PROTECTED_DATASTORES,
+    PROJECT_ROOT,
 )
 
 
@@ -623,13 +627,49 @@ class TestProviderFailureInjection(unittest.TestCase):
     def test_10_datastore_protection_harness_integration(self):
         """
         Verifies that during failure injection tests, all five protected production
-        datastores are actively guarded by InterceptedProductionWriteGuard.
+        datastores are actively guarded by InterceptedProductionWriteGuard and retain
+        strict integrity without drift.
         """
         self.assertTrue(InterceptedProductionWriteGuard.is_active())
-        for rel_path, spec in PROTECTED_DATASTORES.items():
+
+        # 1. Verify Static Protected Datastores against established repository baseline
+        for rel_path, spec in STATIC_PROTECTED_DATASTORES.items():
             abs_p = PROJECT_ROOT / rel_path
-            self.assertTrue(abs_p.exists())
-            self.assertEqual(abs_p.stat().st_size, spec["expected_size"])
+            self.assertTrue(abs_p.exists(), f"Static datastore missing: {rel_path}")
+            self.assertEqual(abs_p.stat().st_size, spec["expected_size"], f"Size mismatch for static store: {rel_path}")
+            actual_hash, _ = compute_file_hash(abs_p)
+            self.assertEqual(actual_hash, spec["sha256"], f"SHA-256 mismatch for static store: {rel_path}")
+
+        # 2. Verify Volatile Protected Datastores against captured pre-test snapshot and validity invariants
+        for rel_path, spec in VOLATILE_PROTECTED_DATASTORES.items():
+            abs_p = PROJECT_ROOT / rel_path
+            self.assertTrue(abs_p.exists(), f"Volatile datastore missing: {rel_path}")
+            actual_size = abs_p.stat().st_size
+            self.assertGreater(actual_size, 0, f"Volatile datastore must not be empty: {rel_path}")
+
+            # Assert exact byte invariance against the test fixture's captured pre-test baseline snapshot
+            snapshot = self._pre_baseline.get(rel_path)
+            self.assertIsNotNone(snapshot, f"Pre-test baseline snapshot missing for: {rel_path}")
+            self.assertEqual(actual_size, snapshot["size"], f"Volatile store size drifted during test: {rel_path}")
+            actual_hash, _ = compute_file_hash(abs_p)
+            self.assertEqual(actual_hash, snapshot["sha256"], f"Volatile store hash drifted during test: {rel_path}")
+
+            # Specific format validation to ensure non-empty and uncorrupted content
+            if rel_path.endswith(".json"):
+                with open(abs_p, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                self.assertIsInstance(data, dict, f"JSON store must parse to a dictionary: {rel_path}")
+                self.assertGreater(len(data), 0, f"JSON store dictionary must not be empty: {rel_path}")
+            elif rel_path.endswith(".db"):
+                with open(abs_p, "rb") as f:
+                    header = f.read(16)
+                self.assertEqual(header, b"SQLite format 3\x00", f"SQLite header invalid for: {rel_path}")
+
+            # Validate sidecar expectations against snapshot
+            for suffix in spec.get("sidecars", []):
+                sc_p = Path(f"{str(abs_p)}{suffix}")
+                sc_snapshot = snapshot.get("sidecars", {}).get(suffix, {})
+                self.assertEqual(sc_p.exists(), sc_snapshot.get("exists", False), f"Sidecar state mismatch for {rel_path}{suffix}")
 
 
 if __name__ == "__main__":

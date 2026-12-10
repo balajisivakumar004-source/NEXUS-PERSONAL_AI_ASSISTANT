@@ -25,3 +25,10 @@ Pillow>=10.0.0,<14.0.0
 # 4. Database Persistence (PostgreSQL Client)
 psycopg>=3.1.0,<4.0.0
 psycopg-binary>=3.1.0,<4.0.0; sys_platform == 'win32'
+
+# 5. Local TLS & Cryptographic Transport
+cryptography>=41.0.5,<51.0.0
+
+# Optional Production WSGI Server (required only when running in production mode;
+# default desktop-local runtime uses Werkzeug and does not require cheroot):
+# cheroot>=10.0.0,<12.0.0

@@ -194,16 +194,28 @@ def validate_token(token: str) -> Tuple[bool, Optional[str], Optional[Dict[str, 
             try:
                 del tokens[token]
                 _write_tokens_unlocked(file_path, tokens)
-            except Exception:
-                pass
+            except Exception as exc:
+                try:
+                    logger.warning(
+                        "companion_token.validate_token: failed to persist expired-token cleanup (%s)",
+                        type(exc).__name__,
+                    )
+                except Exception:
+                    pass
             return False, None, None
 
         # Update last_used opportunistically
         try:
             tokens[token]["last_used"] = int(now_f)
             _write_tokens_unlocked(file_path, tokens)
-        except Exception:
-            pass
+        except Exception as exc:
+            try:
+                logger.warning(
+                    "companion_token.validate_token: failed to persist last_used update (%s)",
+                    type(exc).__name__,
+                )
+            except Exception:
+                pass
         return True, metadata.get("owner"), metadata
 
 

@@ -43,6 +43,7 @@ class TestSearchProviderFailover(unittest.TestCase):
         with open(self.test_conv_file, 'w', encoding='utf-8') as f:
             f.write("{}")
         os.environ['NEXUS_TEST_MODE'] = '1'
+        os.environ['NEXUS_TEST_DATA_DIR'] = self.temp_dir
         os.environ['NEXUS_AUTH_DIR'] = self.auth_dir
         os.environ['NEXUS_MEMORY_FILE'] = self.mem_file
         os.environ['NEXUS_SHIELD_DIR'] = self.shield_dir
@@ -782,6 +783,13 @@ class TestSearchProviderFailover(unittest.TestCase):
     # TEST O: BROWSER ENDPOINT /api/tavily/updates SANITIZATION & FAILOVER
     # -----------------------------------------------------------------
     def test_o_browser_endpoint_tavily_updates_sanitization(self):
+        # Unauthenticated requests must be rejected (401) using a raw unpatched test_client
+        raw_client = server.app.test_client()
+        unauth_get = raw_client.get('/api/tavily/updates?query=test')
+        self.assertEqual(unauth_get.status_code, 401)
+        unauth_post = raw_client.post('/api/tavily/updates', json={'query': 'test'})
+        self.assertEqual(unauth_post.status_code, 401)
+
         mock_432 = MagicMock()
         mock_432.status_code = 432
         mock_432.text = json.dumps({"detail": {"error": "This request exceeds your plan's set usage limit."}})
@@ -801,13 +809,29 @@ class TestSearchProviderFailover(unittest.TestCase):
             }
         }
 
-        with patch.object(requests.Session, 'post', return_value=mock_432):
-            with patch.object(requests.Session, 'get', return_value=mock_alt):
-                resp = self.app.get('/api/tavily/updates?query=who%27s%20the%20chief%20minister%20of%20Tamil%20Nadu%20%3F%3F')
-                self.assertEqual(resp.status_code, 200)
-                data = json.loads(resp.data.decode('utf-8'))
-                self.assertTrue(data.get("success"))
-                self.assertGreater(len(data.get("updates", [])), 0)
+        from core.auth import decorators as auth_decorators
+        auth_decorators.reset_auth_singletons(auth_decorators.Path(self.auth_dir))
+        os.environ['NEXUS_TEST_DATA_DIR'] = self.temp_dir
+        os.environ['NEXUS_TRUSTED_DEVICES_FILE'] = os.path.join(self.temp_dir, 'trusted_phones.json')
+        from core.auth.companion_token import register_token
+        tok = 'test_tavily_bearer_tok_123456'
+        self.assertTrue(register_token(tok, owner='tavily_test_user', device_name='TestPhone'))
+        hdr = {'Authorization': f'Bearer {tok}'}
+
+        with patch.object(requests.Session, 'post', return_value=mock_432), \
+             patch.object(requests.Session, 'get', return_value=mock_alt), \
+             patch("core.providers.alternate_search_provider.assert_network_egress_allowed"), \
+             patch("core.providers.duckduckgo_provider.assert_network_egress_allowed"):
+            resp = self.app.get('/api/tavily/updates?query=who%27s%20the%20chief%20minister%20of%20Tamil%20Nadu%20%3F%3F', headers=hdr)
+            self.assertEqual(resp.status_code, 200)
+            data = json.loads(resp.data.decode('utf-8'))
+            self.assertTrue(data.get("success"))
+            self.assertGreater(len(data.get("updates", [])), 0)
+
+            resp_post = self.app.post('/api/tavily/updates', json={'query': 'Tamil Nadu updates'}, headers=hdr)
+            self.assertEqual(resp_post.status_code, 200)
+            data_post = json.loads(resp_post.data.decode('utf-8'))
+            self.assertTrue(data_post.get("success"))
 
     # -----------------------------------------------------------------
     # TEST P: INTERNAL TYPEERROR DOES NOT CAUSE RETRY & PROCEEDS TO FAILOVER

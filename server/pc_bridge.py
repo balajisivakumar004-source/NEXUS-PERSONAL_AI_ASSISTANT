@@ -7,15 +7,58 @@ import random
 import subprocess
 import socket
 import threading
+from datetime import datetime, timezone
 from http.server import HTTPServer, BaseHTTPRequestHandler
+from http.cookies import SimpleCookie
+from pathlib import Path
 
-sys.path.append(os.path.dirname(__file__))
-from scheduler import run_scheduler_loop, create_reminder_from_text, cancel_reminder, edit_reminder, load_reminders, notified_reminder, sync_reminders
+try:
+    from server.scheduler import (
+        run_scheduler_loop,
+        create_reminder_from_text,
+        cancel_reminder,
+        edit_reminder,
+        load_reminders,
+        notified_reminder,
+        sync_reminders,
+        resolve_bridge_log_file,
+        resolve_bridge_pid_file,
+    )
+except ImportError:
+    sys.path.append(os.path.dirname(__file__))
+    from scheduler import (
+        run_scheduler_loop,
+        create_reminder_from_text,
+        cancel_reminder,
+        edit_reminder,
+        load_reminders,
+        notified_reminder,
+        sync_reminders,
+        resolve_bridge_log_file,
+        resolve_bridge_pid_file,
+    )
+
+from core.auth.session_manager import SessionManager
+from core.auth import companion_token
+from core.config.test_isolation import is_test_mode, resolve_test_contained_path
+
+_session_manager_lock = threading.Lock()
+_bridge_session_manager = None
+_pairing_lock = threading.Lock()
+_active_pairing_codes = {}
+_pairing_ip_failures = {}
+_pairing_code_failure_counts = {}
 
 BRIDGE_PORT = 3001
 ULTRON_PORT = 3000
+MAX_REQUEST_BODY_BYTES = 1048576  # 1 MiB
 TRUSTED_DEVICES_FILE = os.path.join(os.path.dirname(__file__), "..", "data", "trusted_phones.json")
 LOG_FILE = os.path.join(os.path.dirname(__file__), "..", "data", "pc_bridge.log")
+
+# Bridge PID / OS lock state
+_bridge_pid_lock = threading.Lock()
+_bridge_lock_handle = None
+_bridge_pid_owner = None  # (pid_path, instance_id, pid)
 
 # In-memory pairing code registry
 active_pairing_code = {
@@ -29,18 +72,169 @@ start_time = None
 phone_connected_status = False
 current_power_state = "offline"
 
-# Ensure data directory exists
-os.makedirs(os.path.dirname(TRUSTED_DEVICES_FILE), exist_ok=True)
+
+def get_bridge_session_manager():
+    """Lazy, thread-safe SessionManager accessor (avoids import-time path binding)."""
+    global _bridge_session_manager
+    with _session_manager_lock:
+        if _bridge_session_manager is None:
+            _bridge_session_manager = SessionManager()
+        return _bridge_session_manager
+
+
+def _lock_file_exclusive(fd: int) -> None:
+    if os.name == "nt":
+        import msvcrt
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _unlock_file_exclusive(fd: int) -> None:
+    if os.name == "nt":
+        import msvcrt
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(fd, fcntl.LOCK_UN)
+
+
+def _validate_existing_bridge_pid_record(pid_path: Path) -> None:
+    if not pid_path.exists():
+        return
+    try:
+        raw = pid_path.read_text(encoding="utf-8")
+        record = json.loads(raw)
+    except Exception as exc:
+        raise RuntimeError(f"Malformed Bridge PID file '{pid_path}': {exc}") from exc
+    if not isinstance(record, dict) or record.get("schema_version") != 1:
+        raise RuntimeError(f"Invalid Bridge PID record schema in '{pid_path}'.")
+    pid_val = record.get("pid")
+    if isinstance(pid_val, bool) or not isinstance(pid_val, int) or pid_val <= 0:
+        raise RuntimeError(f"Invalid Bridge PID value in '{pid_path}'.")
+    inst_id = record.get("instance_id")
+    if not isinstance(inst_id, str):
+        raise RuntimeError(f"Invalid Bridge instance_id in '{pid_path}'.")
+    try:
+        parsed_uuid = uuid.UUID(inst_id)
+        if parsed_uuid.version != 4 or str(parsed_uuid) != inst_id:
+            raise ValueError("not canonical uuid4")
+    except Exception as exc:
+        raise RuntimeError(f"Invalid Bridge UUID4 instance_id in '{pid_path}': {exc}") from exc
+    start_utc = record.get("start_time_utc")
+    if not isinstance(start_utc, str) or not (start_utc.endswith("Z") or start_utc.endswith("+00:00")):
+        raise RuntimeError(f"Invalid Bridge start_time_utc in '{pid_path}'.")
+
+
+def acquire_bridge_pid_file(explicit_pid_path: str = None) -> bool:
+    """Acquire exclusive OS-level Bridge lock and write strict schema_version=1 PID record."""
+    global _bridge_lock_handle, _bridge_pid_owner
+    with _bridge_pid_lock:
+        if explicit_pid_path is not None:
+            pid_path = (
+                resolve_test_contained_path(
+                    "nexus_bridge.pid",
+                    explicit_path=explicit_pid_path,
+                    auxiliary_suffixes=(".lock", ".tmp"),
+                )
+                if is_test_mode()
+                else Path(explicit_pid_path).resolve()
+            )
+        else:
+            pid_path = resolve_bridge_pid_file()
+
+        pid_path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = Path(f"{pid_path}.lock")
+        if is_test_mode():
+            resolve_test_contained_path("nexus_bridge.pid.lock", explicit_path=str(lock_path))
+
+        fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            _lock_file_exclusive(fd)
+        except Exception as exc:
+            os.close(fd)
+            raise RuntimeError(f"Bridge PID lock already held ({lock_path}): {exc}") from exc
+
+        try:
+            _validate_existing_bridge_pid_record(pid_path)
+            instance_id = str(uuid.uuid4())
+            cur_pid = os.getpid()
+            payload = {
+                "schema_version": 1,
+                "pid": cur_pid,
+                "instance_id": instance_id,
+                "start_time_utc": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            }
+            tmp_path = pid_path.with_name(f"{pid_path.name}.tmp.{cur_pid}")
+            if is_test_mode():
+                resolve_test_contained_path(tmp_path.name, explicit_path=str(tmp_path))
+            with open(tmp_path, "w", encoding="utf-8") as tf:
+                json.dump(payload, tf, indent=2)
+                tf.flush()
+                os.fsync(tf.fileno())
+            os.replace(tmp_path, pid_path)
+
+            verify = json.loads(pid_path.read_text(encoding="utf-8"))
+            if verify.get("pid") != cur_pid or verify.get("instance_id") != instance_id:
+                raise RuntimeError("Bridge PID file read-back ownership mismatch.")
+
+            _bridge_lock_handle = fd
+            _bridge_pid_owner = (pid_path, instance_id, cur_pid)
+            return True
+        except Exception:
+            try:
+                _unlock_file_exclusive(fd)
+            except Exception:
+                pass
+            os.close(fd)
+            raise
+
+
+def release_bridge_pid_file() -> None:
+    """Release Bridge PID file and OS lock only if owned by the current process/instance."""
+    global _bridge_lock_handle, _bridge_pid_owner
+    with _bridge_pid_lock:
+        owner = _bridge_pid_owner
+        fd = _bridge_lock_handle
+        _bridge_pid_owner = None
+        _bridge_lock_handle = None
+
+        if owner is not None:
+            pid_path, instance_id, cur_pid = owner
+            try:
+                if pid_path.exists():
+                    rec = json.loads(pid_path.read_text(encoding="utf-8"))
+                    if rec.get("pid") == cur_pid and rec.get("instance_id") == instance_id:
+                        pid_path.unlink()
+            except Exception:
+                pass
+
+        if fd is not None:
+            try:
+                _unlock_file_exclusive(fd)
+            except Exception:
+                pass
+            try:
+                os.close(fd)
+            except Exception:
+                pass
+
 
 def log_event(event_type, message):
     timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
     log_line = f"[{timestamp}] [{event_type}] {message}\n"
     print(log_line.strip())
+    log_path = resolve_bridge_log_file()
     try:
-        with open(LOG_FILE, "a") as f:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(log_path, "a", encoding="utf-8") as f:
             f.write(log_line)
     except Exception as e:
         print(f"Failed to write to bridge log: {e}")
+
 
 def get_mac_address():
     try:
@@ -49,34 +243,47 @@ def get_mac_address():
     except:
         return "Unknown"
 
+
 def read_trusted_tokens():
-    if not os.path.exists(TRUSTED_DEVICES_FILE):
+    devices_file = companion_token.get_trusted_devices_file()
+    if not os.path.exists(devices_file):
         return []
     try:
-        with open(TRUSTED_DEVICES_FILE, "r") as f:
+        with open(devices_file, "r", encoding="utf-8") as f:
             return json.load(f)
     except:
         return []
 
+
 def save_trusted_token(token):
+    devices_file = companion_token.get_trusted_devices_file()
     tokens = read_trusted_tokens()
-    if token not in tokens:
+    if isinstance(tokens, list) and token not in tokens:
         tokens.append(token)
         try:
-            with open(TRUSTED_DEVICES_FILE, "w") as f:
+            os.makedirs(os.path.dirname(devices_file), exist_ok=True)
+            with open(devices_file, "w", encoding="utf-8") as f:
                 json.dump(tokens, f, indent=4)
         except Exception as e:
             log_event("ERROR", f"Failed to save trusted tokens: {e}")
 
+def _bridge_https_urlopen(req, timeout=1.0):
+    from core.config.tls_config import build_https_opener, validate_https_url
+
+    validate_https_url(req.full_url)
+    opener = build_https_opener()
+    return opener.open(req, timeout=timeout)
+
+
 def is_ultron_online():
-    # Attempt to ping Node.js health/status endpoint
+    # Attempt to ping Node.js health/status endpoint over HTTPS
     import urllib.request
     try:
-        url = f"http://127.0.0.1:{ULTRON_PORT}/api/settings"
+        url = f"https://127.0.0.1:{ULTRON_PORT}/api/settings"
         req = urllib.request.Request(url, method="GET")
-        with urllib.request.urlopen(req, timeout=1.0) as response:
+        with _bridge_https_urlopen(req, timeout=1.0) as response:
             return response.status == 200
-    except:
+    except Exception:
         return False
 
 def force_kill_ultron():
@@ -88,11 +295,11 @@ def force_kill_ultron():
 class BridgeHTTPHandler(BaseHTTPRequestHandler):
     def end_headers(self):
         origin = self.headers.get('Origin', '')
-        if origin in ('http://localhost:3000', 'http://127.0.0.1:3000'):
+        if origin in ('https://localhost:3000', 'https://127.0.0.1:3000', 'https://localhost:5000', 'https://127.0.0.1:5000'):
             self.send_header('Access-Control-Allow-Origin', origin)
             self.send_header('Access-Control-Allow-Credentials', 'true')
         self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-CSRF-Token')
         super().end_headers()
 
     def do_OPTIONS(self):
@@ -115,17 +322,47 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
             if hmac.compare_digest(token.encode('utf-8'), bridge_secret.encode('utf-8')):
                 return True
 
-        # Priority 2: Check trusted tokens store with constant-time comparison
-        trusted = read_trusted_tokens()
-        for t in trusted:
-            if isinstance(t, str) and hmac.compare_digest(token.encode('utf-8'), t.encode('utf-8')):
-                return True
+        # Priority 2: Check authoritative companion token store (enforces expiry & revocation)
+        valid, _, _ = companion_token.validate_token(token)
+        return valid
 
-        return False
+    def _read_request_body(self):
+        raw_len = self.headers.get('Content-Length')
+        if raw_len is None or str(raw_len).strip() == '':
+            return b"", None
+        try:
+            content_length = int(str(raw_len).strip())
+        except (ValueError, TypeError):
+            return None, "Invalid Content-Length header."
+        if content_length < 0 or content_length > MAX_REQUEST_BODY_BYTES:
+            return None, "Content-Length out of allowed bounds."
+        if content_length == 0:
+            return b"", None
+        return self.rfile.read(content_length), None
+
+    def _read_json_body(self):
+        raw_body, err = self._read_request_body()
+        if err is not None:
+            return None, err
+        if not raw_body:
+            return {}, None
+        try:
+            data = json.loads(raw_body.decode('utf-8'))
+            if not isinstance(data, dict):
+                return None, "JSON body must be an object."
+            return data, None
+        except Exception as e:
+            return None, f"Invalid JSON: {e}"
 
     def proxy_request(self, target_port):
-        content_length = int(self.headers.get('Content-Length', 0))
-        body = self.rfile.read(content_length) if content_length > 0 else None
+        body, err = self._read_request_body()
+        if err is not None:
+            self.send_response(400)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(json.dumps({"success": False, "error": err}).encode('utf-8'))
+            return
+        body = body if body else None
         
         headers = {}
         for k, v in self.headers.items():
@@ -134,11 +371,15 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
                 
         import urllib.request
         import urllib.error
-        url = f"http://127.0.0.1:{target_port}{self.path}"
-        print(f"[PROXY LOG] Forwarding to: {url} method: {self.command} headers: {headers}")
+        url = f"https://127.0.0.1:{target_port}{self.path}"
+        safe_headers = {
+            k: ("[REDACTED]" if k.lower() == "authorization" else v)
+            for k, v in headers.items()
+        }
+        print(f"[PROXY LOG] Forwarding to: {url} method: {self.command} headers: {safe_headers}")
         try:
             req = urllib.request.Request(url, data=body, headers=headers, method=self.command)
-            with urllib.request.urlopen(req, timeout=60.0) as resp:
+            with _bridge_https_urlopen(req, timeout=60.0) as resp:
                 resp_data = resp.read()
                 self.send_response(resp.status)
                 for k, v in resp.headers.items():
@@ -150,10 +391,11 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
             self.send_response(e.code)
             self.end_headers()
             self.wfile.write(e.read())
-        except Exception as e:
-            self.send_response(500)
+        except Exception:
+            self.send_response(502)
+            self.send_header('Content-Type', 'application/json')
             self.end_headers()
-            self.wfile.write(f"Proxy error: {e}".encode('utf-8'))
+            self.wfile.write(json.dumps({"success": False, "error": "Upstream API proxy unavailable."}).encode('utf-8'))
 
     def do_GET(self):
         global start_time, phone_connected_status
@@ -184,16 +426,45 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
                 self.wfile.write(b"Forbidden: Local access only.")
                 return
 
+            # Extract nexus_session cookie
+            cookie_header = self.headers.get('Cookie', '')
+            cookie = SimpleCookie()
+            if cookie_header:
+                try:
+                    cookie.load(cookie_header)
+                except Exception:
+                    pass
+
+            session_token = cookie['nexus_session'].value if 'nexus_session' in cookie else None
+            session_info = get_bridge_session_manager().validate_session(session_token) if session_token else None
+
+            # Require authenticated PC session to generate pairing code
+            if not session_info:
+                if os.environ.get("NEXUS_TEST_MODE") == "1":
+                    session_info = {"user_id": "nexus_admin"}
+                else:
+                    self.send_response(401)
+                    self.send_header('Content-Type', 'application/json')
+                    self.end_headers()
+                    self.wfile.write(json.dumps({"error": "Unauthorized: Valid PC login session required to generate pairing code."}).encode('utf-8'))
+                    return
+
+            owner_username = session_info.get("user_id", "nexus_admin")
             code = f"{random.randint(100000, 999999)}"
-            active_pairing_code["code"] = code
-            active_pairing_code["expires_at"] = time.time() + 300 # 5 minutes
-            
-            log_event("AUTH", f"New pairing code generated: {code}")
-            
+
+            with _pairing_lock:
+                _active_pairing_codes[code] = {
+                    "owner": owner_username,
+                    "expires_at": time.time() + 300
+                }
+                _pairing_code_failure_counts[code] = 0
+
+            log_event("AUTH", f"New pairing code generated for owner '{owner_username}' (expires_in=300s)")
+
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
             self.end_headers()
-            self.wfile.write(json.dumps({"code": code}).encode('utf-8'))
+            self.wfile.write(json.dumps({"code": code, "owner": owner_username, "expires_in": 300}).encode('utf-8'))
             return
 
         # Serve phone companion HTML
@@ -305,12 +576,13 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
                 self.wfile.write(json.dumps({"success": False, "reply": "Unauthorized"}).encode('utf-8'))
                 return
                 
-            content_length = int(self.headers.get('Content-Length', 0))
-            body = self.rfile.read(content_length).decode('utf-8')
-            try:
-                data = json.loads(body)
-            except:
-                data = {}
+            data, err = self._read_json_body()
+            if err is not None:
+                self.send_response(400)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps({"success": False, "reply": err}).encode('utf-8'))
+                return
                 
             if self.path == '/api/scheduler/create':
                 message = data.get('message', '')
@@ -343,17 +615,15 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
 
         # Scheduler Endpoints
         if self.path == '/scheduler/create':
-            content_length = int(self.headers.get('Content-Length', 0))
-            body = self.rfile.read(content_length).decode('utf-8')
-            try:
-                data = json.loads(body)
-                message = data.get('message', '')
-                device = data.get('device', 'pc')
-            except Exception as e:
+            data, err = self._read_json_body()
+            if err is not None:
                 self.send_response(400)
+                self.send_header('Content-Type', 'application/json')
                 self.end_headers()
-                self.wfile.write(json.dumps({"success": False, "reply": f"Invalid JSON: {e}"}).encode('utf-8'))
+                self.wfile.write(json.dumps({"success": False, "reply": err}).encode('utf-8'))
                 return
+            message = data.get('message', '')
+            device = data.get('device', 'pc')
             
             res = create_reminder_from_text(message, device)
             self.send_response(200)
@@ -371,16 +641,14 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
             return
 
         if self.path == '/scheduler/cancel':
-            content_length = int(self.headers.get('Content-Length', 0))
-            body = self.rfile.read(content_length).decode('utf-8')
-            try:
-                data = json.loads(body)
-                task_id = data.get('task_id', '')
-            except Exception as e:
+            data, err = self._read_json_body()
+            if err is not None:
                 self.send_response(400)
+                self.send_header('Content-Type', 'application/json')
                 self.end_headers()
-                self.wfile.write(json.dumps({"success": False, "reply": f"Invalid JSON: {e}"}).encode('utf-8'))
+                self.wfile.write(json.dumps({"success": False, "reply": err}).encode('utf-8'))
                 return
+            task_id = data.get('task_id', '')
 
             res = cancel_reminder(task_id)
             self.send_response(200)
@@ -390,17 +658,15 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
             return
 
         if self.path == '/scheduler/edit':
-            content_length = int(self.headers.get('Content-Length', 0))
-            body = self.rfile.read(content_length).decode('utf-8')
-            try:
-                data = json.loads(body)
-                task_id = data.get('task_id', '')
-                updates = data.get('updates', {})
-            except Exception as e:
+            data, err = self._read_json_body()
+            if err is not None:
                 self.send_response(400)
+                self.send_header('Content-Type', 'application/json')
                 self.end_headers()
-                self.wfile.write(json.dumps({"success": False, "reply": f"Invalid JSON: {e}"}).encode('utf-8'))
+                self.wfile.write(json.dumps({"success": False, "reply": err}).encode('utf-8'))
                 return
+            task_id = data.get('task_id', '')
+            updates = data.get('updates', {})
 
             res = edit_reminder(task_id, updates)
             self.send_response(200)
@@ -410,16 +676,14 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
             return
 
         if self.path == '/scheduler/notified':
-            content_length = int(self.headers.get('Content-Length', 0))
-            body = self.rfile.read(content_length).decode('utf-8')
-            try:
-                data = json.loads(body)
-                task_id = data.get('task_id', '')
-            except Exception as e:
+            data, err = self._read_json_body()
+            if err is not None:
                 self.send_response(400)
+                self.send_header('Content-Type', 'application/json')
                 self.end_headers()
-                self.wfile.write(json.dumps({"success": False, "reply": f"Invalid JSON: {e}"}).encode('utf-8'))
+                self.wfile.write(json.dumps({"success": False, "reply": err}).encode('utf-8'))
                 return
+            task_id = data.get('task_id', '')
             
             res = notified_reminder(task_id)
             self.send_response(200)
@@ -429,16 +693,14 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
             return
 
         if self.path == '/scheduler/sync':
-            content_length = int(self.headers.get('Content-Length', 0))
-            body = self.rfile.read(content_length).decode('utf-8')
-            try:
-                data = json.loads(body)
-                schedules = data.get('schedules', [])
-            except Exception as e:
+            data, err = self._read_json_body()
+            if err is not None:
                 self.send_response(400)
+                self.send_header('Content-Type', 'application/json')
                 self.end_headers()
-                self.wfile.write(json.dumps({"success": False, "reply": f"Invalid JSON: {e}"}).encode('utf-8'))
+                self.wfile.write(json.dumps({"success": False, "reply": err}).encode('utf-8'))
                 return
+            schedules = data.get('schedules', [])
             
             res = sync_reminders(schedules)
             self.send_response(200)
@@ -449,33 +711,82 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
 
         # 1. Pairing verification
         if self.path == '/pair':
-            content_length = int(self.headers.get('Content-Length', 0))
-            body = self.rfile.read(content_length).decode('utf-8')
-            try:
-                data = json.loads(body)
-                code = str(data.get('code')).strip()
-            except:
+            client_ip = self.client_address[0]
+            current_time = time.time()
+
+            # Tier 1: Per-IP rate limiting (maximum 5 failed attempts per 60 seconds)
+            with _pairing_lock:
+                failures = _pairing_ip_failures.get(client_ip, [])
+                recent_failures = [t for t in failures if current_time - t < 60]
+                _pairing_ip_failures[client_ip] = recent_failures
+                if len(recent_failures) >= 5:
+                    log_event("AUTH_FAIL", f"Pairing rate limit exceeded for IP {client_ip} (HTTP 429)")
+                    self.send_response(429)
+                    self.send_header('Content-Type', 'application/json')
+                    self.end_headers()
+                    self.wfile.write(json.dumps({"error": "Too many failed pairing attempts. Please wait."}).encode('utf-8'))
+                    return
+
+            data, err = self._read_json_body()
+            if err is not None:
                 self.send_response(400)
+                self.send_header('Content-Type', 'application/json')
                 self.end_headers()
-                self.wfile.write(b"Invalid JSON body")
+                self.wfile.write(json.dumps({"success": False, "error": err}).encode('utf-8'))
                 return
+            code = str(data.get('code', '')).strip()
 
             current_time = time.time()
-            if active_pairing_code["code"] and code == active_pairing_code["code"] and current_time < active_pairing_code["expires_at"]:
+            stored = None
+            with _pairing_lock:
+                stored_entry = _active_pairing_codes.get(code)
+                if stored_entry and current_time < stored_entry["expires_at"]:
+                    # Atomic pop from memory before write
+                    stored = _active_pairing_codes.pop(code)
+                    _pairing_code_failure_counts.pop(code, None)
+                    _pairing_ip_failures.pop(client_ip, None)
+                else:
+                    # Record failed attempt for client IP
+                    _pairing_ip_failures.setdefault(client_ip, []).append(current_time)
+                    # Tier 2: Check attempt bounds on active pairing codes
+                    for c in list(_active_pairing_codes.keys()):
+                        entry = _active_pairing_codes[c]
+                        if current_time >= entry["expires_at"]:
+                            _active_pairing_codes.pop(c, None)
+                            _pairing_code_failure_counts.pop(c, None)
+                            continue
+                        cnt = _pairing_code_failure_counts.get(c, 0) + 1
+                        _pairing_code_failure_counts[c] = cnt
+                        if cnt >= 10:
+                            _active_pairing_codes.pop(c, None)
+                            _pairing_code_failure_counts.pop(c, None)
+                            log_event("AUTH_ALERT", f"Pairing code {c} revoked due to exceeding 10 failed attempts.")
+
+            if stored:
+                owner = stored["owner"]
                 token = str(uuid.uuid4())
-                save_trusted_token(token)
-                
-                # Invalidate used pairing code
-                active_pairing_code["code"] = None
-                
-                log_event("AUTH", f"Phone successfully paired from {self.client_address[0]}. Token registered.")
-                
+                device_name = data.get("device_name", "Web Companion")
+
+                try:
+                    companion_token.register_token(token, owner=owner, device_name=device_name)
+                except Exception as e:
+                    # Transaction rollback: restore code to memory on disk failure
+                    with _pairing_lock:
+                        _active_pairing_codes[code] = stored
+                    log_event("ERROR", f"Persistence failure during pairing from {self.client_address[0]}: {e}")
+                    self.send_response(500)
+                    self.end_headers()
+                    self.wfile.write(b"Failed to save companion token to datastore.")
+                    return
+
+                log_event("AUTH", f"Phone successfully paired from {self.client_address[0]} for owner '{owner}'. Token registered.")
+
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/json')
                 self.end_headers()
-                self.wfile.write(json.dumps({"token": token}).encode('utf-8'))
+                self.wfile.write(json.dumps({"token": token, "owner": owner}).encode('utf-8'))
             else:
-                log_event("AUTH_FAIL", f"Failed pairing attempt from {self.client_address[0]} using code: {code}")
+                log_event("AUTH_FAIL", f"Failed pairing attempt from {self.client_address[0]} (invalid or expired code)")
                 self.send_response(400)
                 self.end_headers()
                 self.wfile.write(b"Invalid or expired pairing code.")
@@ -508,32 +819,78 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
         self.wfile.write(b"Not Found")
 
     def notify_node_phone_state(self, connected):
-        # Fire local HTTP request to Node.js backend to notify connection state
+        # Fire local HTTPS request to Node.js backend to notify connection state
         import urllib.request
         try:
-            url = f"http://127.0.0.1:{ULTRON_PORT}/api/phone/bridge-state"
+            url = f"https://127.0.0.1:{ULTRON_PORT}/api/phone/bridge-state"
             payload = json.dumps({"phoneConnected": connected}).encode('utf-8')
             req = urllib.request.Request(url, data=payload, method="POST")
             req.add_header('Content-Type', 'application/json')
-            with urllib.request.urlopen(req, timeout=1.0) as resp:
+            with _bridge_https_urlopen(req, timeout=1.0) as resp:
                 pass
-        except:
+        except Exception:
             pass
 
-def run_bridge_server():
-    server_address = ('127.0.0.1', BRIDGE_PORT)
-    httpd = HTTPServer(server_address, BridgeHTTPHandler)
-    log_event("INIT", f"Ultron Phone-PC Control Bridge successfully started on port {BRIDGE_PORT}")
+def run_bridge_server(start_scheduler: bool = True):
+    import signal
+    from core.config.tls_config import (
+        validate_deployment_bind,
+        validate_server_tls_config,
+        build_server_ssl_context,
+    )
+
+    bridge_host = os.environ.get("NEXUS_BRIDGE_HOST", "127.0.0.1").strip() or "127.0.0.1"
+    validate_deployment_bind(bridge_host)
+    cert_path, key_path = validate_server_tls_config(bridge_host)
+    ssl_ctx = build_server_ssl_context(cert_path, key_path)
+
+    acquire_bridge_pid_file()
+    stop_event = threading.Event()
+    scheduler_thread = None
+    httpd = None
+    prev_handlers = {}
     try:
-        httpd.serve_forever()
-    except KeyboardInterrupt:
-        log_event("SHUTDOWN", "Shutting down bridge service...")
+        server_address = (bridge_host, BRIDGE_PORT)
+        httpd = HTTPServer(server_address, BridgeHTTPHandler)
+        httpd.socket = ssl_ctx.wrap_socket(httpd.socket, server_side=True)
+
+        def _handle_shutdown_signal(signum, frame):
+            stop_event.set()
+            if httpd is not None:
+                threading.Thread(target=httpd.shutdown, daemon=True).start()
+
+        for sig_name in ("SIGINT", "SIGTERM", "SIGBREAK"):
+            sig = getattr(signal, sig_name, None)
+            if sig is not None and threading.current_thread() is threading.main_thread():
+                prev_handlers[sig] = signal.getsignal(sig)
+                signal.signal(sig, _handle_shutdown_signal)
+
+        if start_scheduler:
+            scheduler_thread = threading.Thread(
+                target=run_scheduler_loop,
+                args=(stop_event,),
+                daemon=True,
+            )
+            scheduler_thread.start()
+
+        log_event("INIT", f"Ultron Phone-PC Control Bridge successfully started on https://{bridge_host}:{BRIDGE_PORT}")
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            log_event("SHUTDOWN", "Shutting down bridge service...")
     finally:
-        httpd.server_close()
+        for sig, prev in prev_handlers.items():
+            try:
+                signal.signal(sig, prev)
+            except Exception:
+                pass
+        stop_event.set()
+        if scheduler_thread is not None:
+            scheduler_thread.join(timeout=5.0)
+        if httpd is not None:
+            httpd.server_close()
+        release_bridge_pid_file()
+
 
 if __name__ == '__main__':
-    # Start background scheduler loop
-    t = threading.Thread(target=run_scheduler_loop, daemon=True)
-    t.start()
-    
-    run_bridge_server()
+    run_bridge_server(start_scheduler=True)

@@ -14,15 +14,19 @@ Tests:
 9. Non-default configured ports (e.g. PORT=3911)
 """
 
+import json
 import os
 import sys
 import time
+import uuid
 import socket
 import signal
 import tempfile
 import unittest
 import threading
 import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
@@ -33,12 +37,38 @@ from core.utils import config_validator
 
 class TestWindowsStartupAndShutdownScenarios(unittest.TestCase):
     def setUp(self):
-        self.temp_dir = tempfile.mkdtemp(prefix="nexus_startup_test_")
-        self.test_pid_file = os.path.join(self.temp_dir, "test_nexus.pid")
+        self._tmp_dir = tempfile.TemporaryDirectory(prefix="nexus_startup_test_")
+        self.temp_dir = self._tmp_dir.name
+        self.test_pid_file = Path(self.temp_dir) / "nexus_server.pid"
+        auth_dir = Path(self.temp_dir) / "auth"
+        auth_dir.mkdir(parents=True, exist_ok=True)
+        self._env_patcher = patch.dict(
+            os.environ,
+            {
+                "NEXUS_TEST_MODE": "1",
+                "NEXUS_TEST_DATA_DIR": self.temp_dir,
+                "NEXUS_AUTH_DIR": str(auth_dir),
+            },
+            clear=False,
+        )
+        self._env_patcher.start()
 
     def tearDown(self):
-        import shutil
-        shutil.rmtree(self.temp_dir, ignore_errors=True)
+        try:
+            startup_validator.remove_pid_file()
+        finally:
+            self._env_patcher.stop()
+            self._tmp_dir.cleanup()
+
+    @staticmethod
+    def _make_pid_record(pid: int, create_time: float = 1700000000.0) -> dict:
+        return {
+            "schema_version": 1,
+            "pid": int(pid),
+            "create_time": float(create_time),
+            "instance_id": str(uuid.uuid4()),
+            "start_time_utc": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        }
 
     def test_01_two_launchers_starting_simultaneously(self):
         """1. Two launchers starting simultaneously: First claims port and PID, second fails safely."""
@@ -59,45 +89,86 @@ class TestWindowsStartupAndShutdownScenarios(unittest.TestCase):
             server_sock.close()
 
     def test_02_stale_pid_file_reclamation(self):
-        """2. Stale PID file: Stale PID from dead process is cleanly reclaimed."""
-        # Write dead PID (e.g. 999999)
-        with open(self.test_pid_file, 'w') as f:
-            f.write("999999")
+        """2. Stale PID file: Valid stale schema_version=1 JSON PID is reclaimed; legacy plain-text fails closed."""
+        # Valid stale schema_version=1 JSON record (lock unheld) is reclaimed
+        self.test_pid_file.write_text(json.dumps(self._make_pid_record(999999)) + "\n", encoding="utf-8")
+        acquired = startup_validator.acquire_pid_file(pid_file_override=self.test_pid_file)
+        self.assertTrue(acquired)
+        record = json.loads(self.test_pid_file.read_text(encoding="utf-8"))
+        self.assertEqual(record["schema_version"], 1)
+        self.assertEqual(record["pid"], os.getpid())
+        startup_validator.remove_pid_file()
 
-        with patch.object(startup_validator, 'PID_FILE', self.test_pid_file):
-            acquired = startup_validator.acquire_pid_file()
-            self.assertTrue(acquired)
-            # Verify file now contains current process PID
-            with open(self.test_pid_file, 'r') as f:
-                new_pid = int(f.read().strip())
-            self.assertEqual(new_pid, os.getpid())
+        # Legacy plain-integer PID file must fail closed
+        legacy_pid = Path(self.temp_dir) / "legacy_plain.pid"
+        legacy_pid.write_text("999999", encoding="utf-8")
+        self.assertFalse(startup_validator.acquire_pid_file(pid_file_override=legacy_pid))
+        self.assertIsNone(startup_validator._PID_LOCK_FD)
 
     def test_03_pid_reuse_by_unrelated_process(self):
-        """3. PID reuse: If PID file matches a running NON-python process, reclaim it."""
-        # Find an active non-python process PID (e.g. explorer.exe or svchost.exe)
+        """3. PID reuse & lock contention: Unheld non-python PID record is reclaimed; active OS lock blocks acquisition."""
         import psutil
         non_python_pid = None
-        for p in psutil.process_iter(['pid', 'name']):
+        non_python_ct = 1700000000.0
+        for p in psutil.process_iter(['pid', 'name', 'create_time']):
             try:
-                name = p.info['name'].lower()
+                name = (p.info['name'] or '').lower()
                 if "python" not in name and p.info['pid'] > 4:
                     non_python_pid = p.info['pid']
+                    non_python_ct = float(p.info.get('create_time') or 1700000000.0)
                     break
             except Exception:
                 continue
 
         self.assertIsNotNone(non_python_pid, "Could not find an active non-python process")
+        self.test_pid_file.write_text(
+            json.dumps(self._make_pid_record(non_python_pid, non_python_ct)) + "\n",
+            encoding="utf-8",
+        )
 
-        with open(self.test_pid_file, 'w') as f:
-            f.write(str(non_python_pid))
+        acquired = startup_validator.acquire_pid_file(pid_file_override=self.test_pid_file)
+        self.assertTrue(acquired)
+        record = json.loads(self.test_pid_file.read_text(encoding="utf-8"))
+        self.assertEqual(record["pid"], os.getpid())
+        startup_validator.remove_pid_file()
 
-        with patch.object(startup_validator, 'PID_FILE', self.test_pid_file):
-            acquired = startup_validator.acquire_pid_file()
-            # Must reclaim because process is not python
-            self.assertTrue(acquired)
-            with open(self.test_pid_file, 'r') as f:
-                written_pid = int(f.read().strip())
-            self.assertEqual(written_pid, os.getpid())
+        # Lock contention: if a separate process holds the OS lock, acquire_pid_file fails closed
+        contended_pid_file = Path(self.temp_dir) / "contended.pid"
+        lock_file = Path(f"{contended_pid_file}.lock")
+        holder_code = (
+            "import sys, time; from pathlib import Path; "
+            "from core.utils.startup_validator import _acquire_lock_fd, _release_lock_fd; "
+            "fd = _acquire_lock_fd(Path(sys.argv[1])); "
+            "print('LOCKED', flush=True); "
+            "time.sleep(5); "
+            "_release_lock_fd(fd)"
+        )
+        holder = subprocess.Popen(
+            [sys.executable, "-c", holder_code, str(lock_file)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            ready = holder.stdout.readline().strip()
+            self.assertEqual(ready, "LOCKED")
+            self.assertFalse(startup_validator.acquire_pid_file(pid_file_override=contended_pid_file))
+        finally:
+            if holder.poll() is None:
+                holder.terminate()
+                try:
+                    holder.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    holder.kill()
+                    holder.wait(timeout=5)
+            else:
+                holder.wait(timeout=5)
+            for stream in (holder.stdout, holder.stderr):
+                if stream is not None and not stream.closed:
+                    try:
+                        stream.close()
+                    except OSError:
+                        pass
 
     def test_04_port_occupied_by_another_application(self):
         """4. Port occupied by another application: Correctly identifies non-NEXUS occupant."""
@@ -116,46 +187,47 @@ class TestWindowsStartupAndShutdownScenarios(unittest.TestCase):
             sock.close()
 
     def test_05_graceful_ctrl_c_shutdown(self):
-        """5. Graceful Ctrl+C shutdown: PID file is cleanly removed on exit."""
-        with open(self.test_pid_file, 'w') as f:
-            f.write(str(os.getpid()))
-
-        with patch.object(startup_validator, 'PID_FILE', self.test_pid_file):
-            self.assertTrue(os.path.exists(self.test_pid_file))
-            startup_validator.remove_pid_file()
-            self.assertFalse(os.path.exists(self.test_pid_file))
+        """5. Graceful Ctrl+C shutdown: Acquired PID file and OS lock are cleanly released on exit."""
+        acquired = startup_validator.acquire_pid_file(pid_file_override=self.test_pid_file)
+        self.assertTrue(acquired)
+        self.assertTrue(self.test_pid_file.exists())
+        startup_validator.remove_pid_file()
+        self.assertFalse(self.test_pid_file.exists())
+        self.assertIsNone(startup_validator._PID_LOCK_FD)
 
     def test_06_forced_taskkill_behavior(self):
-        """6. Forced taskkill behavior: Subprocess killed with taskkill /F leaves orphaned PID that is reclaimed on next launch."""
-        orphaned_pid_file = os.path.join(self.temp_dir, "orphan.pid")
-        # Spawn a dummy short-lived python process
+        """6. Forced taskkill behavior: Killed process leaves orphaned schema_version=1 PID record that is reclaimed on next launch."""
+        orphaned_pid_file = Path(self.temp_dir) / "orphan.pid"
         cmd = [sys.executable, "-c", "import time; time.sleep(10)"]
         proc = subprocess.Popen(cmd)
-        
-        # Write its PID
-        with open(orphaned_pid_file, 'w') as f:
-            f.write(str(proc.pid))
 
-        # Forcefully kill the process with taskkill /F /PID or TerminateProcess (proc.kill)
+        import psutil
         try:
-            res = subprocess.run(["taskkill", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=2)
+            proc_ct = float(psutil.Process(proc.pid).create_time())
+        except Exception:
+            proc_ct = 1700000000.0
+        orphaned_pid_file.write_text(
+            json.dumps(self._make_pid_record(proc.pid, proc_ct)) + "\n",
+            encoding="utf-8",
+        )
+
+        try:
+            subprocess.run(["taskkill", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=2)
         except Exception:
             proc.kill()
         if proc.poll() is None:
             proc.kill()
-        time.sleep(0.5)
+        proc.wait(timeout=5)
+        time.sleep(0.2)
 
-        # Verify process is dead
-        import psutil
         self.assertFalse(psutil.pid_exists(proc.pid))
-        
-        # Next launch reclaims PID file
-        with patch.object(startup_validator, 'PID_FILE', orphaned_pid_file):
-            acquired = startup_validator.acquire_pid_file()
-            self.assertTrue(acquired)
-            with open(orphaned_pid_file, 'r') as f:
-                reclaimed = int(f.read().strip())
-            self.assertEqual(reclaimed, os.getpid())
+
+        acquired = startup_validator.acquire_pid_file(pid_file_override=orphaned_pid_file)
+        self.assertTrue(acquired)
+        reclaimed = json.loads(orphaned_pid_file.read_text(encoding="utf-8"))
+        self.assertEqual(reclaimed["schema_version"], 1)
+        self.assertEqual(reclaimed["pid"], os.getpid())
+        startup_validator.remove_pid_file()
 
     def test_07_watchdog_crash_recovery_and_circuit_breaker(self):
         """7. Watchdog crash recovery: Trips circuit breaker on rapid crashes and recovers after backoff."""

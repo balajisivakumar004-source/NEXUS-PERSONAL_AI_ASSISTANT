@@ -77,36 +77,14 @@ class ShieldEventStore:
             detect_types=sqlite3.PARSE_DECLTYPES,
             check_same_thread=False
         )
+        conn.execute("PRAGMA busy_timeout = 10000;")
         conn.row_factory = sqlite3.Row
         return conn
 
     def _init_db(self) -> None:
-        with self._lock:
-            conn = self._get_connection()
-            try:
-                with conn:
-                    conn.execute("""
-                        CREATE TABLE IF NOT EXISTS shield_events (
-                            id TEXT PRIMARY KEY,
-                            event_type TEXT NOT NULL,
-                            timestamp_utc TEXT NOT NULL,
-                            source TEXT NOT NULL,
-                            severity TEXT NOT NULL,
-                            title TEXT NOT NULL,
-                            description TEXT NOT NULL,
-                            subject TEXT,
-                            metadata_json TEXT NOT NULL,
-                            evidence_json TEXT NOT NULL,
-                            fingerprint TEXT UNIQUE NOT NULL,
-                            created_at TEXT NOT NULL
-                        );
-                    """)
-                    conn.execute("CREATE INDEX IF NOT EXISTS idx_shield_evt_ts ON shield_events(timestamp_utc DESC);")
-                    conn.execute("CREATE INDEX IF NOT EXISTS idx_shield_evt_type ON shield_events(event_type);")
-                    conn.execute("CREATE INDEX IF NOT EXISTS idx_shield_evt_sev ON shield_events(severity);")
-                    conn.execute("CREATE INDEX IF NOT EXISTS idx_shield_evt_fp ON shield_events(fingerprint);")
-            finally:
-                conn.close()
+        from core.config.sqlite_migrator import SHIELD_EVENTS_SPEC, migrate_sqlite_store
+
+        migrate_sqlite_store(self.db_path, SHIELD_EVENTS_SPEC, in_process_lock=self._lock)
 
     def record_event(self, event: SecurityEvent) -> bool:
         """

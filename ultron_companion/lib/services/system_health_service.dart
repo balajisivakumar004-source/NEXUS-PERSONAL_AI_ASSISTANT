@@ -1,67 +1,69 @@
-import 'package:shared_preferences/shared_preferences.dart';
-import 'tavily_search_service.dart';
 import 'auth_service.dart';
 
 class SystemHealthStatus {
-  final bool geminiOk;
-  final bool tavilyOk;
+  final bool apiTlsReady;
+  final bool bridgeTlsReady;
   final bool phoneConnected;
   final bool pcConnected;
-  final String maskedGeminiKey;
-  final String maskedTavilyKey;
   final String pairedPcIp;
+  final String apiPort;
+  final String bridgePort;
+  final String caFingerprint;
 
   SystemHealthStatus({
-    required this.geminiOk,
-    required this.tavilyOk,
+    required this.apiTlsReady,
+    required this.bridgeTlsReady,
     required this.phoneConnected,
     required this.pcConnected,
-    required this.maskedGeminiKey,
-    required this.maskedTavilyKey,
     required this.pairedPcIp,
+    required this.apiPort,
+    required this.bridgePort,
+    required this.caFingerprint,
   });
 
   Map<String, dynamic> toJson() => {
-        'geminiOk': geminiOk,
-        'tavilyOk': tavilyOk,
+        'apiTlsReady': apiTlsReady,
+        'bridgeTlsReady': bridgeTlsReady,
         'phoneConnected': phoneConnected,
         'pcConnected': pcConnected,
-        'maskedGeminiKey': maskedGeminiKey,
-        'maskedTavilyKey': maskedTavilyKey,
         'pairedPcIp': pairedPcIp,
+        'apiPort': apiPort,
+        'bridgePort': bridgePort,
+        'caFingerprint': caFingerprint,
       };
 }
 
 class SystemHealthService {
-  /// Safely masks sensitive API keys for display & logs
-  static String maskKey(String key) {
-    final trimmed = key.trim();
-    if (trimmed.isEmpty) return 'Not configured';
-    if (trimmed.length <= 8) return '••••••••';
-    return '••••••••${trimmed.substring(trimmed.length - 4)}';
-  }
+  /// Reports distinct API (`api_port`) and Bridge (`bridge_port`) pairing and
+  /// Root CA TLS trust state without any client-side provider key checks.
+  static Future<SystemHealthStatus> checkHealth({
+    AuthService? authService,
+  }) async {
+    final auth = authService ?? AuthService();
 
-  /// System-wide health check mechanism for all 5 NEXUS subsystems
-  static Future<SystemHealthStatus> checkHealth() async {
-    final prefs = await SharedPreferences.getInstance();
-    final auth = AuthService();
-
-    final geminiKey = prefs.getString('gemini_api_key') ?? '';
-    final tavilyKey = await TavilySearchService.getApiKey();
     final pcIp = await auth.getPairedIp() ?? '';
+    final apiPort = await auth.getApiPort();
+    final bridgePort = await auth.getBridgePort();
+    final paired = await auth.isPaired();
+    String? fingerprint;
+    try {
+      fingerprint = await auth.getTrustedCaFingerprint();
+    } catch (_) {
+      fingerprint = null;
+    }
 
-    final bool geminiConfigured = geminiKey.isNotEmpty;
-    final bool tavilyConfigured = tavilyKey.isNotEmpty && tavilyKey != 'YOUR_TAVILY_API_KEY';
-    final bool pcPaired = pcIp.isNotEmpty && pcIp != '-';
+    final hasCa = fingerprint != null && fingerprint.isNotEmpty;
+    final pcPaired = paired && pcIp.isNotEmpty && pcIp != '-';
 
     return SystemHealthStatus(
-      geminiOk: geminiConfigured,
-      tavilyOk: tavilyConfigured,
-      phoneConnected: true, // Native Android Companion host active
+      apiTlsReady: pcPaired && hasCa,
+      bridgeTlsReady: pcPaired && hasCa,
+      phoneConnected: true,
       pcConnected: pcPaired,
-      maskedGeminiKey: maskKey(geminiKey),
-      maskedTavilyKey: maskKey(tavilyKey),
       pairedPcIp: pcPaired ? pcIp : 'Not paired',
+      apiPort: apiPort,
+      bridgePort: bridgePort,
+      caFingerprint: hasCa ? fingerprint : 'Not configured',
     );
   }
 }

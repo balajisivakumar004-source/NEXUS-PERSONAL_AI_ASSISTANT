@@ -17,9 +17,19 @@ if hasattr(sys.stdout, 'reconfigure'):
 
 class Logger:
     DEFAULT_LOG_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../logs'))
+    DEFAULT_MAX_BYTES = 10 * 1024 * 1024  # 10 MiB per log file
+    DEFAULT_BACKUP_COUNT = 5  # Keep up to 5 rotated backups (.1 .. .5)
 
-    def __init__(self):
+    def __init__(self, max_bytes: Optional[int] = None, backup_count: Optional[int] = None):
         self._path_lock = threading.Lock()
+        self._log_write_lock = threading.Lock()
+        self._structured_write_lock = threading.Lock()
+        self.max_bytes: int = self._resolve_positive_int(
+            max_bytes, "NEXUS_LOG_MAX_BYTES", self.DEFAULT_MAX_BYTES, min_value=1
+        )
+        self.backup_count: int = self._resolve_positive_int(
+            backup_count, "NEXUS_LOG_BACKUP_COUNT", self.DEFAULT_BACKUP_COUNT, min_value=0
+        )
         self.log_dir: Optional[str] = None
         self.log_file: Optional[str] = None
         self.structured_log_file: Optional[str] = None
@@ -27,6 +37,63 @@ class Logger:
         self._frozen_in_test_mode: Optional[bool] = None
         self._frozen_test_root: Optional[str] = None
         self._frozen_log_dir_override: Optional[str] = None
+
+    @staticmethod
+    def _resolve_positive_int(
+        explicit: Optional[int], env_name: str, default: int, *, min_value: int
+    ) -> int:
+        if explicit is not None:
+            val = int(explicit)
+            if val < min_value:
+                raise ValueError(f"Logger configuration value must be >= {min_value}, got {val}")
+            return val
+        raw = os.environ.get(env_name, "").strip()
+        if raw:
+            try:
+                val = int(raw)
+                if val >= min_value:
+                    return val
+            except ValueError:
+                pass
+        return default
+
+    def _rotate_file_locked(self, file_path: str) -> None:
+        """Rotate file_path (.1 .. .backup_count) while holding the stream write lock."""
+        if self.backup_count <= 0:
+            if os.path.exists(file_path):
+                with open(file_path, 'wb'):
+                    pass
+            return
+
+        # Remove any rotated backups at or beyond backup_count.
+        oldest = f"{file_path}.{self.backup_count}"
+        if os.path.exists(oldest):
+            os.remove(oldest)
+        extra = self.backup_count + 1
+        while os.path.exists(f"{file_path}.{extra}"):
+            os.remove(f"{file_path}.{extra}")
+            extra += 1
+
+        for idx in range(self.backup_count - 1, 0, -1):
+            src = f"{file_path}.{idx}"
+            dst = f"{file_path}.{idx + 1}"
+            if os.path.exists(src):
+                os.replace(src, dst)
+
+        if os.path.exists(file_path):
+            os.replace(file_path, f"{file_path}.1")
+
+    def _append_record_with_rotation(self, file_path: str, write_lock: threading.Lock, text: str) -> None:
+        """Atomically (within-process) check size, rotate if needed, and append one complete record."""
+        payload = text.encode('utf-8', errors='replace')
+        with write_lock:
+            if os.path.exists(file_path):
+                current_size = os.path.getsize(file_path)
+                if current_size > 0 and (current_size + len(payload)) > self.max_bytes:
+                    self._rotate_file_locked(file_path)
+            with open(file_path, 'ab') as f:
+                f.write(payload)
+                f.flush()
 
     def _ensure_paths_configured(self):
         in_test = is_test_mode()
@@ -116,8 +183,9 @@ class Logger:
         self._ensure_paths_configured()
         try:
             json_line = json.dumps(entry, default=str) + "\n"
-            with open(self.structured_log_file, 'a', encoding='utf-8') as f:
-                f.write(json_line)
+            self._append_record_with_rotation(
+                self.structured_log_file, self._structured_write_lock, json_line
+            )
         except Exception:
             pass
 
@@ -135,8 +203,9 @@ class Logger:
 
         self._ensure_paths_configured()
         try:
-            with open(self.log_file, 'a', encoding='utf-8') as f:
-                f.write(log_line)
+            self._append_record_with_rotation(
+                self.log_file, self._log_write_lock, log_line
+            )
         except Exception:
             pass
 

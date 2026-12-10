@@ -1,4 +1,5 @@
 import '../services/auth_service.dart';
+import '../services/secure_http_client.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'dart:io';
@@ -116,6 +117,16 @@ class _ChatScreenState extends State<ChatScreen> {
     return true;
   }
 
+  void _handleSecurityRedirectToPairing(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: const Color(0xFFEF4444),
+      ),
+    );
+    Navigator.pushNamedAndRemoveUntil(context, '/pairing', (route) => false);
+  }
+
   Future<void> _fetchHistory({bool silent = false}) async {
     if (!silent) {
       setState(() {
@@ -133,6 +144,14 @@ class _ChatScreenState extends State<ChatScreen> {
         if (!silent) {
           _scrollToBottom();
         }
+      }
+    } on AuthUnauthorizedException catch (e) {
+      if (mounted) {
+        _handleSecurityRedirectToPairing(e.message);
+      }
+    } on TokenMigrationException catch (e) {
+      if (mounted) {
+        _handleSecurityRedirectToPairing(e.message);
       }
     } catch (_) {
       // Quietly ignore network failures in background polls
@@ -487,21 +506,34 @@ class _ChatScreenState extends State<ChatScreen> {
         });
       }
 
-      final errorMsg = e.toString().replaceAll("Exception: ", "");
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(errorMsg),
-          backgroundColor: const Color(0xFFEF4444),
-          action: SnackBarAction(
-            label: 'Retry',
-            textColor: Colors.white,
-            onPressed: () {
-              _inputController.text = text;
-              _handleSendMessage(isVoice: isVoice);
-            },
+      if (e is AuthUnauthorizedException || e is TokenMigrationException) {
+        if (mounted) {
+          _handleSecurityRedirectToPairing(
+            e is NexusClientException ? e.message : 'Session expired; please re-pair.',
+          );
+        }
+        return;
+      }
+
+      final errorMsg = e is NexusClientException
+          ? e.message
+          : 'Request failed. Please check your NEXUS backend connection.';
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(errorMsg),
+            backgroundColor: const Color(0xFFEF4444),
+            action: SnackBarAction(
+              label: 'Retry',
+              textColor: Colors.white,
+              onPressed: () {
+                _inputController.text = text;
+                _handleSendMessage(isVoice: isVoice);
+              },
+            ),
           ),
-        ),
-      );
+        );
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -525,7 +557,15 @@ class _ChatScreenState extends State<ChatScreen> {
       }
       try {
         await _apiService.clearSession();
-      } catch (_) {}
+      } on AuthUnauthorizedException catch (e) {
+      if (mounted) {
+        _handleSecurityRedirectToPairing(e.message);
+      }
+    } on TokenMigrationException catch (e) {
+      if (mounted) {
+        _handleSecurityRedirectToPairing(e.message);
+      }
+    } catch (_) {}
 
       setState(() {
         _messages.clear();
@@ -716,6 +756,14 @@ class _ChatScreenState extends State<ChatScreen> {
           await prefs.remove('pending_sync_$_sessionId');
           _fetchHistory(silent: true);
         }
+      }
+    } on AuthUnauthorizedException catch (e) {
+      if (mounted) {
+        _handleSecurityRedirectToPairing(e.message);
+      }
+    } on TokenMigrationException catch (e) {
+      if (mounted) {
+        _handleSecurityRedirectToPairing(e.message);
       }
     } catch (_) {
       if (mounted) {

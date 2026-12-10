@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/api_service.dart';
 import '../services/auth_service.dart';
+import '../services/secure_http_client.dart';
 import 'chat_screen.dart';
 import 'history_screen.dart';
 import 'schedule_screen.dart';
@@ -42,8 +43,27 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _verifyPairingAndTrust();
     _loadGmailAuthState();
     _loadSavedChatHistory();
+  }
+
+  Future<void> _verifyPairingAndTrust() async {
+    try {
+      final paired = await _authService.isPaired();
+      if (!paired && mounted) {
+        Navigator.pushReplacementNamed(context, '/pairing');
+      }
+    } on NexusClientException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.message),
+          backgroundColor: const Color(0xFFEF4444),
+        ),
+      );
+      Navigator.pushReplacementNamed(context, '/pairing');
+    }
   }
 
   Future<void> _loadGmailAuthState() async {

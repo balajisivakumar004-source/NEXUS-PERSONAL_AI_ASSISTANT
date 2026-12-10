@@ -290,7 +290,11 @@ class TestStage25AFunctionalResponsesWithDatastoreIsolation(unittest.TestCase):
     def setUpClass(cls):
         os.environ["NEXUS_TEST_MODE"] = "1"
         cls.temp_auth = tempfile.mkdtemp(prefix="nexus_25b_func_auth_")
-        os.environ["NEXUS_AUTH_DIR"] = cls.temp_auth
+        os.environ["NEXUS_TEST_DATA_DIR"] = cls.temp_auth
+        os.environ["NEXUS_AUTH_DIR"] = os.path.join(cls.temp_auth, "auth")
+        os.environ["NEXUS_MEMORY_FILE"] = os.path.join(cls.temp_auth, "nexus_memory.json")
+        os.environ["NEXUS_SHIELD_DIR"] = os.path.join(cls.temp_auth, "shield")
+        os.environ["NEXUS_CONVERSATIONS_FILE"] = os.path.join(cls.temp_auth, "conversations.json")
 
         from server.server import app
         cls.app = app
@@ -321,10 +325,26 @@ class TestStage25AFunctionalResponsesWithDatastoreIsolation(unittest.TestCase):
         self.assertIsInstance(data, dict)
 
     def test_04_tavily_updates_response(self):
+        # Unauthenticated GET and POST must be rejected (401)
         resp = self.client.get("/api/tavily/updates")
-        self.assertIn(resp.status_code, (200, 401, 403))
-        data = resp.get_json()
-        self.assertIsInstance(data, dict)
+        self.assertEqual(resp.status_code, 401)
+        resp_post = self.client.post("/api/tavily/updates", json={"query": "test"})
+        self.assertEqual(resp_post.status_code, 401)
+
+        # Authenticated web session succeeds (mocked provider search_web)
+        from unittest.mock import patch
+        from core.auth import decorators as auth_decorators
+        raw_sid, _ = auth_decorators.session_manager.create_session("test_tavily_web_user", "USER")
+        self.client.set_cookie("nexus_session", raw_sid)
+        try:
+            with patch("core.providers.provider_manager.search_web", return_value={"results": [{"title": "T", "content": "C", "url": "https://example.com"}], "provider": "mock"}):
+                authed_get = self.client.get("/api/tavily/updates?query=test")
+                self.assertEqual(authed_get.status_code, 200)
+                data = authed_get.get_json()
+                self.assertIsInstance(data, dict)
+                self.assertTrue(data.get("success"))
+        finally:
+            self.client.delete_cookie("nexus_session")
 
     def test_05_image_history_response(self):
         resp = self.client.get("/api/image/history")

@@ -29,13 +29,27 @@ class AIQualityAssuranceAgent:
     data_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../data"))
 
     @classmethod
+    def _get_history_file(cls) -> str:
+        from core.config.test_isolation import resolve_path_for_mode
+        diag_dir = str(
+            resolve_path_for_mode(
+                os.path.dirname(cls.HISTORY_FILE),
+                "diagnostics",
+                "NEXUS_DIAGNOSTICS_DIR",
+                is_dir=True,
+            )
+        )
+        return os.path.join(diag_dir, "health_history.json")
+
+    @classmethod
     def _save_history(cls, run_record: Dict[str, Any]):
         try:
-            os.makedirs(os.path.dirname(cls.HISTORY_FILE), exist_ok=True)
+            history_file = cls._get_history_file()
+            os.makedirs(os.path.dirname(history_file), exist_ok=True)
             history = []
-            if os.path.exists(cls.HISTORY_FILE):
+            if os.path.exists(history_file):
                 try:
-                    with open(cls.HISTORY_FILE, "r", encoding="utf-8") as f:
+                    with open(history_file, "r", encoding="utf-8") as f:
                         history = json.load(f)
                 except Exception:
                     history = []
@@ -51,16 +65,17 @@ class AIQualityAssuranceAgent:
             if len(history) > 10:
                 history = history[-10:]
 
-            with open(cls.HISTORY_FILE, "w", encoding="utf-8") as f:
+            with open(history_file, "w", encoding="utf-8") as f:
                 json.dump(history, f, indent=2)
         except Exception:
             pass
 
     @classmethod
     def get_history(cls) -> List[Dict[str, Any]]:
-        if os.path.exists(cls.HISTORY_FILE):
+        history_file = cls._get_history_file()
+        if os.path.exists(history_file):
             try:
-                with open(cls.HISTORY_FILE, "r", encoding="utf-8") as f:
+                with open(history_file, "r", encoding="utf-8") as f:
                     return json.load(f)
             except Exception:
                 return []

@@ -76,112 +76,16 @@ class ThreatStore:
             check_same_thread=False
         )
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout = 10000;")
         conn.execute("PRAGMA journal_mode = WAL;")
         conn.execute("PRAGMA synchronous = NORMAL;")
         conn.execute("PRAGMA foreign_keys = ON;")
         return conn
 
     def _init_schema(self) -> None:
-        with self._lock:
-            conn = self._get_connection()
-            try:
-                with conn:
-                    # 1. Threat Assessments Table
-                    conn.execute("""
-                        CREATE TABLE IF NOT EXISTS threat_assessments (
-                            id TEXT PRIMARY KEY,
-                            created_at_utc TEXT NOT NULL,
-                            updated_at_utc TEXT NOT NULL,
-                            subject_type TEXT NOT NULL,
-                            subject_id TEXT,
-                            subject_label TEXT NOT NULL,
-                            score INTEGER NOT NULL,
-                            level TEXT NOT NULL,
-                            confidence TEXT NOT NULL,
-                            summary TEXT NOT NULL,
-                            reasons_json TEXT NOT NULL,
-                            evidence_event_ids_json TEXT NOT NULL,
-                            status TEXT NOT NULL,
-                            evidence_semantic TEXT NOT NULL DEFAULT 'SUSPICIOUS_INDICATOR',
-                            metadata_json TEXT NOT NULL DEFAULT '{}'
-                        );
-                    """)
-                    conn.execute("CREATE INDEX IF NOT EXISTS idx_threat_subject ON threat_assessments(subject_id);")
-                    conn.execute("CREATE INDEX IF NOT EXISTS idx_threat_level ON threat_assessments(level);")
-                    conn.execute("CREATE INDEX IF NOT EXISTS idx_threat_status ON threat_assessments(status);")
-                    conn.execute("CREATE INDEX IF NOT EXISTS idx_threat_updated ON threat_assessments(updated_at_utc DESC);")
-                    conn.execute("CREATE INDEX IF NOT EXISTS idx_threat_score ON threat_assessments(score DESC);")
+        from core.config.sqlite_migrator import SHIELD_THREATS_SPEC, migrate_sqlite_store
 
-                    # 2. Security Signals Table
-                    conn.execute("""
-                        CREATE TABLE IF NOT EXISTS security_signals (
-                            id TEXT PRIMARY KEY,
-                            signal_type TEXT NOT NULL,
-                            timestamp_utc TEXT NOT NULL,
-                            severity TEXT NOT NULL,
-                            weight INTEGER NOT NULL,
-                            subject_type TEXT NOT NULL,
-                            subject_id TEXT,
-                            description TEXT NOT NULL,
-                            evidence_event_ids_json TEXT NOT NULL,
-                            metadata_json TEXT NOT NULL DEFAULT '{}'
-                        );
-                    """)
-                    conn.execute("CREATE INDEX IF NOT EXISTS idx_sig_subject ON security_signals(subject_id);")
-                    conn.execute("CREATE INDEX IF NOT EXISTS idx_sig_ts ON security_signals(timestamp_utc DESC);")
-
-                    # 3. Assessment-Signal Links (Many-to-Many)
-                    conn.execute("""
-                        CREATE TABLE IF NOT EXISTS assessment_signals (
-                            assessment_id TEXT NOT NULL,
-                            signal_id TEXT NOT NULL,
-                            PRIMARY KEY (assessment_id, signal_id),
-                            FOREIGN KEY (assessment_id) REFERENCES threat_assessments(id) ON DELETE CASCADE,
-                            FOREIGN KEY (signal_id) REFERENCES security_signals(id) ON DELETE CASCADE
-                        );
-                    """)
-
-                    # 4. Security Alerts Table
-                    conn.execute("""
-                        CREATE TABLE IF NOT EXISTS security_alerts (
-                            id TEXT PRIMARY KEY,
-                            assessment_id TEXT NOT NULL,
-                            alert_key TEXT UNIQUE NOT NULL,
-                            level TEXT NOT NULL,
-                            title TEXT NOT NULL,
-                            message TEXT NOT NULL,
-                            created_at_utc TEXT NOT NULL,
-                            acknowledged INTEGER NOT NULL DEFAULT 0,
-                            acknowledged_at_utc TEXT,
-                            dispatched_notification INTEGER NOT NULL DEFAULT 0,
-                            category TEXT NOT NULL DEFAULT 'SECURITY_THREAT_ALERT',
-                            evidence_json TEXT NOT NULL DEFAULT '{}'
-                        );
-                    """)
-                    conn.execute("CREATE INDEX IF NOT EXISTS idx_alerts_key ON security_alerts(alert_key);")
-                    conn.execute("CREATE INDEX IF NOT EXISTS idx_alerts_created ON security_alerts(created_at_utc DESC);")
-                    conn.execute("CREATE INDEX IF NOT EXISTS idx_alerts_ack ON security_alerts(acknowledged);")
-
-                    # 5. Checkpoints Table (for restart-safe incremental processing)
-                    conn.execute("""
-                        CREATE TABLE IF NOT EXISTS threat_checkpoints (
-                            key TEXT PRIMARY KEY,
-                            value TEXT NOT NULL,
-                            updated_at_utc TEXT NOT NULL
-                        );
-                    """)
-
-                    # Backward-compatible migrations for existing databases
-                    try:
-                        conn.execute("ALTER TABLE threat_assessments ADD COLUMN evidence_semantic TEXT NOT NULL DEFAULT 'SUSPICIOUS_INDICATOR';")
-                    except Exception:
-                        pass
-                    try:
-                        conn.execute("ALTER TABLE security_alerts ADD COLUMN category TEXT NOT NULL DEFAULT 'SECURITY_THREAT_ALERT';")
-                    except Exception:
-                        pass
-            finally:
-                conn.close()
+        migrate_sqlite_store(self.db_path, SHIELD_THREATS_SPEC, in_process_lock=self._lock)
 
     # -------------------------------------------------------------------------
     # 1. CHECKPOINT MANAGEMENT (Section 30, 31)

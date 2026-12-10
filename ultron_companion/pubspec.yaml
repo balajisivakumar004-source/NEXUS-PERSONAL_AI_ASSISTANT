@@ -43,6 +43,9 @@ dependencies:
   file_picker: any
   flutter_local_notifications: any
   google_mlkit_text_recognition: ^0.14.0
+  flutter_secure_storage: ^10.0.0
+  x509_plus: 1.0.0
+  crypto: ^3.0.7
 
 dev_dependencies:
   flutter_test:

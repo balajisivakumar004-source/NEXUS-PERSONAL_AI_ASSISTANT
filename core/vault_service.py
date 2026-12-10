@@ -92,8 +92,10 @@ class VaultService:
 
     def _get_db(self) -> sqlite3.Connection:
         validated_db = self._validate_child_path(self.db_path, "vault_db", is_dir=False)
-        conn = sqlite3.connect(validated_db, check_same_thread=False)
+        conn = sqlite3.connect(validated_db, timeout=10.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout = 10000;")
+        conn.execute("PRAGMA foreign_keys = ON;")
         return conn
 
     def _init_db(self):

@@ -78,147 +78,16 @@ class ShieldActionStore:
     def _get_connection(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path, timeout=10.0)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout = 10000;")
         conn.execute("PRAGMA journal_mode = WAL;")
         conn.execute("PRAGMA foreign_keys = ON;")
         conn.execute("PRAGMA synchronous = NORMAL;")
         return conn
 
     def _init_db(self) -> None:
-        with self._lock:
-            conn = self._get_connection()
-            try:
-                # 1. Policies Table
-                conn.execute("""
-                    CREATE TABLE IF NOT EXISTS policies (
-                        id TEXT PRIMARY KEY,
-                        name TEXT NOT NULL,
-                        enabled INTEGER NOT NULL DEFAULT 0,
-                        trigger_type TEXT NOT NULL,
-                        minimum_level TEXT NOT NULL,
-                        minimum_confidence TEXT NOT NULL,
-                        required_signals TEXT NOT NULL,
-                        allowed_action TEXT NOT NULL,
-                        approval_mode TEXT NOT NULL,
-                        cooldown_seconds INTEGER NOT NULL DEFAULT 300,
-                        max_actions_per_hour INTEGER NOT NULL DEFAULT 6,
-                        created_at_utc TEXT NOT NULL,
-                        updated_at_utc TEXT NOT NULL,
-                        metadata TEXT NOT NULL DEFAULT '{}'
-                    );
-                """)
+        from core.config.sqlite_migrator import SHIELD_ACTIONS_SPEC, migrate_sqlite_store
 
-                # 2. Defensive Action Requests Table
-                conn.execute("""
-                    CREATE TABLE IF NOT EXISTS action_requests (
-                        id TEXT PRIMARY KEY,
-                        assessment_id TEXT NOT NULL,
-                        policy_id TEXT,
-                        action_type TEXT NOT NULL,
-                        target_type TEXT NOT NULL,
-                        target_id TEXT,
-                        requested_at_utc TEXT NOT NULL,
-                        status TEXT NOT NULL,
-                        requires_approval INTEGER NOT NULL DEFAULT 1,
-                        approved_at_utc TEXT,
-                        executed_at_utc TEXT,
-                        expires_at_utc TEXT,
-                        action_key TEXT UNIQUE,
-                        target_hash TEXT,
-                        target_path TEXT,
-                        result TEXT NOT NULL DEFAULT '{}',
-                        evidence TEXT NOT NULL DEFAULT '{}',
-                        error TEXT
-                    );
-                """)
-
-                # Check and apply migrations for action_requests columns
-                act_rows = conn.execute("PRAGMA table_info(action_requests)").fetchall()
-                act_cols = [c[1] for c in act_rows]
-                if "challenge_id" not in act_cols:
-                    conn.execute("ALTER TABLE action_requests ADD COLUMN challenge_id TEXT")
-                if "action_mode" not in act_cols:
-                    conn.execute("ALTER TABLE action_requests ADD COLUMN action_mode TEXT DEFAULT 'dry_run'")
-                if "evidence_hash" not in act_cols:
-                    conn.execute("ALTER TABLE action_requests ADD COLUMN evidence_hash TEXT")
-
-                # 3. Action Audit Log Table (Append-only Hash-Chained Ledger)
-                conn.execute("""
-                    CREATE TABLE IF NOT EXISTS action_audit_log (
-                        id TEXT PRIMARY KEY,
-                        action_id TEXT NOT NULL,
-                        timestamp_utc TEXT NOT NULL,
-                        actor TEXT NOT NULL,
-                        action_type TEXT NOT NULL,
-                        target_fingerprint TEXT NOT NULL,
-                        policy_id TEXT,
-                        approval_mode TEXT NOT NULL,
-                        status TEXT NOT NULL,
-                        provider TEXT NOT NULL,
-                        duration_ms REAL NOT NULL DEFAULT 0.0,
-                        result TEXT NOT NULL DEFAULT '{}',
-                        error TEXT,
-                        previous_hash TEXT NOT NULL DEFAULT 'GENESIS',
-                        entry_hash TEXT NOT NULL DEFAULT ''
-                    );
-                """)
-
-                # Check and apply migrations for hash-chaining columns
-                col_rows = conn.execute("PRAGMA table_info(action_audit_log)").fetchall()
-                col_names = [c[1] for c in col_rows]
-                if "previous_hash" not in col_names:
-                    conn.execute("ALTER TABLE action_audit_log ADD COLUMN previous_hash TEXT NOT NULL DEFAULT 'GENESIS'")
-                if "entry_hash" not in col_names:
-                    conn.execute("ALTER TABLE action_audit_log ADD COLUMN entry_hash TEXT NOT NULL DEFAULT ''")
-
-                # 4. Cryptographic Approval Challenges Table (Sub-Phase 2.5)
-                conn.execute("""
-                    CREATE TABLE IF NOT EXISTS approval_challenges (
-                        challenge_id TEXT PRIMARY KEY,
-                        action_id TEXT NOT NULL,
-                        token_hash TEXT NOT NULL,
-                        action_type TEXT NOT NULL,
-                        target_id TEXT,
-                        policy_id TEXT,
-                        evidence_hash TEXT NOT NULL,
-                        session_id TEXT NOT NULL,
-                        owner_username TEXT NOT NULL,
-                        created_at_utc TEXT NOT NULL,
-                        expires_at_utc TEXT NOT NULL,
-                        consumed_at_utc TEXT,
-                        attempts INTEGER NOT NULL DEFAULT 0,
-                        revoked INTEGER NOT NULL DEFAULT 0,
-                        FOREIGN KEY(action_id) REFERENCES action_requests(id)
-                    );
-                """)
-
-                # 5. Trusted Items Table (False-Positive Suppressions & USB trust)
-                conn.execute("""
-                    CREATE TABLE IF NOT EXISTS trusted_items (
-                        id TEXT PRIMARY KEY,
-                        item_type TEXT NOT NULL,
-                        identifier TEXT NOT NULL,
-                        scope TEXT NOT NULL,
-                        label TEXT NOT NULL,
-                        created_at_utc TEXT NOT NULL,
-                        expires_at_utc TEXT,
-                        metadata TEXT NOT NULL DEFAULT '{}'
-                    );
-                """)
-
-                # Indexes
-                conn.execute("CREATE INDEX IF NOT EXISTS idx_action_status ON action_requests(status);")
-                conn.execute("CREATE INDEX IF NOT EXISTS idx_action_assessment ON action_requests(assessment_id);")
-                conn.execute("CREATE INDEX IF NOT EXISTS idx_action_key ON action_requests(action_key);")
-                conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_action_id ON action_audit_log(action_id);")
-                conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON action_audit_log(timestamp_utc);")
-                conn.execute("CREATE INDEX IF NOT EXISTS idx_trusted_ident ON trusted_items(identifier, item_type);")
-                conn.execute("CREATE INDEX IF NOT EXISTS idx_chal_action ON approval_challenges(action_id);")
-                conn.execute("CREATE INDEX IF NOT EXISTS idx_chal_token_hash ON approval_challenges(token_hash);")
-                conn.execute("CREATE INDEX IF NOT EXISTS idx_chal_session ON approval_challenges(session_id);")
-
-                conn.commit()
-            finally:
-                conn.close()
+        migrate_sqlite_store(self.db_path, SHIELD_ACTIONS_SPEC, in_process_lock=self._lock)
 
     def _seed_default_policies(self) -> None:
         """Seeds predefined Phase 4 defensive policies if not already present."""

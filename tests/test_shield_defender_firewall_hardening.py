@@ -28,6 +28,7 @@ from core.system_protection.models import (
 )
 from core.system_protection.defender_monitor import DefenderMonitor
 from core.system_protection.firewall_monitor import FirewallMonitor
+from core.system_protection.threat_history import ThreatHistoryMonitor
 from core.system_protection.service import SystemProtectionService
 
 # Ensure unit tests exercise PowerShell collection and error handlers rather than live registry
@@ -381,7 +382,11 @@ class TestConcurrencyAndSecurityControls(unittest.TestCase):
         mock_fw.timeout_sec = 2.0
         mock_fw.collect.return_value = FirewallStatus(available=True, status="ENABLED", domain_enabled=True, private_enabled=True, public_enabled=True)
 
-        service = SystemProtectionService(defender_monitor=mock_def, firewall_monitor=mock_fw)
+        mock_th = MagicMock()
+        mock_th.timeout_sec = 2.0
+        mock_th.collect.return_value = []
+
+        service = SystemProtectionService(defender_monitor=mock_def, firewall_monitor=mock_fw, threat_history=mock_th)
 
         # Launch 5 concurrent threads requesting force_refresh simultaneously
         with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
@@ -482,6 +487,148 @@ class TestConcurrencyAndSecurityControls(unittest.TestCase):
                 self.assertTrue(res.available)
                 self.assertEqual(res.source, "windows_registry")
                 mock_reg.assert_called_once()
+
+    def test_def_powershell_json_array_unwrap(self):
+        """Defender hardening: unwrap array output from PowerShell ConvertTo-Json."""
+        monitor = DefenderMonitor(fallback_to_registry=False)
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = subprocess.CompletedProcess(
+                args=["powershell"],
+                returncode=0,
+                stdout='[{"AntivirusEnabled": true, "RealTimeProtectionEnabled": true, "AMEngineVersion": "1.1.24000.1"}]',
+                stderr=""
+            )
+            status = monitor.collect()
+            self.assertTrue(status.available)
+            self.assertEqual(status.status, ProtectionTelemetryStatus.ENABLED.value)
+            self.assertTrue(status.antivirus_enabled)
+            self.assertEqual(status.engine_version, "1.1.24000.1")
+
+    def test_def_powershell_bom_and_noise_extraction(self):
+        """Defender hardening: strips UTF-8 BOM and extracts JSON from noisy PowerShell stdout."""
+        monitor = DefenderMonitor(fallback_to_registry=False)
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = subprocess.CompletedProcess(
+                args=["powershell"],
+                returncode=0,
+                stdout='\ufeffVERBOSE: Connecting to WMI provider...\n{"AntivirusEnabled": true, "RealTimeProtectionEnabled": true}\nVERBOSE: Done.',
+                stderr=""
+            )
+            status = monitor.collect()
+            self.assertTrue(status.available)
+            self.assertEqual(status.status, ProtectionTelemetryStatus.ENABLED.value)
+
+    def test_def_adaptive_cim_backoff(self):
+        """Defender hardening: adaptive CIM error backoff prevents repeated doomed subprocess calls."""
+        monitor = DefenderMonitor(fallback_to_registry=True, cim_backoff_sec=60.0)
+        with patch("subprocess.run") as mock_run, patch.object(monitor, "_collect_from_registry") as mock_reg:
+            mock_run.return_value = subprocess.CompletedProcess(
+                args=["powershell"],
+                returncode=1,
+                stdout="",
+                stderr="CimException: Access to a CIM resource was not available to the client. (0x80070005)"
+            )
+            mock_reg.return_value = DefenderStatus(available=True, status="UNKNOWN", source="windows_registry")
+
+            # First call: triggers subprocess, detects CIM error, records backoff timestamp
+            res1 = monitor.collect()
+            self.assertEqual(mock_run.call_count, 1)
+            self.assertEqual(mock_reg.call_count, 1)
+
+            # Second call: within backoff window, immediately invokes registry fallback without subprocess.run
+            res2 = monitor.collect()
+            self.assertEqual(mock_run.call_count, 1)  # Subprocess was NOT called again!
+            self.assertEqual(mock_reg.call_count, 2)
+
+            # Third call with force_live=True: bypasses backoff and re-probes subprocess
+            res3 = monitor.collect(force_live=True)
+            self.assertEqual(mock_run.call_count, 2)
+            self.assertEqual(mock_reg.call_count, 3)
+
+    def test_fw_powershell_numeric_profile_enums_and_actions(self):
+        """Firewall hardening: maps numeric profile IDs (1, 2, 4) and integer action codes."""
+        monitor = FirewallMonitor(fallback_to_registry=False)
+        payload = [
+            {"Name": 1, "Enabled": True, "DefaultInboundAction": 0, "DefaultOutboundAction": 1},
+            {"Name": 2, "Enabled": True, "DefaultInboundAction": 0, "DefaultOutboundAction": 1},
+            {"Name": 4, "Enabled": True, "DefaultInboundAction": 0, "DefaultOutboundAction": 1},
+        ]
+        status = monitor.collect(mock_output=payload)
+        self.assertTrue(status.available)
+        self.assertEqual(status.status, ProtectionTelemetryStatus.ENABLED.value)
+        self.assertEqual(len(status.profiles), 3)
+        self.assertEqual(status.profiles[0].profile, "Domain")
+        self.assertEqual(status.profiles[0].default_inbound_action, "Block")
+        self.assertEqual(status.profiles[0].default_outbound_action, "Allow")
+        self.assertEqual(status.profiles[1].profile, "Private")
+        self.assertEqual(status.profiles[2].profile, "Public")
+
+    def test_fw_powershell_case_variants(self):
+        """Firewall hardening: normalizes lowercase strings for profiles and actions."""
+        monitor = FirewallMonitor(fallback_to_registry=False)
+        payload = [
+            {"Name": "domain", "Enabled": True, "DefaultInboundAction": "block", "DefaultOutboundAction": "allow"},
+            {"Name": "private", "Enabled": True, "DefaultInboundAction": "block", "DefaultOutboundAction": "allow"},
+            {"Name": "public", "Enabled": True, "DefaultInboundAction": "block", "DefaultOutboundAction": "allow"},
+        ]
+        status = monitor.collect(mock_output=payload)
+        self.assertTrue(status.available)
+        self.assertEqual(status.status, ProtectionTelemetryStatus.ENABLED.value)
+        self.assertEqual(status.profiles[0].profile, "Domain")
+        self.assertEqual(status.profiles[0].default_inbound_action, "Block")
+        self.assertEqual(status.profiles[0].default_outbound_action, "Allow")
+
+    def test_fw_adaptive_cim_backoff(self):
+        """Firewall hardening: adaptive CIM backoff prevents repeated doomed subprocess calls."""
+        monitor = FirewallMonitor(fallback_to_registry=True, cim_backoff_sec=60.0)
+        with patch("subprocess.run") as mock_run, patch.object(monitor, "_collect_from_registry") as mock_reg:
+            mock_run.return_value = subprocess.CompletedProcess(
+                args=["powershell"],
+                returncode=1,
+                stdout="",
+                stderr="CimException: Access to a CIM resource was not available to the client."
+            )
+            mock_reg.return_value = FirewallStatus(available=True, status="UNKNOWN", source="windows_registry")
+
+            # First call: triggers subprocess, detects CIM error, records backoff timestamp
+            res1 = monitor.collect()
+            self.assertEqual(mock_run.call_count, 1)
+            self.assertEqual(mock_reg.call_count, 1)
+
+            # Second call: within backoff window, directly uses registry fallback
+            res2 = monitor.collect()
+            self.assertEqual(mock_run.call_count, 1)
+            self.assertEqual(mock_reg.call_count, 2)
+
+            # Third call with force_live=True: re-probes subprocess
+            res3 = monitor.collect(force_live=True)
+            self.assertEqual(mock_run.call_count, 2)
+            self.assertEqual(mock_reg.call_count, 3)
+
+    def test_threat_adaptive_cim_backoff(self):
+        """Threat history hardening: adaptive CIM backoff returns empty list without subprocess call."""
+        monitor = ThreatHistoryMonitor(cim_backoff_sec=60.0)
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = subprocess.CompletedProcess(
+                args=["powershell"],
+                returncode=1,
+                stdout="",
+                stderr="Get-MpThreatDetection : Access is denied. (Exception from HRESULT: 0x80070005)"
+            )
+            # First call invokes subprocess and sets backoff
+            res1 = monitor.collect()
+            self.assertEqual(res1, [])
+            self.assertEqual(mock_run.call_count, 1)
+
+            # Second call within backoff skips subprocess entirely
+            res2 = monitor.collect()
+            self.assertEqual(res2, [])
+            self.assertEqual(mock_run.call_count, 1)
+
+            # Third call with force_live=True re-probes subprocess
+            res3 = monitor.collect(force_live=True)
+            self.assertEqual(res3, [])
+            self.assertEqual(mock_run.call_count, 2)
 
 
 if __name__ == "__main__":

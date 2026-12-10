@@ -7,12 +7,15 @@ Persisted in data/auth/sessions.db for cross-process synchronization and restart
 """
 
 import contextlib
+import logging
 import os
 import sqlite3
 import threading
 import time
 from pathlib import Path
 from typing import Optional, Dict, Any, Tuple
+
+logger = logging.getLogger("nexus.session_manager")
 
 from .crypto_utils import generate_secure_token, hash_token, constant_time_compare
 
@@ -54,24 +57,14 @@ class SessionManager:
 
     def _get_connection(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db_path), timeout=10.0)
+        conn.execute("PRAGMA busy_timeout = 10000;")
         conn.row_factory = sqlite3.Row
         return conn
 
     def _init_db_unlocked(self):
-        with contextlib.closing(self._get_connection()) as conn, conn:
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS sessions (
-                    session_hash TEXT PRIMARY KEY,
-                    username TEXT NOT NULL,
-                    role TEXT NOT NULL,
-                    csrf_token TEXT NOT NULL,
-                    created_at REAL NOT NULL,
-                    last_activity REAL NOT NULL,
-                    expires_at REAL NOT NULL,
-                    revoked INTEGER NOT NULL DEFAULT 0
-                )
-            """)
-            conn.commit()
+        from core.config.sqlite_migrator import SESSIONS_SPEC, migrate_sqlite_store
+
+        migrate_sqlite_store(self.db_path, SESSIONS_SPEC)
 
     def _init_db(self):
         with self._lock:
@@ -189,8 +182,14 @@ class SessionManager:
                     (now, inactivity_cutoff)
                 )
                 conn.commit()
-        except Exception:
-            pass
+        except Exception as exc:
+            try:
+                logger.warning(
+                    "session_manager._prune_unlocked: failed to prune expired/revoked sessions (%s)",
+                    type(exc).__name__,
+                )
+            except Exception:
+                pass
 
     def get_active_session_count(self) -> int:
         with self._lock:

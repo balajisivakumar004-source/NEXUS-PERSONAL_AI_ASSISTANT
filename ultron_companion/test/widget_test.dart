@@ -1,20 +1,45 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:ultron_companion/main.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:ultron_companion/screens/pairing_screen.dart';
 
 void main() {
-  testWidgets('Smoke test for UltronCompanionApp', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const UltronCompanionApp(initialRoute: '/pairing'));
+  testWidgets('PairingScreen renders dual-port and Root CA onboarding fields',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
 
-    // Verify that the pairing screen exists by checking button text.
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: PairingScreen(),
+      ),
+    );
+
+    expect(find.text('PC IP Address or Hostname'), findsOneWidget);
+    expect(find.text('PC API Port'), findsOneWidget);
+    expect(find.text('PC Bridge Port'), findsOneWidget);
+    expect(find.text('Pairing Code'), findsOneWidget);
+    expect(find.text('NEXUS Root CA (PEM)'), findsOneWidget);
+    expect(find.text('Expected CA SHA-256 Fingerprint (64 hex)'), findsOneWidget);
     expect(find.text('Verify & Pair Device'), findsOneWidget);
+  });
+
+  testWidgets('PairingScreen rejects empty pairing submission fail-closed',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: PairingScreen(),
+      ),
+    );
+
+    await tester.ensureVisible(find.text('Verify & Pair Device'));
+    await tester.tap(find.text('Verify & Pair Device'));
+    await tester.pump();
+
+    expect(
+      find.textContaining('Please fill in host IP'),
+      findsOneWidget,
+    );
   });
 }

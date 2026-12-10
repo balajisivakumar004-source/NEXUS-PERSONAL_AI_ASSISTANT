@@ -5,10 +5,20 @@ and credentials persistence under data/auth/.
 """
 
 import json
+import logging
 import os
 import threading
 from pathlib import Path
 from typing import Optional, Dict, Any
+
+logger = logging.getLogger("nexus.credential_store")
+
+
+def _safe_warn(operation: str, exc: Exception) -> None:
+    try:
+        logger.warning("credential_store.%s: %s", operation, type(exc).__name__)
+    except Exception:
+        pass
 
 from .crypto_utils import (
     hash_password,
@@ -52,7 +62,8 @@ class CredentialStore:
         try:
             data = json.loads(self.credentials_file.read_text(encoding="utf-8"))
             return bool(data.get("username") and data.get("password_record"))
-        except Exception:
+        except Exception as exc:
+            _safe_warn("_is_configured_unlocked: failed to read/parse credentials store", exc)
             return False
 
     def is_configured(self) -> bool:
@@ -67,8 +78,8 @@ class CredentialStore:
                 token = self.bootstrap_file.read_text(encoding="utf-8").strip()
                 if token:
                     return token
-            except Exception:
-                pass
+            except Exception as exc:
+                _safe_warn("_ensure_bootstrap_token_unlocked: failed to read existing bootstrap token", exc)
         
         token = generate_secure_token(32)
         try:
@@ -162,7 +173,8 @@ class CredentialStore:
             
             try:
                 data = json.loads(self.credentials_file.read_text(encoding="utf-8"))
-            except Exception:
+            except Exception as exc:
+                _safe_warn("verify_login: failed to read/parse credentials store", exc)
                 return None
             
             stored_username = data.get("username", "")
@@ -184,7 +196,8 @@ class CredentialStore:
             try:
                 data = json.loads(self.credentials_file.read_text(encoding="utf-8"))
                 return data.get("username")
-            except Exception:
+            except Exception as exc:
+                _safe_warn("get_owner_username: failed to read/parse credentials store", exc)
                 return None
 
     def get_setup_state(self) -> Dict[str, Any]:
@@ -196,8 +209,8 @@ class CredentialStore:
                 try:
                     data = json.loads(self.credentials_file.read_text(encoding="utf-8"))
                     owner = data.get("username")
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _safe_warn("get_setup_state: failed to read/parse owner metadata", exc)
             return {
                 "configured": configured,
                 "owner_username": owner,

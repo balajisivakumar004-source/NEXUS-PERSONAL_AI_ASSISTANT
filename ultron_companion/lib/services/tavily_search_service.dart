@@ -1,6 +1,7 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
+
+import 'auth_service.dart';
+import 'secure_http_client.dart';
 
 class TavilySearchResultItem {
   final String title;
@@ -36,27 +37,10 @@ class TavilySearchResponse {
 }
 
 class TavilySearchService {
-  static const String _defaultApiKey = 'YOUR_TAVILY_API_KEY';
-
-  /// Securely retrieves the Tavily API key from SharedPreferences or environment config
-  static Future<String> getApiKey() async {
-    final prefs = await SharedPreferences.getInstance();
-    final userKey = prefs.getString('tavily_api_key')?.trim() ?? '';
-    if (userKey.isNotEmpty) return userKey;
-    return _defaultApiKey;
-  }
-
-  /// Stores the Tavily API key securely in SharedPreferences
-  static Future<void> setApiKey(String key) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('tavily_api_key', key.trim());
-  }
-
-/// Intent check: determines whether the question requires real-time web search
+  /// Intent check: determines whether the question requires real-time web search.
   static bool requiresRealtimeSearch(String query, {List<dynamic>? history}) {
     final cleanQuery = query.toLowerCase().trim();
 
-    // Key trigger words specified in requirements
     final keywords = [
       'latest',
       'current',
@@ -84,8 +68,16 @@ class TavilySearchService {
       }
     }
 
-    // Follow-up indicator words if recent conversation was real-time
-    final followUpWords = ['what about', 'how about', 'who is he', 'who is she', 'who are they', 'where is it', 'and chennai', 'and India'];
+    final followUpWords = [
+      'what about',
+      'how about',
+      'who is he',
+      'who is she',
+      'who are they',
+      'where is it',
+      'and chennai',
+      'and India',
+    ];
     if (history != null && history.isNotEmpty) {
       for (final fu in followUpWords) {
         if (cleanQuery.contains(fu)) {
@@ -94,7 +86,6 @@ class TavilySearchService {
       }
     }
 
-    // RegEx patterns for dynamic questions
     final patterns = [
       RegExp(r'\b(who|what|where) is the current\b'),
       RegExp(r'\bwhat is the price of\b'),
@@ -111,108 +102,82 @@ class TavilySearchService {
     return false;
   }
 
-  /// Executes Tavily Search API query with clean error handling
-  static Future<TavilySearchResponse> search(String query) async {
-    try {
-      // 1. Try querying via backend Tavily proxy if paired
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        final ip = prefs.getString('paired_ip');
-        final port = prefs.getString('paired_port') ?? '3000';
-        if (ip != null && ip.isNotEmpty) {
-          final backendUrl = Uri.parse('http://$ip:$port/api/tavily/updates');
-          final bRes = await http.post(
-            backendUrl,
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'query': query}),
-          ).timeout(const Duration(seconds: 8));
+  /// Routes real-time search strictly through the NEXUS backend `/api/tavily/updates`
+  /// endpoint over HTTPS on `api_port` with Bearer token attached.
+  ///
+  /// Note (Decision B): Android attaches `Authorization: Bearer <token>`,
+  /// while the current backend `/api/tavily/updates` endpoint does not enforce
+  /// Companion authentication. Never falls back to direct `api.tavily.com`.
+  static Future<TavilySearchResponse> search(
+    String query, {
+    AuthService? authService,
+    SecureHttpClient? httpClient,
+  }) async {
+    final auth = authService ?? AuthService();
+    final client =
+        httpClient ?? SecureHttpClient(loadTrustedCa: auth.getTrustedCa);
 
-          if (bRes.statusCode == 200) {
-            final bData = jsonDecode(bRes.body);
-            if (bData['success'] == true && bData['updates'] != null) {
-              final rawUpdates = bData['updates'] as List<dynamic>;
-              final results = rawUpdates.map((item) {
-                return TavilySearchResultItem(
-                  title: (item['title'] ?? 'Source').toString(),
-                  url: (item['url'] ?? '').toString(),
-                  content: (item['snippet'] ?? item['content'] ?? '').toString(),
-                  source: 'Web Source',
-                );
-              }).toList();
-              return TavilySearchResponse(success: true, results: results);
-            }
-          }
-        }
-      } catch (_) {}
+    final ip = await auth.getPairedIp();
+    final apiPort = await auth.getApiPort();
+    final token = await auth.getAuthToken();
 
-      final apiKey = await getApiKey();
-      if (apiKey.isEmpty || apiKey == 'YOUR_TAVILY_API_KEY') {
-        return TavilySearchResponse(
-          success: false,
-          results: [],
-          error: 'Tavily API key not configured',
-        );
-      }
-
-      final url = Uri.parse('https://api.tavily.com/search');
-      final response = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'api_key': apiKey,
-          'query': query,
-          'search_depth': 'basic',
-          'include_answer': false,
-          'max_results': 5,
-        }),
-      ).timeout(const Duration(seconds: 8));
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        final rawResults = data['results'] as List<dynamic>? ?? [];
-
-        final results = rawResults.map((item) {
-          final title = (item['title'] ?? 'Source').toString();
-          final rawUrl = (item['url'] ?? '').toString();
-          final content = (item['content'] ?? '').toString();
-
-          String sourceName = 'Web Source';
-          try {
-            if (rawUrl.isNotEmpty) {
-              final uri = Uri.parse(rawUrl);
-              sourceName = uri.host.replaceFirst('www.', '');
-            }
-          } catch (_) {}
-
-          return TavilySearchResultItem(
-            title: title,
-            url: rawUrl,
-            content: content,
-            source: sourceName,
-          );
-        }).toList();
-
-        return TavilySearchResponse(
-          success: true,
-          results: results,
-        );
-      } else {
-        // Internal logging only - do not show raw HTTP status to user
-        print('[TavilySearchService] HTTP Error ${response.statusCode}: ${response.body}');
-        return TavilySearchResponse(
-          success: false,
-          results: [],
-          error: 'HTTP ${response.statusCode}',
-        );
-      }
-    } catch (e) {
-      // Internal logging only
-      print('[TavilySearchService Exception] $e');
-      return TavilySearchResponse(
-        success: false,
-        results: [],
-        error: e.toString(),
+    if (ip == null || ip.isEmpty || token == null || token.isEmpty) {
+      throw const AuthUnauthorizedException(
+        'Device is not paired with NEXUS backend; real-time search requires pairing.',
       );
     }
+
+    final backendUrl = Uri(
+      scheme: 'https',
+      host: ip,
+      port: int.parse(apiPort),
+      path: '/api/tavily/updates',
+    );
+
+    final response = await client.post(
+      backendUrl,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({'query': query}),
+      timeout: const Duration(seconds: 8),
+    );
+
+    if (response.statusCode == 401) {
+      await auth.clearAuthToken();
+      throw const AuthUnauthorizedException(
+        'Session unauthorized; please re-pair with NEXUS backend.',
+      );
+    }
+
+    if (response.statusCode != 200) {
+      throw ServerErrorException(
+        'Backend Tavily search failed with status ${response.statusCode}.',
+        statusCode: response.statusCode,
+      );
+    }
+
+    final bData = jsonDecode(response.body);
+    if (bData is Map<String, dynamic> &&
+        bData['success'] == true &&
+        bData['updates'] is List) {
+      final rawUpdates = bData['updates'] as List<dynamic>;
+      final results = rawUpdates.map((item) {
+        return TavilySearchResultItem(
+          title: (item['title'] ?? 'Source').toString(),
+          url: (item['url'] ?? '').toString(),
+          content: (item['snippet'] ?? item['content'] ?? '').toString(),
+          source: 'Web Source',
+        );
+      }).toList();
+      return TavilySearchResponse(success: true, results: results);
+    }
+
+    return TavilySearchResponse(
+      success: false,
+      results: const [],
+      error: 'Backend returned no search updates.',
+    );
   }
 }

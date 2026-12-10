@@ -101,7 +101,8 @@ class TrustedDeviceManager:
 
     @contextmanager
     def _get_conn(self):
-        conn = sqlite3.connect(self.db_path, timeout=5.0)
+        conn = sqlite3.connect(self.db_path, timeout=10.0)
+        conn.execute("PRAGMA busy_timeout = 10000;")
         conn.row_factory = sqlite3.Row
         try:
             yield conn
@@ -109,37 +110,9 @@ class TrustedDeviceManager:
             conn.close()
 
     def _init_db(self) -> None:
-        try:
-            with self._get_conn() as conn:
-                conn.execute("""
-                    CREATE TABLE IF NOT EXISTS shield_trusted_devices (
-                        device_id TEXT PRIMARY KEY,
-                        name TEXT NOT NULL,
-                        vendor_id TEXT,
-                        product_id TEXT,
-                        trust_level TEXT NOT NULL,
-                        enrolled_at TEXT NOT NULL,
-                        enrolled_by TEXT NOT NULL,
-                        label TEXT,
-                        notes TEXT,
-                        updated_at TEXT NOT NULL
-                    )
-                """)
-                conn.execute("""
-                    CREATE TABLE IF NOT EXISTS shield_device_trust_audit (
-                        id TEXT PRIMARY KEY,
-                        device_id TEXT NOT NULL,
-                        actor TEXT NOT NULL,
-                        action TEXT NOT NULL,
-                        previous_level TEXT,
-                        new_level TEXT,
-                        timestamp_utc TEXT NOT NULL,
-                        reason TEXT
-                    )
-                """)
-                conn.commit()
-        except Exception as e:
-            logger.error(f"Failed to initialize trusted devices table: {e}", exc_info=True)
+        from core.config.sqlite_migrator import NEXUS_SHIELD_SPEC, migrate_sqlite_store
+
+        migrate_sqlite_store(self.db_path, NEXUS_SHIELD_SPEC)
 
     def enroll_device(
         self,

@@ -63,11 +63,6 @@ STATIC_PROTECTED_DATASTORES: Dict[str, Dict[str, Any]] = {
         "expected_size": 2804,
         "description": "Long-term AI memory storage store (test-integrity baseline)",
     },
-    "data/nexus_shield.db": {
-        "sha256": "0842BA93F8E66FB4C95C52C04A1BAA12B24BF160933766966A058B9C79F251AB",
-        "expected_size": 28672,
-        "description": "NEXUS Shield security engine and trusted devices SQLite database",
-    },
 }
 
 # Tier 2: Dynamic Volatile Datastores (Pre/Post Session Zero-Drift Snapshots)
@@ -79,6 +74,10 @@ VOLATILE_PROTECTED_DATASTORES: Dict[str, Dict[str, Any]] = {
     "data/conversations.json": {
         "description": "Persistent conversation interaction history JSON ledger",
         "sidecars": [".lock"],
+    },
+    "data/nexus_shield.db": {
+        "description": "NEXUS Shield security engine and trusted devices SQLite database",
+        "sidecars": ["-wal", "-shm", "-journal"],
     },
 }
 
@@ -736,6 +735,14 @@ def reset_application_singletons(auth_dir: Optional[Union[str, Path]] = None, me
         except Exception as e:
             logger.debug("Failed reconfiguring memory manager singleton: %s", e)
 
+    if "core.location_service" in sys.modules:
+        try:
+            from core.location_service import location_service
+            location_service._current_location = None
+            location_service._load_saved_location()
+        except Exception as e:
+            logger.debug("Failed reconfiguring location_service singleton: %s", e)
+
     gc.collect()
 
 
@@ -792,6 +799,7 @@ class EphemeralDatastoreSandbox:
         self.calendar_file = self.sandbox_path / "calendar.json"
         with open(self.calendar_file, "w", encoding="utf-8") as f:
             json.dump([], f)
+        self.location_file = self.sandbox_path / "location_state.json"
 
         # Set environment variables
         os.environ["NEXUS_TEST_MODE"] = "1"
@@ -802,6 +810,7 @@ class EphemeralDatastoreSandbox:
         os.environ["NEXUS_VAULT_DIR"] = str(self.vault_dir)
         os.environ["NEXUS_SCHEDULE_DB"] = str(self.schedule_db)
         os.environ["NEXUS_CALENDAR_FILE"] = str(self.calendar_file)
+        os.environ["NEXUS_LOCATION_FILE"] = str(self.location_file)
 
         # Reconfigure application singletons to point to sandbox
         reset_application_singletons(auth_dir=self.auth_dir, memory_file=self.memory_file)
